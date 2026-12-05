@@ -1,0 +1,575 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  Eye,
+  EyeOff,
+  Loader2,
+  MessageSquare,
+  Store,
+  UserCheck,
+  X,
+} from "lucide-react";
+import type { StoreGroupDetail } from "@/app/api/monitoring/group-detail/route";
+import type { DashboardFilters } from "@/components/dashboard/filter-bar";
+import { AlertBanner } from "@/components/ui/alert-banner";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import type { FriendlyError } from "@/lib/error-messages";
+import type { MonitoringTicket } from "@/types/database";
+
+export interface SelectedGroupTarget {
+  mode: "ac" | "store";
+  title: string;
+  cabang: string;
+  pic: string;
+  nama_ac?: string;
+  no_ac?: string | null;
+  kode_toko?: string;
+  nama_am?: string | null;
+  no_am?: string | null;
+  total_toko?: number;
+  total_shipment: number;
+  pending_shipment: number;
+}
+
+interface GroupDetailModalProps {
+  target: SelectedGroupTarget | null;
+  filters: DashboardFilters;
+  refreshTrigger: number;
+  onClose: () => void;
+  onSelectTicketForEdit: (
+    ticket: MonitoringTicket,
+    siblings: MonitoringTicket[]
+  ) => void;
+}
+
+function getStatusVariant(
+  status: string
+): "danger" | "warning" | "info" | "success" | "neutral" {
+  const s = status.toLowerCase();
+  if (s === "selesai" || s === "done" || s === "closed") return "success";
+  if (s === "belum") return "danger";
+  if (s.includes("eskalasi")) return "warning";
+  if (s.includes("proses") || s.includes("menunggu")) return "info";
+  return "neutral";
+}
+
+function getSlaVariant(sla: string | null): "danger" | "warning" | "neutral" {
+  if (!sla) return "neutral";
+  if (sla.startsWith("7.") || sla.startsWith("6.")) return "danger";
+  if (sla.startsWith("4.") || sla.startsWith("5.")) return "warning";
+  return "neutral";
+}
+
+function CopyMiniButton({
+  label,
+  value,
+}: {
+  label: string;
+  value: string | null | undefined;
+}) {
+  const [copied, setCopied] = useState(false);
+  if (!value) return null;
+
+  async function doCopy() {
+    try {
+      await navigator.clipboard.writeText(value!);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1600);
+    } catch {
+      // Abaikan jika clipboard diblokir
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={doCopy}
+      className="inline-flex items-center gap-1 rounded-lg border-2 border-zinc-900 bg-white px-2.5 py-1 text-xs font-bold text-zinc-900 shadow-[2px_2px_0px_#18181B] hover:bg-[#DBEAFE] cursor-pointer"
+    >
+      {copied ? (
+        <>
+          <Check className="h-3.5 w-3.5 text-emerald-700" />
+          <span className="text-emerald-800">Tersalin</span>
+        </>
+      ) : (
+        <>
+          <Copy className="h-3.5 w-3.5 text-[#00529B]" />
+          <span>
+            {label}: <span className="font-mono">{value}</span>
+          </span>
+        </>
+      )}
+    </button>
+  );
+}
+
+export function GroupDetailModal({
+  target,
+  filters,
+  refreshTrigger,
+  onClose,
+  onSelectTicketForEdit,
+}: GroupDetailModalProps) {
+  if (!target) return null;
+
+  const modalKey = [
+    target.mode,
+    target.cabang,
+    target.nama_ac ?? target.kode_toko ?? target.title,
+    filters.tanggal,
+    filters.tipe,
+    filters.jam,
+    filters.sla,
+    filters.status,
+    filters.pic,
+  ].join("|");
+
+  return (
+    <GroupDetailModalInner
+      key={modalKey}
+      target={target}
+      filters={filters}
+      refreshTrigger={refreshTrigger}
+      onClose={onClose}
+      onSelectTicketForEdit={onSelectTicketForEdit}
+    />
+  );
+}
+
+interface GroupDetailModalInnerProps {
+  target: SelectedGroupTarget;
+  filters: DashboardFilters;
+  refreshTrigger: number;
+  onClose: () => void;
+  onSelectTicketForEdit: (
+    ticket: MonitoringTicket,
+    siblings: MonitoringTicket[]
+  ) => void;
+}
+
+function GroupDetailModalInner({
+  target,
+  filters,
+  refreshTrigger,
+  onClose,
+  onSelectTicketForEdit,
+}: GroupDetailModalInnerProps) {
+  const [stores, setStores] = useState<StoreGroupDetail[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [truncated, setTruncated] = useState(false);
+  const [error, setError] = useState<FriendlyError | null>(null);
+  const [detailedMode, setDetailedMode] = useState(target.mode === "store");
+  const [expandedStores, setExpandedStores] = useState<Set<string>>(new Set());
+  const [copiedWa, setCopiedWa] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const params = new URLSearchParams({
+      mode: target.mode,
+      tanggal: filters.tanggal,
+      tipe: filters.tipe,
+      jam: filters.jam,
+      sla: filters.sla,
+      status: filters.status,
+      pic: filters.pic,
+      cabang: target.cabang,
+    });
+    if (target.mode === "ac" && target.nama_ac) {
+      params.set("nama_ac", target.nama_ac);
+    }
+    if (target.mode === "store" && target.kode_toko) {
+      params.set("kode_toko", target.kode_toko);
+    }
+
+    fetch(`/api/monitoring/group-detail?${params.toString()}`)
+      .then(async (res) => {
+        const data = await res.json();
+        if (!active) return;
+
+        if (!res.ok || !data.ok) {
+          setError(
+            data.error ?? {
+              title: "Gagal Memuat Detail",
+              reason: "Terjadi kendala saat mengambil daftar toko & shipment.",
+              action: "Tutup popup lalu klik baris lagi.",
+            }
+          );
+          return;
+        }
+
+        const loadedStores = (data.stores ?? []) as StoreGroupDetail[];
+        setError(null);
+        setStores(loadedStores);
+        setTruncated(Boolean(data.truncated));
+
+        if (target.mode === "store" && loadedStores.length > 0) {
+          setDetailedMode(true);
+          setExpandedStores(new Set(loadedStores.map((s) => s.kode_toko)));
+        }
+      })
+      .catch(() => {
+        if (!active) return;
+        setError({
+          title: "Koneksi Terputus",
+          reason: "Browser gagal mengambil detail toko & shipment.",
+          action: "Periksa koneksi internet Anda lalu coba lagi.",
+        });
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [target, filters, refreshTrigger]);
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
+  const firstStore = stores[0];
+  const resolvedNoAc = target.no_ac || firstStore?.no_ac || null;
+  const resolvedNoAm = target.no_am || firstStore?.no_am || null;
+  const resolvedNoToko = firstStore?.no_toko || null;
+
+  function toggleAllDetail() {
+    if (detailedMode) {
+      setDetailedMode(false);
+      setExpandedStores(new Set());
+    } else {
+      setDetailedMode(true);
+      setExpandedStores(new Set(stores.map((s) => s.kode_toko)));
+    }
+  }
+
+  function toggleStore(code: string) {
+    setExpandedStores((prev) => {
+      const next = new Set(prev);
+      if (next.has(code)) next.delete(code);
+      else next.add(code);
+      return next;
+    });
+  }
+
+  async function handleCopyWaSummary() {
+    if (stores.length === 0 || !target) return;
+    const lines = [
+      `Halo ${target.mode === "ac" ? `Bapak/Ibu ${target.title}` : `Tim Toko ${target.title}`} (${target.cabang}),`,
+      `Mohon bantu pengecekan pesanan SAPA Pending tanggal ${filters.tanggal}:`,
+      "",
+      ...stores.slice(0, 20).map(
+        (s, idx) =>
+          `${idx + 1}. ${s.kode_toko} - ${s.nama_toko}: ${s.pending_shipment} pending (Total ${s.total_shipment} shipment${s.max_sla ? `, SLA: ${s.max_sla}` : ""})`
+      ),
+    ];
+    if (stores.length > 20) {
+      lines.push(`... dan ${stores.length - 20} toko lainnya.`);
+    }
+    lines.push("", "Terima kasih.");
+
+    try {
+      await navigator.clipboard.writeText(lines.join("\n"));
+      setCopiedWa(true);
+      setTimeout(() => setCopiedWa(false), 2000);
+    } catch {
+      // Abaikan jika clipboard diblokir
+    }
+  }
+
+  const allShipments = stores.flatMap((s) => s.tickets);
+
+  return (
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-zinc-950/55 p-3 sm:p-5">
+      <div
+        className="fixed inset-0"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Detail ${target.title}`}
+        className="relative z-10 flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border-2 border-zinc-900 bg-[#FFFDF5] shadow-[6px_6px_0px_#18181B]"
+      >
+        {/* Header Kuning Alfamart */}
+        <div className="flex items-start justify-between gap-3 border-b-2 border-zinc-900 bg-[#FFD100] px-5 py-4">
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="info">
+                {target.mode === "ac" ? "AREA COORDINATOR (AC)" : "TOKO"}
+              </Badge>
+              <Badge variant="neutral">{target.cabang}</Badge>
+              <Badge variant="warning">PIC: {target.pic}</Badge>
+            </div>
+            <h2 className="flex items-center gap-2 text-lg font-black text-zinc-900">
+              {target.mode === "ac" ? (
+                <UserCheck className="h-5 w-5 text-[#00529B]" />
+              ) : (
+                <Store className="h-5 w-5 text-[#00529B]" />
+              )}
+              <span>{target.title}</span>
+            </h2>
+            <div className="flex flex-wrap items-center gap-2 text-xs font-extrabold text-zinc-800">
+              {target.mode === "ac" ? (
+                <span>
+                  {stores.length > 0 ? stores.length : target.total_toko ?? 0}{" "}
+                  Toko &bull;
+                </span>
+              ) : null}
+              <span>{target.total_shipment.toLocaleString("id-ID")} Total Shipment</span>
+              <span>&bull;</span>
+              <span className="text-[#E31E24]">
+                {target.pending_shipment.toLocaleString("id-ID")} Pending
+              </span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Tutup popup"
+            className="rounded-lg border-2 border-zinc-900 bg-white p-1.5 text-zinc-900 hover:bg-[#FFE4E6] cursor-pointer"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        {/* Bar Kontak Cepat + Switcher Simpel / Diperjelas */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-zinc-900 bg-white px-5 py-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <CopyMiniButton label="No AC" value={resolvedNoAc} />
+            <CopyMiniButton label="No AM" value={resolvedNoAm} />
+            {target.mode === "store" ? (
+              <CopyMiniButton label="No Toko" value={resolvedNoToko} />
+            ) : null}
+
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={loading || stores.length === 0}
+              onClick={() => void handleCopyWaSummary()}
+            >
+              {copiedWa ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-emerald-700" />
+                  Tersalin ke WA!
+                </>
+              ) : (
+                <>
+                  <MessageSquare className="h-3.5 w-3.5 text-emerald-700" />
+                  Copy Rekap WA
+                </>
+              )}
+            </Button>
+          </div>
+
+          <Button
+            variant={detailedMode ? "primary" : "yellow"}
+            size="sm"
+            disabled={loading || stores.length === 0}
+            onClick={toggleAllDetail}
+          >
+            {detailedMode ? (
+              <>
+                <EyeOff className="h-3.5 w-3.5" />
+                Persimpel (Per Toko)
+              </>
+            ) : (
+              <>
+                <Eye className="h-3.5 w-3.5" />
+                Perjelas Semua Shipment
+              </>
+            )}
+          </Button>
+        </div>
+
+        {/* Body List Toko / Shipment */}
+        <div className="flex-1 space-y-2.5 overflow-y-auto px-5 py-4">
+          {error ? (
+            <AlertBanner
+              variant="error"
+              title={error.title}
+              description={error.reason}
+              actionHint={error.action}
+            />
+          ) : null}
+
+          {truncated ? (
+            <AlertBanner
+              variant="warning"
+              title="Menampilkan 400 Shipment Pertama"
+              description="Untuk menjaga kecepatan akses, daftar detail dibatasi 400 shipment paling prioritas. Gunakan filter Jam/SLA atau tab 'Per Shipment' untuk melihat sisanya."
+            />
+          ) : null}
+
+          {loading ? (
+            <div className="flex items-center justify-center gap-2 py-12 text-sm font-bold text-[#00529B]">
+              <Loader2 className="h-5 w-5 animate-spin" />
+              Memuat rincian toko &amp; shipment...
+            </div>
+          ) : stores.length === 0 ? (
+            <div className="py-10 text-center text-sm font-bold text-zinc-500">
+              Tidak ada rincian shipment yang ditemukan untuk filter ini.
+            </div>
+          ) : (
+            stores.map((store) => {
+              const isExpanded = expandedStores.has(store.kode_toko);
+
+              return (
+                <div
+                  key={store.kode_toko}
+                  className="overflow-hidden rounded-xl border-2 border-zinc-900 bg-white shadow-[2px_2px_0px_#18181B]"
+                >
+                  {/* Header Baris Toko (Selalu Ringkas) */}
+                  <button
+                    type="button"
+                    onClick={() => toggleStore(store.kode_toko)}
+                    className="flex w-full flex-wrap items-center justify-between gap-2 px-4 py-3 text-left transition-colors hover:bg-[#FFF8D6] cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      {isExpanded ? (
+                        <ChevronDown className="h-4 w-4 shrink-0 text-[#00529B]" />
+                      ) : (
+                        <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500" />
+                      )}
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs font-black text-[#00529B]">
+                            {store.kode_toko}
+                          </span>
+                          <span className="text-sm font-extrabold text-zinc-900">
+                            {store.nama_toko}
+                          </span>
+                        </div>
+                        {store.no_toko ? (
+                          <span className="text-[11px] font-semibold text-zinc-500">
+                            No Toko: {store.no_toko}
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {store.max_sla ? (
+                        <Badge variant={getSlaVariant(store.max_sla)}>
+                          {store.max_sla}
+                        </Badge>
+                      ) : null}
+                      <Badge variant="neutral">
+                        {store.total_shipment} Ship
+                      </Badge>
+                      <Badge
+                        variant={
+                          store.pending_shipment > 0 ? "danger" : "success"
+                        }
+                      >
+                        {store.pending_shipment > 0
+                          ? `${store.pending_shipment} Pending`
+                          : "Selesai Semua"}
+                      </Badge>
+                    </div>
+                  </button>
+
+                  {/* Detail Shipment di Dalam Toko (Saat Diperjelas) */}
+                  {isExpanded ? (
+                    <div className="border-t-2 border-zinc-900 bg-[#FFFDF5] p-3">
+                      <div className="overflow-x-auto rounded-lg border-2 border-zinc-900 bg-white">
+                        <table className="min-w-full divide-y divide-zinc-200 text-left text-xs">
+                          <thead className="bg-zinc-900 text-[10px] font-black uppercase text-white">
+                            <tr>
+                              <th className="px-2.5 py-2">Jam / Tipe</th>
+                              <th className="px-2.5 py-2">Shipment</th>
+                              <th className="px-2.5 py-2">SLA</th>
+                              <th className="px-2.5 py-2">Status Pusat</th>
+                              <th className="px-2.5 py-2">Status PIC</th>
+                              <th className="px-2.5 py-2">Kendala</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-zinc-200">
+                            {store.tickets.map((t) => (
+                              <tr
+                                key={t.id}
+                                onClick={() =>
+                                  onSelectTicketForEdit(t, allShipments)
+                                }
+                                className="cursor-pointer transition-colors hover:bg-[#FFD100]/40"
+                                title="Klik untuk edit status & kendala shipment ini"
+                              >
+                                <td className="whitespace-nowrap px-2.5 py-2">
+                                  <span className="font-mono font-bold">
+                                    {t.jam}
+                                  </span>{" "}
+                                  <Badge
+                                    variant={t.tipe === "DS" ? "info" : "neutral"}
+                                    className="px-1.5 py-0 text-[10px]"
+                                  >
+                                    {t.tipe}
+                                  </Badge>
+                                </td>
+                                <td className="whitespace-nowrap px-2.5 py-2 font-mono font-bold text-[#00529B]">
+                                  {t.shipment}
+                                </td>
+                                <td className="whitespace-nowrap px-2.5 py-2">
+                                  <Badge
+                                    variant={getSlaVariant(t.sla)}
+                                    className="px-1.5 py-0 text-[10px]"
+                                  >
+                                    {t.sla ?? "-"}
+                                  </Badge>
+                                </td>
+                                <td className="whitespace-nowrap px-2.5 py-2 font-semibold text-zinc-700">
+                                  {t.status_order_pusat ?? "-"}
+                                </td>
+                                <td className="whitespace-nowrap px-2.5 py-2">
+                                  <Badge
+                                    variant={getStatusVariant(t.status)}
+                                    className="px-1.5 py-0 text-[10px]"
+                                  >
+                                    {t.status}
+                                  </Badge>
+                                </td>
+                                <td className="max-w-[160px] truncate px-2.5 py-2 text-zinc-700">
+                                  {t.kendala || (
+                                    <span className="italic text-zinc-400">
+                                      Klik edit...
+                                    </span>
+                                  )}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="flex items-center justify-between border-t-2 border-zinc-900 bg-white px-5 py-3 text-xs">
+          <span className="font-bold text-zinc-500">
+            Klik nama toko untuk buka/tutup shipment &bull; Klik shipment untuk edit.
+          </span>
+          <Button size="sm" variant="outline" onClick={onClose}>
+            Tutup
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}

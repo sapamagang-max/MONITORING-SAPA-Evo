@@ -1,0 +1,338 @@
+import Link from "next/link";
+import {
+  Activity,
+  AlertTriangle,
+  ArrowRight,
+  CheckCircle2,
+  GitBranch,
+  Layers,
+  MapPin,
+  PlusSquare,
+  Upload,
+} from "lucide-react";
+import { AlertBanner } from "@/components/ui/alert-banner";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { InfoPopup } from "@/components/ui/info-popup";
+import { HELP_CONTENT } from "@/lib/help-content";
+import type { PicBentoSummary } from "@/lib/home/bento-queries";
+import { formatTanggalIndo } from "@/lib/utils";
+import type { UserRole } from "@/types/database";
+
+interface PicBentoGridProps {
+  summary: PicBentoSummary;
+  userRole: UserRole;
+  forbiddenNotice?: boolean;
+}
+
+function BentoTag({
+  number,
+  title,
+  tagBg = "bg-[#FFD100] text-zinc-900",
+  titleColor = "text-zinc-800",
+}: {
+  number: string;
+  title: string;
+  tagBg?: string;
+  titleColor?: string;
+}) {
+  return (
+    <div className="flex items-center gap-2">
+      <span
+        className={`inline-flex items-center rounded-md border-[1.5px] border-zinc-900 px-2 py-0.5 font-mono text-[11px] font-black leading-none ${tagBg}`}
+      >
+        #{number}
+      </span>
+      <span className={`truncate text-xs font-extrabold ${titleColor}`}>
+        {title}
+      </span>
+    </div>
+  );
+}
+
+export function PicBentoGrid({
+  summary,
+  userRole,
+  forbiddenNotice = false,
+}: PicBentoGridProps) {
+  const completionPct =
+    summary.myTotalTickets > 0
+      ? Math.round((summary.myDoneTickets / summary.myTotalTickets) * 100)
+      : 0;
+
+  return (
+    <div className="space-y-5">
+      {forbiddenNotice ? (
+        <AlertBanner
+          variant="warning"
+          title="Menu Panel Admin Khusus Super Admin"
+          actionHint="Gunakan menu Monitoring untuk memproses tiket Anda."
+        />
+      ) : null}
+
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h1 className="text-xl font-black uppercase tracking-tight text-zinc-900 sm:text-2xl">
+            Halo, {summary.picName}
+          </h1>
+          <Badge variant="neutral">{formatTanggalIndo(summary.tanggal)}</Badge>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <InfoPopup
+            content={HELP_CONTENT.bentoHome}
+            buttonLabel="Info Kotak Bento"
+          />
+          <Link href="/monitoring">
+            <Button size="sm">
+              <Activity className="h-4 w-4" />
+              Buka Monitoring
+            </Button>
+          </Link>
+        </div>
+      </div>
+
+      {/* BENTO GRID LAYOUT (#01 s/d #09) */}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-6 lg:grid-cols-12">
+        {/* #01 — Ringkasan Antrean Saya */}
+        <div className="flex flex-col justify-between rounded-2xl border-2 border-zinc-900 bg-[#00529B] p-5 text-white shadow-[4px_4px_0px_#18181B] md:col-span-6 lg:col-span-5 lg:row-span-2">
+          <div className="space-y-4">
+            <BentoTag
+              number="01"
+              title="Ringkasan Antrean Saya"
+              tagBg="bg-[#FFD100] text-zinc-900"
+              titleColor="text-white"
+            />
+
+            <div>
+              <p className="text-xs font-bold uppercase text-blue-100">
+                Pesanan Pending (Belum Selesai)
+              </p>
+              <div className="mt-1 flex items-baseline gap-3">
+                <span className="text-4xl font-black tracking-tight sm:text-5xl">
+                  {summary.myPendingTickets.toLocaleString("id-ID")}
+                </span>
+                <span className="text-sm font-bold text-blue-100">
+                  dari {summary.myTotalTickets.toLocaleString("id-ID")} pesanan
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-2 rounded-xl border-2 border-zinc-900 bg-white/15 p-3.5">
+              <div className="flex items-center justify-between text-xs font-bold">
+                <span>Progres Selesai Hari Ini</span>
+                <span>{completionPct}%</span>
+              </div>
+              <div className="h-2.5 w-full overflow-hidden rounded-full border border-zinc-900 bg-white/25">
+                <div
+                  className="h-full bg-[#FFD100]"
+                  style={{ width: `${completionPct}%` }}
+                />
+              </div>
+              <div className="flex justify-between text-xs font-bold text-blue-100">
+                <span className="inline-flex items-center gap-1">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-[#FFD100]" />
+                  Selesai: {summary.myDoneTickets.toLocaleString("id-ID")}
+                </span>
+                <span>
+                  Pending: {summary.myPendingTickets.toLocaleString("id-ID")}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <Link
+            href={`/monitoring?pic=${encodeURIComponent(summary.picName)}`}
+            className="mt-5 inline-flex h-10 items-center justify-center gap-2 rounded-xl border-2 border-zinc-900 bg-[#FFD100] px-4 text-sm font-black text-zinc-900 shadow-[2px_2px_0px_#18181B] transition-all hover:bg-[#F2C600] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none"
+          >
+            <span>Buka Monitoring Saya</span>
+            <ArrowRight className="h-4 w-4" />
+          </Link>
+        </div>
+
+        {/* #02 — Cabang yang Saya Pegang */}
+        <div className="flex flex-col justify-between rounded-2xl border-2 border-zinc-900 bg-white p-5 shadow-[3px_3px_0px_#18181B] md:col-span-3 lg:col-span-4">
+          <div className="space-y-3">
+            <BentoTag number="02" title="Cabang yang Saya Pegang" />
+            <div className="flex items-baseline justify-between">
+              <div>
+                <span className="text-2xl font-black text-zinc-900">
+                  {summary.myBranches.length} Cabang
+                </span>
+                <span className="ml-2 text-xs font-bold text-zinc-500">
+                  ({summary.myTotalStores.toLocaleString("id-ID")} toko)
+                </span>
+              </div>
+              <MapPin className="h-5 w-5 text-[#E31E24]" />
+            </div>
+            {summary.myBranches.length > 0 ? (
+              <div className="flex flex-wrap gap-1.5">
+                {summary.myBranches.map((b) => (
+                  <Badge key={b.cabang} variant="neutral">
+                    {b.cabang}
+                    {b.totalToko > 0 ? ` (${b.totalToko})` : ""}
+                  </Badge>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs font-semibold text-zinc-500">
+                Belum ada cabang dipetakan.
+              </p>
+            )}
+          </div>
+        </div>
+
+        {/* #03 — Pesanan DS vs REG Saya */}
+        <div className="flex flex-col justify-between rounded-2xl border-2 border-zinc-900 bg-[#DBEAFE] p-5 shadow-[3px_3px_0px_#18181B] md:col-span-3 lg:col-span-3">
+          <BentoTag number="03" title="Pesanan DS vs REG Saya" />
+          <div className="mt-3 grid grid-cols-2 gap-2.5">
+            <div className="rounded-xl border-2 border-zinc-900 bg-white p-3">
+              <span className="text-[11px] font-black uppercase text-[#00529B]">
+                DS
+              </span>
+              <p className="mt-1 text-2xl font-black text-zinc-900">
+                {summary.myDsTickets.toLocaleString("id-ID")}
+              </p>
+            </div>
+            <div className="rounded-xl border-2 border-zinc-900 bg-white p-3">
+              <span className="text-[11px] font-black uppercase text-[#E31E24]">
+                REG
+              </span>
+              <p className="mt-1 text-2xl font-black text-zinc-900">
+                {summary.myRegTickets.toLocaleString("id-ID")}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* #04 — Prioritas SLA > 6 Jam */}
+        <div
+          className={`flex flex-col justify-between rounded-2xl border-2 border-zinc-900 p-5 shadow-[3px_3px_0px_#18181B] md:col-span-3 lg:col-span-3 ${
+            summary.myCriticalSlaPending > 0 ? "bg-[#FFE4E6]" : "bg-[#D1FAE5]"
+          }`}
+        >
+          <BentoTag number="04" title="Prioritas SLA > 6 Jam" />
+          <div className="mt-3 flex items-center justify-between">
+            <div>
+              <p
+                className={`text-3xl font-black ${
+                  summary.myCriticalSlaPending > 0
+                    ? "text-[#E31E24]"
+                    : "text-emerald-900"
+                }`}
+              >
+                {summary.myCriticalSlaPending.toLocaleString("id-ID")}
+              </p>
+              <p className="mt-0.5 text-xs font-bold text-zinc-700">
+                {summary.myCriticalSlaPending > 0 ? "Perlu cek cepat" : "Aman"}
+              </p>
+            </div>
+            <AlertTriangle
+              className={`h-7 w-7 ${
+                summary.myCriticalSlaPending > 0
+                  ? "text-[#E31E24]"
+                  : "text-emerald-700"
+              }`}
+            />
+          </div>
+        </div>
+
+        {/* #05 — Akses Cepat & Skala Nasional */}
+        <div className="flex flex-col justify-between rounded-2xl border-2 border-zinc-900 bg-[#FFD100] p-5 shadow-[3px_3px_0px_#18181B] md:col-span-3 lg:col-span-4">
+          <BentoTag
+            number="05"
+            title="Akses Cepat & Nasional"
+            tagBg="bg-white text-zinc-900"
+          />
+
+          <div className="mt-3 flex items-center justify-between rounded-xl border-2 border-zinc-900 bg-white px-3.5 py-2.5 text-xs font-bold">
+            <span className="flex items-center gap-1.5 text-zinc-700">
+              <Layers className="h-4 w-4 text-[#00529B]" />
+              Total Nasional
+            </span>
+            <span className="font-black text-zinc-900">
+              {summary.nationalPendingTickets.toLocaleString("id-ID")} pending /{" "}
+              {summary.nationalTotalTickets.toLocaleString("id-ID")}
+            </span>
+          </div>
+
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Link href="/monitoring">
+              <Button variant="outline" size="sm">
+                <Activity className="h-3.5 w-3.5" />
+                Semua Monitoring
+              </Button>
+            </Link>
+            <Link href="/upload">
+              <Button variant="outline" size="sm">
+                <Upload className="h-3.5 w-3.5" />
+                Upload Data
+              </Button>
+            </Link>
+            {userRole === "super_admin" ? (
+              <Link href="/admin?tab=branches">
+                <Button variant="outline" size="sm">
+                  <GitBranch className="h-3.5 w-3.5" />
+                  Pembagian Cabang
+                </Button>
+              </Link>
+            ) : null}
+          </div>
+        </div>
+
+        {/* #06 — Slot Kosong A */}
+        <div className="flex min-h-[145px] flex-col justify-between rounded-2xl border-2 border-dashed border-zinc-900 bg-white/80 p-5 md:col-span-3 lg:col-span-4">
+          <BentoTag
+            number="06"
+            title="Slot Kosong A"
+            tagBg="bg-zinc-200 text-zinc-900"
+          />
+          <div className="flex flex-1 flex-col items-center justify-center py-4 text-center text-zinc-400">
+            <PlusSquare className="h-6 w-6" />
+            <p className="mt-1.5 text-xs font-bold">Kotak #06 masih kosong</p>
+          </div>
+        </div>
+
+        {/* #07 — Slot Kosong B */}
+        <div className="flex min-h-[145px] flex-col justify-between rounded-2xl border-2 border-dashed border-zinc-900 bg-white/80 p-5 md:col-span-3 lg:col-span-3">
+          <BentoTag
+            number="07"
+            title="Slot Kosong B"
+            tagBg="bg-zinc-200 text-zinc-900"
+          />
+          <div className="flex flex-1 flex-col items-center justify-center py-4 text-center text-zinc-400">
+            <PlusSquare className="h-6 w-6" />
+            <p className="mt-1.5 text-xs font-bold">Kotak #07 masih kosong</p>
+          </div>
+        </div>
+
+        {/* #08 — Slot Kosong C */}
+        <div className="flex min-h-[145px] flex-col justify-between rounded-2xl border-2 border-dashed border-zinc-900 bg-white/80 p-5 md:col-span-3 lg:col-span-2">
+          <BentoTag
+            number="08"
+            title="Slot Kosong C"
+            tagBg="bg-zinc-200 text-zinc-900"
+          />
+          <div className="flex flex-1 flex-col items-center justify-center py-4 text-center text-zinc-400">
+            <PlusSquare className="h-6 w-6" />
+            <p className="mt-1.5 text-xs font-bold">Kotak #08 kosong</p>
+          </div>
+        </div>
+
+        {/* #09 — Slot Kosong D */}
+        <div className="flex min-h-[145px] flex-col justify-between rounded-2xl border-2 border-dashed border-zinc-900 bg-white/80 p-5 md:col-span-3 lg:col-span-3">
+          <BentoTag
+            number="09"
+            title="Slot Kosong D"
+            tagBg="bg-zinc-200 text-zinc-900"
+          />
+          <div className="flex flex-1 flex-col items-center justify-center py-4 text-center text-zinc-400">
+            <PlusSquare className="h-6 w-6" />
+            <p className="mt-1.5 text-xs font-bold">Kotak #09 masih kosong</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

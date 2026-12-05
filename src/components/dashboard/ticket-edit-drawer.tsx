@@ -1,0 +1,592 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import {
+  ArrowRight,
+  Check,
+  Copy,
+  Loader2,
+  Phone,
+  Save,
+  Store,
+  X,
+} from "lucide-react";
+import { AlertBanner } from "@/components/ui/alert-banner";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { InfoTip } from "@/components/ui/info-tip";
+import type { GroupedDropdownOptions } from "@/lib/dashboard/queries";
+import type { FriendlyError } from "@/lib/error-messages";
+import type { MonitoringTicket } from "@/types/database";
+
+interface EnrichedTicket extends MonitoringTicket {
+  no_toko?: string | null;
+}
+
+interface TicketEditDrawerProps {
+  ticket: MonitoringTicket | null;
+  dropdowns: GroupedDropdownOptions;
+  hasNextTicket: boolean;
+  onClose: () => void;
+  onSaved: (updated: MonitoringTicket, goNext: boolean) => void;
+}
+
+function CopyButton({
+  label,
+  value,
+}: {
+  label: string;
+  value: string | null | undefined;
+}) {
+  const [copied, setCopied] = useState(false);
+
+  if (!value) {
+    return (
+      <span className="text-xs font-semibold text-zinc-400">
+        {label}: belum ada
+      </span>
+    );
+  }
+
+  async function handleCopy() {
+    try {
+      await navigator.clipboard.writeText(value!);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Abaikan jika clipboard diblokir browser
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={handleCopy}
+      className="inline-flex items-center gap-1.5 rounded-lg border-2 border-zinc-900 bg-white px-2.5 py-1.5 text-xs font-bold text-zinc-900 shadow-[2px_2px_0px_#18181B] transition-all hover:bg-[#FFD100] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none cursor-pointer"
+      title={`Salin ${label}: ${value}`}
+    >
+      {copied ? (
+        <>
+          <Check className="h-3.5 w-3.5 text-emerald-700" />
+          <span className="text-emerald-800">Tersalin!</span>
+        </>
+      ) : (
+        <>
+          <Copy className="h-3.5 w-3.5 text-[#00529B]" />
+          <span>
+            Copy {label}: <span className="font-mono">{value}</span>
+          </span>
+        </>
+      )}
+    </button>
+  );
+}
+
+function TicketEditDrawerInner({
+  ticket,
+  dropdowns,
+  hasNextTicket,
+  onClose,
+  onSaved,
+}: {
+  ticket: MonitoringTicket;
+  dropdowns: GroupedDropdownOptions;
+  hasNextTicket: boolean;
+  onClose: () => void;
+  onSaved: (updated: MonitoringTicket, goNext: boolean) => void;
+}) {
+  const [detail, setDetail] = useState<EnrichedTicket>(ticket);
+  const [loadingDetail, setLoadingDetail] = useState(true);
+
+  const [status, setStatus] = useState(ticket.status || "Belum");
+  const [kondisiMotor, setKondisiMotor] = useState(ticket.kondisi_motor ?? "");
+  const [jumlahPersonil, setJumlahPersonil] = useState(
+    ticket.jumlah_personil !== null && ticket.jumlah_personil !== undefined
+      ? String(ticket.jumlah_personil)
+      : ""
+  );
+  const [namaPejabat, setNamaPejabat] = useState(ticket.nama_pejabat ?? "");
+  const [kendala, setKendala] = useState(ticket.kendala ?? "");
+  const [grouping, setGrouping] = useState(ticket.grouping ?? "");
+  const [statusKonfirmasi, setStatusKonfirmasi] = useState(
+    ticket.status_konfirmasi_toko ?? ""
+  );
+  const [inputPusatBantuan, setInputPusatBantuan] = useState(
+    ticket.input_pusat_bantuan ?? ""
+  );
+  const [kategoriPusatBantuan, setKategoriPusatBantuan] = useState(
+    ticket.kategori_pusat_bantuan ?? ""
+  );
+  const [inputAdminTools, setInputAdminTools] = useState(
+    ticket.input_admin_tools ?? ""
+  );
+  const [gli, setGli] = useState(Boolean(ticket.gli));
+
+  const [savingMode, setSavingMode] = useState<"stay" | "next" | null>(null);
+  const [error, setError] = useState<FriendlyError | null>(null);
+  const [saveSuccessMsg, setSaveSuccessMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    fetch(`/api/tickets/${ticket.id}`)
+      .then((res) => res.json())
+      .then((data) => {
+        if (!cancelled && data.ok && data.ticket) {
+          setDetail(data.ticket);
+        }
+      })
+      .catch(() => {
+        // Tetap gunakan data dari tabel jika lookup live gagal
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingDetail(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [ticket.id]);
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
+  async function handleSave(goNext: boolean) {
+    setError(null);
+    setSaveSuccessMsg(null);
+    setSavingMode(goNext ? "next" : "stay");
+
+    const parsedPersonil =
+      jumlahPersonil.trim() === "" ? null : Number(jumlahPersonil.trim());
+
+    if (
+      parsedPersonil !== null &&
+      (!Number.isInteger(parsedPersonil) || parsedPersonil < 0)
+    ) {
+      setError({
+        title: "Jumlah Personil Harus Angka Bulat",
+        reason: "Isi angka 0 atau lebih.",
+        action: "Kosongkan atau ketik angka bulat.",
+      });
+      setSavingMode(null);
+      return;
+    }
+
+    try {
+      const res = await fetch(`/api/tickets/${ticket.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          status,
+          kondisi_motor: kondisiMotor || null,
+          jumlah_personil: parsedPersonil,
+          nama_pejabat: namaPejabat || null,
+          kendala: kendala || null,
+          grouping: grouping || null,
+          status_konfirmasi_toko: statusKonfirmasi || null,
+          input_pusat_bantuan: inputPusatBantuan || null,
+          kategori_pusat_bantuan: kategoriPusatBantuan || null,
+          input_admin_tools: inputAdminTools || null,
+          gli,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setError(
+          data.error ?? {
+            title: "Gagal Menyimpan",
+            reason: "Terjadi kendala saat menyimpan.",
+            action: "Coba klik Simpan lagi.",
+          }
+        );
+        setSavingMode(null);
+        return;
+      }
+
+      if (!goNext) {
+        setSaveSuccessMsg("Perubahan berhasil disimpan.");
+      }
+      onSaved(data.ticket, goNext);
+    } catch {
+      setError({
+        title: "Koneksi Terputus",
+        reason: "Gagal menghubungi server.",
+        action: "Cek internet lalu coba lagi.",
+      });
+    } finally {
+      setSavingMode(null);
+    }
+  }
+
+  const renderSelect = (
+    id: string,
+    label: string,
+    value: string,
+    onChange: (val: string) => void,
+    options: string[],
+    allowEmpty = true
+  ) => {
+    const mergedOptions =
+      value && !options.includes(value) ? [value, ...options] : options;
+
+    return (
+      <div className="space-y-1">
+        <label
+          htmlFor={id}
+          className="block text-xs font-extrabold text-zinc-800"
+        >
+          {label}
+        </label>
+        <select
+          id={id}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className="h-9 w-full rounded-lg border-2 border-zinc-900 bg-white px-2.5 text-sm font-semibold text-zinc-900 focus:bg-[#FFF8D6] focus:outline-none"
+        >
+          {allowEmpty ? <option value="">-- Belum dipilih --</option> : null}
+          {mergedOptions.map((opt) => (
+            <option key={opt} value={opt}>
+              {opt}
+            </option>
+          ))}
+        </select>
+      </div>
+    );
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end bg-zinc-950/50">
+      <div className="fixed inset-0" onClick={onClose} aria-hidden="true" />
+
+      <aside
+        role="dialog"
+        aria-label="Panel Edit Tiket SAPA"
+        className="relative z-10 flex h-full w-full max-w-xl flex-col border-l-2 border-zinc-900 bg-[#FFFDF5] shadow-[-6px_0px_0px_#18181B]"
+      >
+        <div className="flex items-start justify-between gap-3 border-b-2 border-zinc-900 bg-[#FFD100] px-5 py-4">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant={detail.tipe === "DS" ? "info" : "neutral"}>
+                {detail.tipe}
+              </Badge>
+              <span className="font-mono text-sm font-black text-zinc-900">
+                {detail.shipment}
+              </span>
+              {detail.sla ? (
+                <Badge
+                  variant={
+                    detail.sla.startsWith("7.") || detail.sla.startsWith("6.")
+                      ? "danger"
+                      : detail.sla.startsWith("4.") ||
+                          detail.sla.startsWith("5.")
+                        ? "warning"
+                        : "neutral"
+                  }
+                >
+                  {detail.sla}
+                </Badge>
+              ) : null}
+            </div>
+            <p className="flex items-center gap-1.5 text-sm font-black text-zinc-900">
+              <Store className="h-4 w-4 text-[#00529B]" />
+              {detail.kode_toko ?? "-"} &mdash;{" "}
+              {detail.nama_toko ?? "Nama Toko Tidak Tersedia"}
+            </p>
+            <p className="text-xs font-bold text-zinc-800">
+              {detail.cabang ?? "-"} ({detail.region ?? "-"}) &bull; Jam{" "}
+              {detail.jam} &bull; PIC: {detail.pic || "Belum Dipetakan"}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Tutup panel edit"
+            className="rounded-lg border-2 border-zinc-900 bg-white p-1.5 text-zinc-900 hover:bg-[#FFE4E6] cursor-pointer"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
+          <div className="space-y-3 rounded-xl border-2 border-zinc-900 bg-white p-3.5 text-xs shadow-[2px_2px_0px_#18181B]">
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+              <div>
+                <span className="block font-bold text-zinc-500">Konsumen</span>
+                <span className="font-extrabold text-zinc-900">
+                  {detail.nama_konsumen ?? "-"}
+                </span>
+              </div>
+              <div>
+                <span className="block font-bold text-zinc-500">Status Pusat</span>
+                <span className="font-extrabold text-zinc-900">
+                  {detail.status_order_pusat ?? "-"}
+                </span>
+              </div>
+              <div>
+                <span className="block font-bold text-zinc-500">Order / Kirim</span>
+                <span className="font-extrabold text-zinc-900">
+                  {detail.order_type ?? "-"} ({detail.ship_hour ?? "-"})
+                </span>
+              </div>
+              <div>
+                <span className="block font-bold text-zinc-500">Pembayaran</span>
+                <span className="font-extrabold text-zinc-900">
+                  {detail.payment ?? "-"}
+                </span>
+              </div>
+              <div>
+                <span className="block font-bold text-zinc-500">AC</span>
+                <span className="font-extrabold text-zinc-900">
+                  {detail.nama_ac ?? "-"}
+                </span>
+              </div>
+              <div>
+                <span className="block font-bold text-zinc-500">AM</span>
+                <span className="font-extrabold text-zinc-900">
+                  {detail.nama_am ?? "-"}
+                </span>
+              </div>
+            </div>
+
+            <div className="border-t border-zinc-200 pt-2.5">
+              <div className="mb-2 flex items-center gap-1.5 font-extrabold text-zinc-800">
+                <Phone className="h-3.5 w-3.5 text-[#00529B]" />
+                <span>Kontak Cepat</span>
+                {loadingDetail ? (
+                  <Loader2 className="h-3 w-3 animate-spin text-zinc-400" />
+                ) : null}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <CopyButton label="No AC" value={detail.no_ac} />
+                <CopyButton label="No AM" value={detail.no_am} />
+                <CopyButton label="No Toko" value={detail.no_toko} />
+                <CopyButton label="Shipment" value={detail.shipment} />
+              </div>
+            </div>
+          </div>
+
+          {error ? (
+            <AlertBanner
+              variant="error"
+              title={error.title}
+              description={error.reason}
+              actionHint={error.action}
+            />
+          ) : null}
+
+          {saveSuccessMsg ? (
+            <AlertBanner variant="success" title={saveSuccessMsg} />
+          ) : null}
+
+          <div className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-2">
+              {renderSelect(
+                "edit-status",
+                "Status Penanganan PIC",
+                status,
+                setStatus,
+                dropdowns.status ?? ["Belum", "Proses", "Selesai"],
+                false
+              )}
+
+              {renderSelect(
+                "edit-konfirmasi",
+                "Status Konfirmasi Toko",
+                statusKonfirmasi,
+                setStatusKonfirmasi,
+                dropdowns.status_konfirmasi ?? []
+              )}
+
+              {renderSelect(
+                "edit-grouping",
+                "Grouping Kendala",
+                grouping,
+                setGrouping,
+                dropdowns.grouping ?? []
+              )}
+
+              {renderSelect(
+                "edit-motor",
+                "Kondisi Motor",
+                kondisiMotor,
+                setKondisiMotor,
+                dropdowns.kondisi_motor ?? []
+              )}
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="edit-personil"
+                  className="block text-xs font-extrabold text-zinc-800"
+                >
+                  Jumlah Personil Toko
+                </label>
+                <input
+                  id="edit-personil"
+                  type="number"
+                  min={0}
+                  max={999}
+                  placeholder="Contoh: 3"
+                  value={jumlahPersonil}
+                  onChange={(e) => setJumlahPersonil(e.target.value)}
+                  className="h-9 w-full rounded-lg border-2 border-zinc-900 bg-white px-2.5 text-sm font-bold text-zinc-900 focus:outline-none"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="edit-pejabat"
+                  className="block text-xs font-extrabold text-zinc-800"
+                >
+                  Nama Pejabat Toko
+                </label>
+                <input
+                  id="edit-pejabat"
+                  type="text"
+                  placeholder="Contoh: Pak Budi (COS)"
+                  value={namaPejabat}
+                  onChange={(e) => setNamaPejabat(e.target.value)}
+                  className="h-9 w-full rounded-lg border-2 border-zinc-900 bg-white px-2.5 text-sm font-semibold text-zinc-900 focus:outline-none"
+                />
+              </div>
+
+              {renderSelect(
+                "edit-pusat-bantuan",
+                "Input Pusat Bantuan",
+                inputPusatBantuan,
+                setInputPusatBantuan,
+                dropdowns.input_pusat_bantuan ?? []
+              )}
+
+              {renderSelect(
+                "edit-kategori-pb",
+                "Kategori Pusat Bantuan",
+                kategoriPusatBantuan,
+                setKategoriPusatBantuan,
+                dropdowns.kategori_pusat_bantuan ?? []
+              )}
+
+              {renderSelect(
+                "edit-admin-tools",
+                "Input Admin Tools",
+                inputAdminTools,
+                setInputAdminTools,
+                dropdowns.input_admin_tools ?? []
+              )}
+
+              <div className="flex items-center justify-between rounded-lg border-2 border-zinc-900 bg-white px-3 py-2">
+                <InfoTip
+                  label="Tandai GLI"
+                  explanation="Aktifkan jika pesanan ini termasuk tindak lanjut tim GLI."
+                  className="text-xs font-extrabold text-zinc-800"
+                />
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={gli}
+                  onClick={() => setGli((prev) => !prev)}
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border-2 border-zinc-900 transition-colors cursor-pointer ${
+                    gli ? "bg-[#00529B]" : "bg-zinc-200"
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full border border-zinc-900 bg-white transition-transform ${
+                      gli ? "translate-x-5" : "translate-x-0.5"
+                    }`}
+                  />
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label
+                htmlFor="edit-kendala"
+                className="block text-xs font-extrabold text-zinc-800"
+              >
+                Catatan Kendala &amp; Tindak Lanjut
+              </label>
+              <textarea
+                id="edit-kendala"
+                rows={3}
+                placeholder="Tulis hasil konfirmasi toko atau kendala pengiriman di sini..."
+                value={kendala}
+                onChange={(e) => setKendala(e.target.value)}
+                className="w-full rounded-lg border-2 border-zinc-900 bg-white p-2.5 text-sm font-medium text-zinc-900 focus:bg-[#FFF8D6] focus:outline-none"
+              />
+            </div>
+
+            {detail.updated_by ? (
+              <p className="text-[11px] font-semibold text-zinc-500">
+                Terakhir diperbarui oleh {detail.updated_by} pada{" "}
+                {new Date(detail.updated_at).toLocaleString("id-ID", {
+                  timeZone: "Asia/Jakarta",
+                })}
+              </p>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t-2 border-zinc-900 bg-white px-5 py-3.5">
+          <Button variant="ghost" onClick={onClose} disabled={savingMode !== null}>
+            Tutup
+          </Button>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              onClick={() => void handleSave(false)}
+              disabled={savingMode !== null}
+            >
+              {savingMode === "stay" ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Save className="h-4 w-4" />
+              )}
+              Simpan
+            </Button>
+
+            <Button
+              variant="yellow"
+              onClick={() => void handleSave(true)}
+              disabled={savingMode !== null || !hasNextTicket}
+            >
+              {savingMode === "next" ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <ArrowRight className="h-4 w-4" />
+              )}
+              Simpan &amp; Tiket Berikutnya
+            </Button>
+          </div>
+        </div>
+      </aside>
+    </div>
+  );
+}
+
+export function TicketEditDrawer({
+  ticket,
+  dropdowns,
+  hasNextTicket,
+  onClose,
+  onSaved,
+}: TicketEditDrawerProps) {
+  if (!ticket) return null;
+
+  return (
+    <TicketEditDrawerInner
+      key={ticket.id}
+      ticket={ticket}
+      dropdowns={dropdowns}
+      hasNextTicket={hasNextTicket}
+      onClose={onClose}
+      onSaved={onSaved}
+    />
+  );
+}
