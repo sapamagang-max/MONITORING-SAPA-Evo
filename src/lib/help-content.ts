@@ -63,9 +63,9 @@ export const HELP_CONTENT = {
           "Anda tidak perlu memisahkan file DS dan REG. Nama toko berawalan 'DS ...' otomatis masuk kategori DS, dan sisanya masuk REG.",
       },
       {
-        title: "Smart Upsert (Catatan PIC Tidak Tertimpa)",
+        title: "Deteksi Duplikat & Smart Upsert (Catatan PIC Aman)",
         description:
-          "Jika file jam yang sama di-upload ulang, sistem hanya memperbarui SLA dan status sistem Pusat. Status penanganan dan catatan kendala yang sudah diisi PIC tetap aman.",
+          "Jika file jam yang sama di-upload ulang, sistem akan menampilkan rincian jelas: berapa data Baru Masuk, Diperbarui (karena SLA/status Pusat berubah), Sudah Ada & Sama (dilewati), Kembar di File, dan Baris Kosong. Status serta kendala yang sudah diisi PIC tidak pernah tertimpa.",
       },
     ],
     tip: "Nomor HP AC & AM otomatis dilengkapi dari Master Toko berdasarkan kode toko.",

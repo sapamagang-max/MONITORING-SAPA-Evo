@@ -2,8 +2,10 @@
 
 import { useState } from "react";
 import {
+  AlertTriangle,
   CheckCircle2,
   FileSpreadsheet,
+  Info,
   Loader2,
   UploadCloud,
   X,
@@ -11,7 +13,7 @@ import {
 import { AlertBanner } from "@/components/ui/alert-banner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { InfoPopup } from "@/components/ui/info-popup";
 import type { FriendlyError } from "@/lib/error-messages";
 import { HELP_CONTENT } from "@/lib/help-content";
@@ -26,6 +28,16 @@ const CONTACT_BATCH_SIZE = 1000;
 interface ContactsUploaderProps {
   userRole: UserRole;
   initialCount: number;
+}
+
+interface ContactUploadSummary {
+  totalRawRows: number;
+  uniqueRowsSent: number;
+  insertedCount: number;
+  updatedCount: number;
+  unchangedCount: number;
+  duplicateInFile: number;
+  skippedInvalid: number;
 }
 
 export function ContactsUploader({
@@ -45,7 +57,7 @@ export function ContactsUploader({
     processedRows: number;
     totalRows: number;
   } | null>(null);
-  const [savedCount, setSavedCount] = useState<number | null>(null);
+  const [summary, setSummary] = useState<ContactUploadSummary | null>(null);
 
   const isAdmin = userRole === "super_admin";
 
@@ -65,7 +77,7 @@ export function ContactsUploader({
     setSelectedFile(file);
     setError(null);
     setWarning(null);
-    setSavedCount(null);
+    setSummary(null);
     setParseResult(null);
     setIsParsing(true);
 
@@ -85,7 +97,7 @@ export function ContactsUploader({
     setParseResult(null);
     setError(null);
     setWarning(null);
-    setSavedCount(null);
+    setSummary(null);
     setProgress(null);
   }
 
@@ -95,10 +107,13 @@ export function ContactsUploader({
     setIsUploading(true);
     setError(null);
     setWarning(null);
+    setSummary(null);
 
     const rows = parseResult.rows;
     const totalBatches = Math.ceil(rows.length / CONTACT_BATCH_SIZE);
-    let totalProcessed = 0;
+    let totalInserted = 0;
+    let totalUpdated = 0;
+    let totalUnchanged = 0;
 
     try {
       for (let i = 0; i < totalBatches; i++) {
@@ -132,11 +147,21 @@ export function ContactsUploader({
           return;
         }
 
-        totalProcessed += Number(data.processedCount ?? batch.length);
+        totalInserted += Number(data.insertedCount ?? 0);
+        totalUpdated += Number(data.updatedCount ?? 0);
+        totalUnchanged += Number(data.unchangedCount ?? 0);
         if (data.warning) setWarning(data.warning);
       }
 
-      setSavedCount(totalProcessed);
+      setSummary({
+        totalRawRows: parseResult.totalRawRows,
+        uniqueRowsSent: rows.length,
+        insertedCount: totalInserted,
+        updatedCount: totalUpdated,
+        unchangedCount: totalUnchanged,
+        duplicateInFile: parseResult.duplicateInFile,
+        skippedInvalid: parseResult.skippedInvalid,
+      });
     } catch {
       setError({
         title: "Koneksi Terputus",
@@ -147,6 +172,12 @@ export function ContactsUploader({
       setIsUploading(false);
     }
   }
+
+  const allSame =
+    summary !== null &&
+    summary.insertedCount === 0 &&
+    summary.updatedCount === 0 &&
+    summary.unchangedCount > 0;
 
   return (
     <div className="space-y-3.5">
@@ -182,12 +213,103 @@ export function ContactsUploader({
         />
       ) : null}
 
-      {savedCount !== null ? (
-        <AlertBanner
-          variant="success"
-          title="Kontak Diperbarui!"
-          description={`${savedCount.toLocaleString("id-ID")} toko tersimpan.`}
-        />
+      {summary ? (
+        <Card className={allSame ? "bg-[#FEF3C7]" : "bg-[#D1FAE5]"}>
+          <CardHeader className="pb-2">
+            <CardTitle
+              className={`flex items-start gap-2 ${
+                allSame ? "text-amber-950" : "text-emerald-950"
+              }`}
+            >
+              {allSame ? (
+                <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#E31E24]" />
+              ) : summary.unchangedCount > 0 ? (
+                <Info className="mt-0.5 h-5 w-5 shrink-0 text-[#00529B]" />
+              ) : (
+                <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-800" />
+              )}
+              <span>
+                {allSame
+                  ? `Tidak Ada Perubahan — Semua (${summary.unchangedCount.toLocaleString("id-ID")}) Kontak Sudah Sama Persis`
+                  : `Proses Kontak Selesai: ${summary.insertedCount.toLocaleString("id-ID")} Toko Baru, ${summary.updatedCount.toLocaleString("id-ID")} Diperbarui`}
+              </span>
+            </CardTitle>
+          </CardHeader>
+
+          <CardContent className="space-y-3">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+              <div className="rounded-lg border-2 border-zinc-900 bg-white p-2.5">
+                <span className="text-[10px] font-bold uppercase text-zinc-500">
+                  Total Baris File
+                </span>
+                <p className="text-lg font-black text-zinc-900">
+                  {summary.totalRawRows.toLocaleString("id-ID")}
+                </p>
+              </div>
+              <div className="rounded-lg border-2 border-zinc-900 bg-white p-2.5">
+                <span className="text-[10px] font-bold uppercase text-emerald-700">
+                  Toko Baru
+                </span>
+                <p className="text-lg font-black text-emerald-800">
+                  {summary.insertedCount.toLocaleString("id-ID")}
+                </p>
+              </div>
+              <div className="rounded-lg border-2 border-zinc-900 bg-white p-2.5">
+                <span className="text-[10px] font-bold uppercase text-[#00529B]">
+                  Kontak Diperbarui
+                </span>
+                <p className="text-lg font-black text-[#00529B]">
+                  {summary.updatedCount.toLocaleString("id-ID")}
+                </p>
+              </div>
+              <div className="rounded-lg border-2 border-zinc-900 bg-white p-2.5">
+                <span className="text-[10px] font-bold uppercase text-[#E31E24]">
+                  Sudah Sama (Dilewati)
+                </span>
+                <p className="text-lg font-black text-[#E31E24]">
+                  {summary.unchangedCount.toLocaleString("id-ID")}
+                </p>
+              </div>
+              <div className="rounded-lg border-2 border-zinc-900 bg-white p-2.5">
+                <span className="text-[10px] font-bold uppercase text-amber-800">
+                  Kembar di File
+                </span>
+                <p className="text-lg font-black text-amber-900">
+                  {summary.duplicateInFile.toLocaleString("id-ID")}
+                </p>
+              </div>
+              <div className="rounded-lg border-2 border-zinc-900 bg-white p-2.5">
+                <span className="text-[10px] font-bold uppercase text-zinc-500">
+                  Kosong / Tidak Valid
+                </span>
+                <p className="text-lg font-black text-zinc-700">
+                  {summary.skippedInvalid.toLocaleString("id-ID")}
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-xl border-2 border-zinc-900 bg-white p-3 text-xs text-zinc-700">
+              {allSame ? (
+                <p>
+                  <strong>Penjelasan:</strong> Seluruh data kontak toko pada file ini sudah
+                  sama persis dengan data yang tersimpan di sistem, sehingga tidak ada yang
+                  perlu diubah atau ditambah lagi. Jika ada nomor AC/AM baru, pastikan Anda
+                  meng-upload file kontak bulan terbaru yang sudah diperbarui.
+                </p>
+              ) : (
+                <p>
+                  <strong>Penjelasan:</strong> Sebanyak{" "}
+                  <strong>{summary.insertedCount.toLocaleString("id-ID")}</strong> toko baru
+                  ditambahkan dan{" "}
+                  <strong>{summary.updatedCount.toLocaleString("id-ID")}</strong> toko
+                  diperbarui datanya. Sebanyak{" "}
+                  <strong>{summary.unchangedCount.toLocaleString("id-ID")}</strong> toko
+                  dilewati karena seluruh datanya masih sama persis.
+                </p>
+              )}
+            </div>
+          </CardContent>
+        </Card>
       ) : null}
 
       {isAdmin ? (
@@ -240,13 +362,25 @@ export function ContactsUploader({
 
             {parseResult ? (
               <div className="space-y-3">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-extrabold text-zinc-800">
                     Preview 5 Toko
                   </span>
-                  <Badge variant="success">
-                    {parseResult.rows.length.toLocaleString("id-ID")} Siap
-                  </Badge>
+                  <div className="flex flex-wrap gap-1.5">
+                    <Badge variant="success">
+                      {parseResult.rows.length.toLocaleString("id-ID")} Siap Upload
+                    </Badge>
+                    {parseResult.duplicateInFile > 0 ? (
+                      <Badge variant="warning">
+                        {parseResult.duplicateInFile.toLocaleString("id-ID")} Kembar di File
+                      </Badge>
+                    ) : null}
+                    {parseResult.skippedInvalid > 0 ? (
+                      <Badge variant="danger">
+                        {parseResult.skippedInvalid.toLocaleString("id-ID")} Baris Kosong
+                      </Badge>
+                    ) : null}
+                  </div>
                 </div>
 
                 <div className="overflow-x-auto rounded-lg border-2 border-zinc-900">

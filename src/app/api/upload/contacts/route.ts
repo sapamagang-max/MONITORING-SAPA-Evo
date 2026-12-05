@@ -20,6 +20,20 @@ const uploadContactsPayloadSchema = z.object({
   rows: z.array(contactRowSchema).min(1).max(1500),
 });
 
+interface ExistingContactRow {
+  kode_toko: string;
+  nama_toko: string;
+  no_toko?: string | null;
+  nama_am: string | null;
+  no_am: string | null;
+  nama_ac: string | null;
+  no_ac: string | null;
+}
+
+function norm(val: string | null | undefined): string {
+  return val?.trim() ?? "";
+}
+
 export async function POST(request: Request) {
   try {
     await requireSuperAdmin();
@@ -59,16 +73,101 @@ export async function POST(request: Request) {
 
     const supabase = getSupabaseAdmin();
     let warning: string | null = null;
+    let hasNoTokoColumn = true;
 
-    const { error } = await supabase
-      .from("master_toko")
-      .upsert(rowsWithStorePhone, { onConflict: "kode_toko" });
+    // Ambil data kontak yang sudah ada untuk memisahkan Baru, Diperbarui, dan Sama Persis
+    const storeCodes = rowsWithStorePhone.map((r) => r.kode_toko);
+    const CHUNK = 200;
+    const existingMap = new Map<string, ExistingContactRow>();
 
-    if (error) {
-      const lower = error.message.toLowerCase();
-      if (lower.includes("no_toko") || lower.includes("updated_at")) {
-        // Fallback jika admin belum menjalankan 003_add_no_toko_contacts.sql
-        const fallbackRows = rowsWithStorePhone.map((r) => ({
+    const firstChunks = await Promise.all(
+      Array.from({ length: Math.ceil(storeCodes.length / CHUNK) }, (_, idx) =>
+        supabase
+          .from("master_toko")
+          .select("kode_toko, nama_toko, no_toko, nama_am, no_am, nama_ac, no_ac")
+          .in("kode_toko", storeCodes.slice(idx * CHUNK, (idx + 1) * CHUNK))
+      )
+    );
+
+    const missingNoToko = firstChunks.some(
+      (res) =>
+        res.error &&
+        (res.error.message.toLowerCase().includes("no_toko") ||
+          res.error.message.toLowerCase().includes("updated_at"))
+    );
+
+    if (missingNoToko) {
+      hasNoTokoColumn = false;
+      const fallbackChunks = await Promise.all(
+        Array.from({ length: Math.ceil(storeCodes.length / CHUNK) }, (_, idx) =>
+          supabase
+            .from("master_toko")
+            .select("kode_toko, nama_toko, nama_am, no_am, nama_ac, no_ac")
+            .in("kode_toko", storeCodes.slice(idx * CHUNK, (idx + 1) * CHUNK))
+        )
+      );
+      for (const res of fallbackChunks) {
+        if (res.error) throw new Error(res.error.message);
+        for (const row of (res.data ?? []) as ExistingContactRow[]) {
+          existingMap.set(row.kode_toko.trim().toUpperCase(), row);
+        }
+      }
+    } else {
+      for (const res of firstChunks) {
+        if (res.error) throw new Error(res.error.message);
+        for (const row of (res.data ?? []) as ExistingContactRow[]) {
+          existingMap.set(row.kode_toko.trim().toUpperCase(), row);
+        }
+      }
+    }
+
+    const toUpsert: typeof rowsWithStorePhone = [];
+    let insertedCount = 0;
+    let updatedCount = 0;
+    let unchangedCount = 0;
+
+    for (const incoming of rowsWithStorePhone) {
+      const existing = existingMap.get(incoming.kode_toko);
+      if (!existing) {
+        insertedCount += 1;
+        toUpsert.push(incoming);
+        continue;
+      }
+
+      const isDifferent =
+        norm(existing.nama_toko) !== norm(incoming.nama_toko) ||
+        norm(existing.nama_am) !== norm(incoming.nama_am) ||
+        norm(existing.no_am) !== norm(incoming.no_am) ||
+        norm(existing.nama_ac) !== norm(incoming.nama_ac) ||
+        norm(existing.no_ac) !== norm(incoming.no_ac) ||
+        (hasNoTokoColumn && norm(existing.no_toko) !== norm(incoming.no_toko));
+
+      if (isDifferent) {
+        updatedCount += 1;
+        toUpsert.push(incoming);
+      } else {
+        unchangedCount += 1;
+      }
+    }
+
+    if (toUpsert.length > 0) {
+      if (hasNoTokoColumn) {
+        const { error } = await supabase
+          .from("master_toko")
+          .upsert(toUpsert, { onConflict: "kode_toko" });
+
+        if (error) {
+          const lower = error.message.toLowerCase();
+          if (lower.includes("no_toko") || lower.includes("updated_at")) {
+            hasNoTokoColumn = false;
+          } else {
+            throw new Error(error.message);
+          }
+        }
+      }
+
+      if (!hasNoTokoColumn) {
+        const fallbackRows = toUpsert.map((r) => ({
           kode_toko: r.kode_toko,
           nama_toko: r.nama_toko,
           nama_am: r.nama_am,
@@ -86,12 +185,10 @@ export async function POST(request: Request) {
 
         warning =
           "Nama & nomor AC/AM berhasil disimpan, tetapi kolom nomor toko (Cug Toko) dilewati karena SQL supabase/003_add_no_toko_contacts.sql belum dijalankan.";
-      } else {
-        throw new Error(error.message);
       }
     }
 
-    if (parsed.data.isLastBatch) {
+    if (parsed.data.isLastBatch && (insertedCount > 0 || updatedCount > 0)) {
       revalidatePath("/");
       revalidatePath("/upload");
     }
@@ -99,6 +196,9 @@ export async function POST(request: Request) {
     return NextResponse.json({
       ok: true,
       processedCount: rowsWithStorePhone.length,
+      insertedCount,
+      updatedCount,
+      unchangedCount,
       warning,
     });
   } catch (error) {

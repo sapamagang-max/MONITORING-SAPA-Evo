@@ -35,6 +35,96 @@ const uploadTicketsPayloadSchema = z.object({
   rows: z.array(ticketRowSchema).min(1).max(1500),
 });
 
+interface ExistingTicketCompare {
+  tipe: string;
+  shipment: string;
+  kode_toko: string | null;
+  nama_toko: string | null;
+  cabang: string | null;
+  region: string | null;
+  nama_konsumen: string | null;
+  payment: string | null;
+  status_order_pusat: string | null;
+  order_type: string | null;
+  ship_date: string | null;
+  ship_hour: string | null;
+  sla: string | null;
+  nama_ac: string | null;
+  no_ac: string | null;
+  nama_am: string | null;
+  no_am: string | null;
+  pod_ac: string | null;
+  apv_am: string | null;
+  pic: string | null;
+}
+
+function normStr(val: string | null | undefined): string {
+  return val?.trim() ?? "";
+}
+
+function hasTicketChanges(
+  existing: ExistingTicketCompare,
+  incoming: {
+    kode_toko: string | null;
+    nama_toko: string | null;
+    cabang: string | null;
+    region: string | null;
+    nama_konsumen: string | null;
+    payment: string | null;
+    status_order_pusat: string | null;
+    order_type: string | null;
+    ship_date: string | null;
+    ship_hour: string | null;
+    sla: string | null;
+    nama_ac: string | null;
+    no_ac: string | null;
+    nama_am: string | null;
+    no_am: string | null;
+    pod_ac: string | null;
+    apv_am: string | null;
+    pic: string | null;
+  }
+): boolean {
+  // Kolom pusat yang menimpa jika file baru punya nilai
+  const alwaysUpdatePairs: Array<[string | null, string | null]> = [
+    [existing.sla, incoming.sla],
+    [existing.status_order_pusat, incoming.status_order_pusat],
+    [existing.pod_ac, incoming.pod_ac],
+    [existing.apv_am, incoming.apv_am],
+  ];
+  for (const [oldVal, newVal] of alwaysUpdatePairs) {
+    const n = normStr(newVal);
+    if (n && n !== normStr(oldVal)) {
+      return true;
+    }
+  }
+
+  // Kolom pelengkap yang hanya diisi jika sebelumnya kosong
+  const fillIfEmptyPairs: Array<[string | null, string | null]> = [
+    [existing.kode_toko, incoming.kode_toko],
+    [existing.nama_toko, incoming.nama_toko],
+    [existing.cabang, incoming.cabang],
+    [existing.region, incoming.region],
+    [existing.nama_konsumen, incoming.nama_konsumen],
+    [existing.payment, incoming.payment],
+    [existing.order_type, incoming.order_type],
+    [existing.ship_date, incoming.ship_date],
+    [existing.ship_hour, incoming.ship_hour],
+    [existing.nama_ac, incoming.nama_ac],
+    [existing.no_ac, incoming.no_ac],
+    [existing.nama_am, incoming.nama_am],
+    [existing.no_am, incoming.no_am],
+    [existing.pic, incoming.pic],
+  ];
+  for (const [oldVal, newVal] of fillIfEmptyPairs) {
+    if (!normStr(oldVal) && normStr(newVal)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 export async function POST(request: Request) {
   try {
     await requireSession();
@@ -91,6 +181,7 @@ export async function POST(request: Request) {
       dedupBatchMap.set(key, { ...row, resolvedTipe });
     }
     const dedupedRows = Array.from(dedupBatchMap.values());
+    const batchDuplicateCount = rows.length - dedupedRows.length;
 
     // 3. Lookup Kontak AC & AM dari master_toko hanya untuk kode_toko di batch ini
     const uniqueStoreCodes = Array.from(
@@ -112,22 +203,33 @@ export async function POST(request: Request) {
     >();
 
     if (uniqueStoreCodes.length > 0) {
-      const { data: tokoRows, error: tokoError } = await supabase
-        .from("master_toko")
-        .select("kode_toko, nama_ac, no_ac, nama_am, no_am")
-        .in("kode_toko", uniqueStoreCodes);
+      const STORE_CHUNK = 200;
+      const storeQueries = await Promise.all(
+        Array.from(
+          { length: Math.ceil(uniqueStoreCodes.length / STORE_CHUNK) },
+          (_, idx) =>
+            supabase
+              .from("master_toko")
+              .select("kode_toko, nama_ac, no_ac, nama_am, no_am")
+              .in(
+                "kode_toko",
+                uniqueStoreCodes.slice(idx * STORE_CHUNK, (idx + 1) * STORE_CHUNK)
+              )
+        )
+      );
 
-      if (tokoError) {
-        throw new Error(tokoError.message);
-      }
-
-      for (const t of tokoRows ?? []) {
-        tokoContactMap.set(t.kode_toko.trim().toUpperCase(), {
-          nama_ac: t.nama_ac ?? null,
-          no_ac: t.no_ac ?? null,
-          nama_am: t.nama_am ?? null,
-          no_am: t.no_am ?? null,
-        });
+      for (const storeRes of storeQueries) {
+        if (storeRes.error) {
+          throw new Error(storeRes.error.message);
+        }
+        for (const t of storeRes.data ?? []) {
+          tokoContactMap.set(t.kode_toko.trim().toUpperCase(), {
+            nama_ac: t.nama_ac ?? null,
+            no_ac: t.no_ac ?? null,
+            nama_am: t.nama_am ?? null,
+            no_am: t.no_am ?? null,
+          });
+        }
       }
     }
 
@@ -176,20 +278,72 @@ export async function POST(request: Request) {
       };
     });
 
-    const { data: rpcData, error: rpcError } = await supabase.rpc(
-      "bulk_smart_upsert_tickets",
-      { p_rows: payloadRows }
+    // 4. Bandingkan dengan data yang sudah ada di tanggal & jam ini agar
+    //    data identik tidak dihitung sebagai "Update" palsu dan tidak menulis ulang ke DB
+    const uniqueShipments = Array.from(new Set(payloadRows.map((r) => r.shipment)));
+    const SHIPMENT_CHUNK = 120;
+    const existingQueries = await Promise.all(
+      Array.from(
+        { length: Math.ceil(uniqueShipments.length / SHIPMENT_CHUNK) },
+        (_, idx) =>
+          supabase
+            .from("monitoring_tickets")
+            .select(
+              "tipe, shipment, kode_toko, nama_toko, cabang, region, nama_konsumen, payment, status_order_pusat, order_type, ship_date, ship_hour, sla, nama_ac, no_ac, nama_am, no_am, pod_ac, apv_am, pic"
+            )
+            .eq("tanggal", tanggal)
+            .eq("jam", jam)
+            .in(
+              "shipment",
+              uniqueShipments.slice(
+                idx * SHIPMENT_CHUNK,
+                (idx + 1) * SHIPMENT_CHUNK
+              )
+            )
+      )
     );
 
-    if (rpcError) {
-      throw new Error(rpcError.message);
+    const existingMap = new Map<string, ExistingTicketCompare>();
+    for (const eqRes of existingQueries) {
+      if (eqRes.error) {
+        throw new Error(eqRes.error.message);
+      }
+      for (const row of (eqRes.data ?? []) as ExistingTicketCompare[]) {
+        existingMap.set(`${row.tipe}::${row.shipment}`, row);
+      }
     }
 
-    const stats = Array.isArray(rpcData) ? rpcData[0] : rpcData;
-    const insertedCount = Number(stats?.inserted_count ?? 0);
-    const updatedCount = Number(stats?.updated_count ?? 0);
+    const toUpsert: typeof payloadRows = [];
+    let unchangedCount = 0;
 
-    if (isLastBatch) {
+    for (const row of payloadRows) {
+      const existing = existingMap.get(`${row.tipe}::${row.shipment}`);
+      if (!existing || hasTicketChanges(existing, row)) {
+        toUpsert.push(row);
+      } else {
+        unchangedCount += 1;
+      }
+    }
+
+    let insertedCount = 0;
+    let updatedCount = 0;
+
+    if (toUpsert.length > 0) {
+      const { data: rpcData, error: rpcError } = await supabase.rpc(
+        "bulk_smart_upsert_tickets",
+        { p_rows: toUpsert }
+      );
+
+      if (rpcError) {
+        throw new Error(rpcError.message);
+      }
+
+      const stats = Array.isArray(rpcData) ? rpcData[0] : rpcData;
+      insertedCount = Number(stats?.inserted_count ?? 0);
+      updatedCount = Number(stats?.updated_count ?? 0);
+    }
+
+    if (isLastBatch && (insertedCount > 0 || updatedCount > 0)) {
       revalidatePath("/");
       revalidatePath("/monitoring");
     }
@@ -198,6 +352,8 @@ export async function POST(request: Request) {
       ok: true,
       insertedCount,
       updatedCount,
+      unchangedCount,
+      batchDuplicateCount,
       mappedPicCount,
       enrichedContactsCount,
       dsCount,
