@@ -2,8 +2,10 @@ import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireSession } from "@/lib/auth/session";
+import { enrichTicketsWithTimeline } from "@/lib/dashboard/shipment-timeline";
 import { translateErrorToFriendly } from "@/lib/error-messages";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
+import type { MonitoringTicket } from "@/types/database";
 
 const updateTicketSchema = z.object({
   status: z.string().trim().min(1, "Status wajib dipilih."),
@@ -71,42 +73,42 @@ export async function GET(_request: Request, context: RouteContext) {
       );
     }
 
-    let storePhone: string | null = null;
-    let liveContact: {
-      no_toko: string | null;
-      nama_ac: string | null;
-      no_ac: string | null;
-      nama_am: string | null;
-      no_am: string | null;
-    } | null = null;
+    const [timelineResult, tokoRes] = await Promise.all([
+      enrichTicketsWithTimeline(
+        supabase,
+        ticket.tanggal,
+        [ticket as MonitoringTicket]
+      ),
+      ticket.kode_toko
+        ? supabase
+            .from("master_toko")
+            .select("no_toko, nama_ac, no_ac, nama_am, no_am")
+            .eq("kode_toko", ticket.kode_toko.trim().toUpperCase())
+            .maybeSingle()
+        : Promise.resolve({ data: null }),
+    ]);
 
-    if (ticket.kode_toko) {
-      const { data: tokoData } = await supabase
-        .from("master_toko")
-        .select("no_toko, nama_ac, no_ac, nama_am, no_am")
-        .eq("kode_toko", ticket.kode_toko.trim().toUpperCase())
-        .maybeSingle();
-
-      if (tokoData) {
-        storePhone = tokoData.no_toko ?? null;
-        liveContact = {
+    const enrichedTicket = timelineResult.tickets[0] ?? ticket;
+    const tokoData = tokoRes.data;
+    const storePhone = tokoData?.no_toko ?? null;
+    const liveContact = tokoData
+      ? {
           no_toko: tokoData.no_toko ?? null,
           nama_ac: tokoData.nama_ac ?? null,
           no_ac: tokoData.no_ac ?? null,
           nama_am: tokoData.nama_am ?? null,
           no_am: tokoData.no_am ?? null,
-        };
-      }
-    }
+        }
+      : null;
 
     return NextResponse.json({
       ok: true,
       ticket: {
-        ...ticket,
-        nama_ac: liveContact?.nama_ac || ticket.nama_ac,
-        no_ac: ticket.no_ac || liveContact?.no_ac || null,
-        nama_am: liveContact?.nama_am || ticket.nama_am,
-        no_am: ticket.no_am || liveContact?.no_am || null,
+        ...enrichedTicket,
+        nama_ac: liveContact?.nama_ac || enrichedTicket.nama_ac,
+        no_ac: enrichedTicket.no_ac || liveContact?.no_ac || null,
+        nama_am: liveContact?.nama_am || enrichedTicket.nama_am,
+        no_am: enrichedTicket.no_am || liveContact?.no_am || null,
         no_toko: storePhone,
       },
     });

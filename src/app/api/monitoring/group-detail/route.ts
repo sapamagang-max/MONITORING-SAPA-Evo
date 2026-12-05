@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth/session";
+import { enrichTicketsWithTimeline } from "@/lib/dashboard/shipment-timeline";
 import { translateErrorToFriendly } from "@/lib/error-messages";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
-import { getTodayDateWIB } from "@/lib/utils";
+import { getTodayDateWIB, normalizeJamSortKey } from "@/lib/utils";
 import type { MonitoringTicket } from "@/types/database";
 
 export interface StoreGroupDetail {
@@ -17,6 +18,8 @@ export interface StoreGroupDetail {
   pending_shipment: number;
   selesai_shipment: number;
   max_sla: string | null;
+  first_jam: string | null;
+  last_jam: string | null;
   tickets: MonitoringTicket[];
 }
 
@@ -48,12 +51,6 @@ export async function GET(request: Request) {
 
     if (tipe === "DS" || tipe === "REG") query = query.eq("tipe", tipe);
     if (jam && jam !== "ALL") query = query.eq("jam", jam);
-    if (sla && sla !== "ALL") query = query.eq("sla", sla);
-    if (status && status !== "ALL") query = query.eq("status", status);
-    if (pic && pic !== "ALL") {
-      if (pic === "Belum Dipetakan") query = query.or("pic.is.null,pic.eq.");
-      else query = query.eq("pic", pic);
-    }
 
     if (cabang && cabang !== "-") {
       query = query.eq("cabang", cabang);
@@ -75,28 +72,83 @@ export async function GET(request: Request) {
       }
     }
 
-    const MAX_DETAIL_ROWS = 400;
+    // Jika Jam = ALL, ambil lebih banyak lalu deduplikasi per (tipe, shipment)
+    // memakai jam terbaru agar jumlah shipment tidak membengkak antar jam
+    const RAW_FETCH_LIMIT = 1500;
     const { data: ticketRows, error } = await query
-      .order("sla", { ascending: false })
-      .order("id", { ascending: true })
-      .limit(MAX_DETAIL_ROWS + 1);
+      .order("id", { ascending: false })
+      .limit(RAW_FETCH_LIMIT);
 
     if (error) throw new Error(error.message);
 
     const rawTickets = (ticketRows ?? []) as MonitoringTicket[];
-    const truncated = rawTickets.length > MAX_DETAIL_ROWS;
-    const tickets = truncated
-      ? rawTickets.slice(0, MAX_DETAIL_ROWS)
-      : rawTickets;
 
-    // Enrich nomor telepon dari master_toko
+    // Deduplikasi per (tipe, shipment) dengan prioritas jam terbaru lalu id terbaru
+    const latestPerShipment = new Map<string, MonitoringTicket>();
+    for (const row of rawTickets) {
+      const key = `${row.tipe}::${row.shipment}`;
+      const prev = latestPerShipment.get(key);
+      if (!prev) {
+        latestPerShipment.set(key, row);
+        continue;
+      }
+      const cmp = normalizeJamSortKey(row.jam).localeCompare(
+        normalizeJamSortKey(prev.jam)
+      );
+      if (cmp > 0 || (cmp === 0 && row.id > prev.id)) {
+        latestPerShipment.set(key, row);
+      }
+    }
+
+    // Terapkan filter sla / status / pic setelah mengambil snapshot jam terbaru
+    const filteredDeduped = Array.from(latestPerShipment.values()).filter(
+      (t) => {
+        if (sla && sla !== "ALL" && t.sla !== sla) return false;
+        if (status && status !== "ALL" && t.status !== status) return false;
+        if (pic && pic !== "ALL") {
+          if (pic === "Belum Dipetakan") {
+            if (t.pic && t.pic.trim() !== "") return false;
+          } else if (t.pic !== pic) {
+            return false;
+          }
+        }
+        return true;
+      }
+    );
+
+    filteredDeduped.sort((a, b) => {
+      const slaCmp = (b.sla ?? "").localeCompare(a.sla ?? "");
+      if (slaCmp !== 0) return slaCmp;
+      return a.id - b.id;
+    });
+
+    const MAX_DETAIL_ROWS = 400;
+    const truncated = filteredDeduped.length > MAX_DETAIL_ROWS;
+    const selectedTickets = truncated
+      ? filteredDeduped.slice(0, MAX_DETAIL_ROWS)
+      : filteredDeduped;
+
+    // Lengkapi riwayat jam kemunculan tiap shipment & ambil nomor telepon dari master_toko
     const storeCodes = Array.from(
       new Set(
-        tickets
+        selectedTickets
           .map((t) => t.kode_toko?.trim().toUpperCase())
           .filter((v): v is string => Boolean(v))
       )
     );
+
+    const [timelineResult, tokoResult] = await Promise.all([
+      enrichTicketsWithTimeline(supabase, tanggal, selectedTickets),
+      storeCodes.length > 0
+        ? supabase
+            .from("master_toko")
+            .select("kode_toko, no_toko, nama_ac, no_ac, nama_am, no_am")
+            .in("kode_toko", storeCodes)
+        : Promise.resolve({ data: [], error: null }),
+    ]);
+
+    const tickets = timelineResult.tickets;
+    const latestPullJam = timelineResult.latestPullJam;
 
     const storeContactMap = new Map<
       string,
@@ -109,21 +161,14 @@ export async function GET(request: Request) {
       }
     >();
 
-    if (storeCodes.length > 0) {
-      const { data: tokoData } = await supabase
-        .from("master_toko")
-        .select("kode_toko, no_toko, nama_ac, no_ac, nama_am, no_am")
-        .in("kode_toko", storeCodes);
-
-      for (const td of tokoData ?? []) {
-        storeContactMap.set(td.kode_toko.trim().toUpperCase(), {
-          no_toko: td.no_toko ?? null,
-          nama_ac: td.nama_ac ?? null,
-          no_ac: td.no_ac ?? null,
-          nama_am: td.nama_am ?? null,
-          no_am: td.no_am ?? null,
-        });
-      }
+    for (const td of tokoResult.data ?? []) {
+      storeContactMap.set(td.kode_toko.trim().toUpperCase(), {
+        no_toko: td.no_toko ?? null,
+        nama_ac: td.nama_ac ?? null,
+        no_ac: td.no_ac ?? null,
+        nama_am: td.nama_am ?? null,
+        no_am: td.no_am ?? null,
+      });
     }
 
     const groupedStores = new Map<string, StoreGroupDetail>();
@@ -149,6 +194,8 @@ export async function GET(request: Request) {
           pending_shipment: 0,
           selesai_shipment: 0,
           max_sla: null,
+          first_jam: null,
+          last_jam: null,
           tickets: [],
         };
         groupedStores.set(code, group);
@@ -161,6 +208,24 @@ export async function GET(request: Request) {
       if (t.sla && (!group.max_sla || t.sla > group.max_sla)) {
         group.max_sla = t.sla;
       }
+
+      const fJam = t.first_jam ?? t.jam;
+      const lJam = t.last_jam ?? t.jam;
+      if (
+        fJam &&
+        (!group.first_jam ||
+          normalizeJamSortKey(fJam) < normalizeJamSortKey(group.first_jam))
+      ) {
+        group.first_jam = fJam;
+      }
+      if (
+        lJam &&
+        (!group.last_jam ||
+          normalizeJamSortKey(lJam) > normalizeJamSortKey(group.last_jam))
+      ) {
+        group.last_jam = lJam;
+      }
+
       group.tickets.push(t);
     }
 
@@ -176,6 +241,7 @@ export async function GET(request: Request) {
       stores,
       totalTickets: tickets.length,
       truncated,
+      latestPullJam,
     });
   } catch (error) {
     return NextResponse.json(

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth/session";
+import { getLatestPullJamOnDate } from "@/lib/dashboard/shipment-timeline";
 import { translateErrorToFriendly } from "@/lib/error-messages";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import { getTodayDateWIB } from "@/lib/utils";
@@ -19,6 +20,8 @@ export interface AcRecapRow {
   ds_shipment: number;
   reg_shipment: number;
   max_sla: string | null;
+  first_jam?: string | null;
+  last_jam?: string | null;
 }
 
 export interface StoreRecapRow {
@@ -36,6 +39,8 @@ export interface StoreRecapRow {
   ds_shipment: number;
   reg_shipment: number;
   max_sla: string | null;
+  first_jam?: string | null;
+  last_jam?: string | null;
 }
 
 export async function GET(request: Request) {
@@ -66,7 +71,7 @@ export async function GET(request: Request) {
         ? "get_monitoring_store_recap"
         : "get_monitoring_ac_recap";
 
-    const [groupedRes, recapRes] = await Promise.all([
+    const [groupedRes, recapRes, latestPullJam] = await Promise.all([
       supabase.rpc(rpcName, {
         p_tanggal: tanggal,
         p_tipe: tipe === "ALL" ? null : tipe,
@@ -83,6 +88,7 @@ export async function GET(request: Request) {
         p_tipe: tipe === "ALL" ? null : tipe,
         p_jam: jam === "ALL" ? null : jam,
       }),
+      getLatestPullJamOnDate(supabase, tanggal),
     ]);
 
     if (groupedRes.error) {
@@ -166,6 +172,7 @@ export async function GET(request: Request) {
       totalPages,
       recap,
       latestAvailableDate,
+      latestPullJam,
     });
   } catch (error) {
     return NextResponse.json(

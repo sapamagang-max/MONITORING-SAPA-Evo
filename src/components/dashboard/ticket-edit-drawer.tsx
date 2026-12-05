@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import {
   ArrowRight,
   Check,
+  Clock,
   Copy,
   Loader2,
   Phone,
@@ -17,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { InfoTip } from "@/components/ui/info-tip";
 import type { GroupedDropdownOptions } from "@/lib/dashboard/queries";
 import type { FriendlyError } from "@/lib/error-messages";
+import { formatJamColon, formatJamRange } from "@/lib/utils";
 import type { MonitoringTicket } from "@/types/database";
 
 interface EnrichedTicket extends MonitoringTicket {
@@ -300,7 +302,8 @@ function TicketEditDrawerInner({
             </p>
             <p className="text-xs font-bold text-zinc-800">
               {detail.cabang ?? "-"} ({detail.region ?? "-"}) &bull; Jam{" "}
-              {detail.jam} &bull; PIC: {detail.pic || "Belum Dipetakan"}
+              {formatJamRange(detail.first_jam, detail.last_jam, detail.jam)}{" "}
+              &bull; PIC: {detail.pic || "Belum Dipetakan"}
             </p>
           </div>
 
@@ -352,6 +355,36 @@ function TicketEditDrawerInner({
                 <span className="font-extrabold text-zinc-900">
                   {detail.nama_am ?? "-"}
                 </span>
+              </div>
+            </div>
+
+            <div className="border-t border-zinc-200 pt-2.5">
+              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-extrabold text-zinc-800">
+                  <Clock className="h-3.5 w-3.5 text-[#00529B]" />
+                  Riwayat Muncul di Pembaruan Jam:{" "}
+                  <span className="font-mono text-[#00529B]">
+                    {formatJamRange(detail.first_jam, detail.last_jam, detail.jam)}
+                  </span>
+                </span>
+                {detail.is_in_latest_pull === false && detail.latest_pull_jam ? (
+                  <Badge variant="warning">
+                    Tidak ada di tarikan {formatJamColon(detail.latest_pull_jam)}
+                  </Badge>
+                ) : null}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {(detail.jam_history && detail.jam_history.length > 0
+                  ? detail.jam_history
+                  : [detail.jam]
+                ).map((j) => (
+                  <span
+                    key={j}
+                    className="rounded-md border border-zinc-900 bg-[#FFFDF5] px-2 py-0.5 font-mono text-[11px] font-bold text-zinc-900"
+                  >
+                    {formatJamColon(j)}
+                  </span>
+                ))}
               </div>
             </div>
 

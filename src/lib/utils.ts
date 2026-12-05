@@ -36,3 +36,42 @@ export function formatTanggalIndo(dateStr: string): string {
     timeZone: "Asia/Jakarta",
   }).format(date);
 }
+
+/**
+ * Mengubah format jam tersimpan (misal "08.00" atau "8.00") menjadi tampilan "08:00".
+ */
+export function formatJamColon(jam: string | null | undefined): string {
+  const trimmed = jam?.trim();
+  if (!trimmed) return "-";
+  const normalized = trimmed.replace(/\./g, ":");
+  const match = normalized.match(/^(\d{1,2}):(\d{1,2})$/);
+  if (match) {
+    return `${match[1].padStart(2, "0")}:${match[2].padStart(2, "0")}`;
+  }
+  return normalized;
+}
+
+/**
+ * Mengubah jam ke format sortable 24-jam "HH:MM" untuk membandingkan urutan kronologis.
+ */
+export function normalizeJamSortKey(jam: string | null | undefined): string {
+  return formatJamColon(jam);
+}
+
+/**
+ * Menampilkan rentang jam singkat & cepat dibaca:
+ * - Muncul di 1 jam: "08:00"
+ * - Muncul dari 08:00 s/d 21:00: "08:00 - 21:00"
+ */
+export function formatJamRange(
+  firstJam?: string | null,
+  lastJam?: string | null,
+  fallbackJam?: string | null
+): string {
+  const first = firstJam ? formatJamColon(firstJam) : null;
+  const last = lastJam ? formatJamColon(lastJam) : null;
+  if (first && last) {
+    return first === last ? first : `${first} - ${last}`;
+  }
+  return formatJamColon(last ?? first ?? fallbackJam);
+}

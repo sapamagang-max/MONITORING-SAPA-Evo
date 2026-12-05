@@ -7,6 +7,7 @@ import {
   CalendarClock,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Eye,
   List,
   Loader2,
@@ -35,7 +36,11 @@ import { InfoPopup } from "@/components/ui/info-popup";
 import type { InitialDashboardData } from "@/lib/dashboard/queries";
 import type { FriendlyError } from "@/lib/error-messages";
 import { HELP_CONTENT } from "@/lib/help-content";
-import { formatTanggalIndo } from "@/lib/utils";
+import {
+  formatJamColon,
+  formatJamRange,
+  formatTanggalIndo,
+} from "@/lib/utils";
 import type { MonitoringTicket, PicRecapItem } from "@/types/database";
 
 type MonitoringViewMode = "ac" | "store" | "shipment";
@@ -100,6 +105,7 @@ export function MonitoringDashboard({
   const [latestAvailableDate, setLatestAvailableDate] = useState<string | null>(
     null
   );
+  const [latestPullJam, setLatestPullJam] = useState<string | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<FriendlyError | null>(null);
@@ -160,6 +166,7 @@ export function MonitoringDashboard({
           setTotalPages(data.totalPages ?? 1);
           setRecap(data.recap ?? []);
           setLatestAvailableDate(data.latestAvailableDate ?? null);
+          setLatestPullJam(data.latestPullJam ?? null);
           return;
         }
 
@@ -194,6 +201,7 @@ export function MonitoringDashboard({
         setTotalPages(data.totalPages ?? 1);
         setRecap(data.recap ?? []);
         setLatestAvailableDate(data.latestAvailableDate ?? null);
+        setLatestPullJam(data.latestPullJam ?? null);
       } catch {
         setError({
           title: "Koneksi Terputus",
@@ -315,6 +323,12 @@ export function MonitoringDashboard({
             Monitoring Pesanan
           </h1>
           <Badge variant="neutral">{formatTanggalIndo(filters.tanggal)}</Badge>
+          {latestPullJam ? (
+            <Badge variant="info">
+              <Clock className="h-3 w-3" />
+              Tarikan Terbaru: {formatJamColon(latestPullJam)}
+            </Badge>
+          ) : null}
           <Badge variant="info">
             {totalCount.toLocaleString("id-ID")} {unitLabel}
           </Badge>
@@ -552,7 +566,7 @@ export function MonitoringDashboard({
                         <div className="text-sm font-black text-zinc-900">
                           {row.total_shipment.toLocaleString("id-ID")} Shipment
                         </div>
-                        <div className="mt-0.5 flex items-center gap-1 text-[11px] font-bold text-zinc-500">
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] font-bold text-zinc-500">
                           {row.ds_shipment > 0 ? (
                             <span>DS: {row.ds_shipment}</span>
                           ) : null}
@@ -561,6 +575,12 @@ export function MonitoringDashboard({
                           ) : null}
                           {row.reg_shipment > 0 ? (
                             <span>REG: {row.reg_shipment}</span>
+                          ) : null}
+                          {(row.first_jam || row.last_jam) ? (
+                            <span className="ml-1 inline-flex items-center gap-0.5 rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[10px] text-zinc-700">
+                              <Clock className="h-2.5 w-2.5 text-[#00529B]" />
+                              {formatJamRange(row.first_jam, row.last_jam)}
+                            </span>
                           ) : null}
                         </div>
                       </td>
@@ -676,7 +696,7 @@ export function MonitoringDashboard({
                         <div className="text-sm font-black text-zinc-900">
                           {row.total_shipment.toLocaleString("id-ID")} Shipment
                         </div>
-                        <div className="mt-0.5 flex items-center gap-1 text-[11px] font-bold text-zinc-500">
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] font-bold text-zinc-500">
                           {row.ds_shipment > 0 ? (
                             <span>DS: {row.ds_shipment}</span>
                           ) : null}
@@ -685,6 +705,12 @@ export function MonitoringDashboard({
                           ) : null}
                           {row.reg_shipment > 0 ? (
                             <span>REG: {row.reg_shipment}</span>
+                          ) : null}
+                          {(row.first_jam || row.last_jam) ? (
+                            <span className="ml-1 inline-flex items-center gap-0.5 rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[10px] text-zinc-700">
+                              <Clock className="h-2.5 w-2.5 text-[#00529B]" />
+                              {formatJamRange(row.first_jam, row.last_jam)}
+                            </span>
                           ) : null}
                         </div>
                       </td>
@@ -735,7 +761,7 @@ export function MonitoringDashboard({
             <table className="min-w-full divide-y divide-zinc-200 text-left text-xs sm:text-sm">
               <thead className="bg-zinc-900 text-xs font-black uppercase tracking-wide text-white">
                 <tr>
-                  <th className="px-3.5 py-3">Jam / Tipe</th>
+                  <th className="px-3.5 py-3">Jam Muncul / Tipe</th>
                   <th className="px-3.5 py-3">Toko &amp; Cabang</th>
                   <th className="px-3.5 py-3">Shipment</th>
                   <th className="px-3.5 py-3">SLA</th>
@@ -769,14 +795,39 @@ export function MonitoringDashboard({
                           isSelected ? "bg-[#FFD100]/40" : "hover:bg-[#FFF8D6]"
                         }`}
                       >
-                        <td className="whitespace-nowrap px-3.5 py-3">
+                        <td
+                          className="whitespace-nowrap px-3.5 py-3"
+                          title={
+                            row.jam_history && row.jam_history.length > 0
+                              ? `Muncul di pembaruan jam: ${row.jam_history.map(formatJamColon).join(", ")}`
+                              : undefined
+                          }
+                        >
                           <div className="flex items-center gap-1.5">
-                            <span className="font-mono text-xs font-bold text-zinc-800">
-                              {row.jam}
+                            <span className="inline-flex items-center gap-1 font-mono text-xs font-bold text-zinc-900">
+                              <Clock className="h-3 w-3 text-[#00529B]" />
+                              {formatJamRange(
+                                row.first_jam,
+                                row.last_jam,
+                                row.jam
+                              )}
                             </span>
                             <Badge variant={row.tipe === "DS" ? "info" : "neutral"}>
                               {row.tipe}
                             </Badge>
+                          </div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] font-bold">
+                            {row.jam_count && row.jam_count > 1 ? (
+                              <span className="rounded bg-[#DBEAFE] px-1.5 py-0.5 text-[#00529B]">
+                                {row.jam_count}x muncul
+                              </span>
+                            ) : null}
+                            {row.is_in_latest_pull === false &&
+                            row.latest_pull_jam ? (
+                              <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-900">
+                                Hilang di {formatJamColon(row.latest_pull_jam)}
+                              </span>
+                            ) : null}
                           </div>
                         </td>
 

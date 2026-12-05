@@ -5,6 +5,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Clock,
   Copy,
   Eye,
   EyeOff,
@@ -20,6 +21,7 @@ import { AlertBanner } from "@/components/ui/alert-banner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { FriendlyError } from "@/lib/error-messages";
+import { formatJamColon, formatJamRange } from "@/lib/utils";
 import type { MonitoringTicket } from "@/types/database";
 
 export interface SelectedGroupTarget {
@@ -163,6 +165,7 @@ function GroupDetailModalInner({
   const [stores, setStores] = useState<StoreGroupDetail[]>([]);
   const [loading, setLoading] = useState(true);
   const [truncated, setTruncated] = useState(false);
+  const [latestPullJam, setLatestPullJam] = useState<string | null>(null);
   const [error, setError] = useState<FriendlyError | null>(null);
   const [detailedMode, setDetailedMode] = useState(target.mode === "store");
   const [expandedStores, setExpandedStores] = useState<Set<string>>(new Set());
@@ -207,6 +210,7 @@ function GroupDetailModalInner({
         setError(null);
         setStores(loadedStores);
         setTruncated(Boolean(data.truncated));
+        setLatestPullJam(data.latestPullJam ?? null);
 
         if (target.mode === "store" && loadedStores.length > 0) {
           setDetailedMode(true);
@@ -312,6 +316,11 @@ function GroupDetailModalInner({
               </Badge>
               <Badge variant="neutral">{target.cabang}</Badge>
               <Badge variant="warning">PIC: {target.pic}</Badge>
+              {latestPullJam ? (
+                <Badge variant="neutral">
+                  Tarikan Terbaru: {formatJamColon(latestPullJam)}
+                </Badge>
+              ) : null}
             </div>
             <h2 className="flex items-center gap-2 text-lg font-black text-zinc-900">
               {target.mode === "ac" ? (
@@ -462,6 +471,12 @@ function GroupDetailModalInner({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
+                      {(store.first_jam || store.last_jam) ? (
+                        <span className="inline-flex items-center gap-1 rounded-md border border-zinc-300 bg-[#FFFDF5] px-2 py-0.5 font-mono text-[11px] font-bold text-zinc-700">
+                          <Clock className="h-3 w-3 text-[#00529B]" />
+                          {formatJamRange(store.first_jam, store.last_jam)}
+                        </span>
+                      ) : null}
                       {store.max_sla ? (
                         <Badge variant={getSlaVariant(store.max_sla)}>
                           {store.max_sla}
@@ -489,7 +504,7 @@ function GroupDetailModalInner({
                         <table className="min-w-full divide-y divide-zinc-200 text-left text-xs">
                           <thead className="bg-zinc-900 text-[10px] font-black uppercase text-white">
                             <tr>
-                              <th className="px-2.5 py-2">Jam / Tipe</th>
+                              <th className="px-2.5 py-2">Jam Muncul / Tipe</th>
                               <th className="px-2.5 py-2">Shipment</th>
                               <th className="px-2.5 py-2">SLA</th>
                               <th className="px-2.5 py-2">Status Pusat</th>
@@ -507,16 +522,43 @@ function GroupDetailModalInner({
                                 className="cursor-pointer transition-colors hover:bg-[#FFD100]/40"
                                 title="Klik untuk edit status & kendala shipment ini"
                               >
-                                <td className="whitespace-nowrap px-2.5 py-2">
-                                  <span className="font-mono font-bold">
-                                    {t.jam}
-                                  </span>{" "}
-                                  <Badge
-                                    variant={t.tipe === "DS" ? "info" : "neutral"}
-                                    className="px-1.5 py-0 text-[10px]"
-                                  >
-                                    {t.tipe}
-                                  </Badge>
+                                <td
+                                  className="whitespace-nowrap px-2.5 py-2"
+                                  title={
+                                    t.jam_history && t.jam_history.length > 0
+                                      ? `Muncul di pembaruan jam: ${t.jam_history.map(formatJamColon).join(", ")}`
+                                      : undefined
+                                  }
+                                >
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="font-mono font-bold text-zinc-900">
+                                      {formatJamRange(
+                                        t.first_jam,
+                                        t.last_jam,
+                                        t.jam
+                                      )}
+                                    </span>
+                                    <Badge
+                                      variant={t.tipe === "DS" ? "info" : "neutral"}
+                                      className="px-1.5 py-0 text-[10px]"
+                                    >
+                                      {t.tipe}
+                                    </Badge>
+                                  </div>
+                                  <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] font-bold">
+                                    {t.jam_count && t.jam_count > 1 ? (
+                                      <span className="rounded bg-[#DBEAFE] px-1 py-0.5 text-[#00529B]">
+                                        {t.jam_count}x
+                                      </span>
+                                    ) : null}
+                                    {t.is_in_latest_pull === false &&
+                                    t.latest_pull_jam ? (
+                                      <span className="rounded bg-amber-100 px-1 py-0.5 text-amber-900">
+                                        Hilang di{" "}
+                                        {formatJamColon(t.latest_pull_jam)}
+                                      </span>
+                                    ) : null}
+                                  </div>
                                 </td>
                                 <td className="whitespace-nowrap px-2.5 py-2 font-mono font-bold text-[#00529B]">
                                   {t.shipment}

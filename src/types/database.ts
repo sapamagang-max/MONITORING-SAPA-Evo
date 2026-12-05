@@ -86,6 +86,13 @@ export interface MonitoringTicket {
   gli: boolean;
   updated_by: string | null;
   updated_at: string;
+  // Metadata riwayat kemunculan jam tarikan per shipment pada tanggal tersebut
+  first_jam?: string | null;
+  last_jam?: string | null;
+  jam_count?: number;
+  jam_history?: string[];
+  latest_pull_jam?: string | null;
+  is_in_latest_pull?: boolean;
 }
 
 export interface PicRecapItem {

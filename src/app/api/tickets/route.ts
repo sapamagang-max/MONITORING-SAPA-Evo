@@ -1,8 +1,12 @@
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth/session";
+import {
+  enrichTicketsWithTimeline,
+  getLatestPullJamOnDate,
+} from "@/lib/dashboard/shipment-timeline";
 import { translateErrorToFriendly } from "@/lib/error-messages";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
-import { getTodayDateWIB } from "@/lib/utils";
+import { getTodayDateWIB, normalizeJamSortKey } from "@/lib/utils";
 import type { MonitoringTicket, PicRecapItem } from "@/types/database";
 
 const ALLOWED_PAGE_SIZES = new Set([25, 50]);
@@ -31,53 +35,19 @@ export async function GET(request: Request) {
 
     const supabase = getSupabaseAdmin();
 
-    let query = supabase
-      .from("monitoring_tickets")
-      .select(
-        "id, tanggal, jam, tipe, shipment, kode_toko, nama_toko, cabang, region, nama_konsumen, payment, status_order_pusat, order_type, ship_date, ship_hour, sla, nama_ac, no_ac, nama_am, no_am, pod_ac, apv_am, pic, status, kondisi_motor, jumlah_personil, nama_pejabat, kendala, grouping, status_konfirmasi_toko, input_pusat_bantuan, kategori_pusat_bantuan, input_admin_tools, gli, updated_by, updated_at",
-        { count: "exact" }
-      )
-      .eq("tanggal", tanggal);
-
-    if (tipe === "DS" || tipe === "REG") {
-      query = query.eq("tipe", tipe);
-    }
-
-    if (jam && jam !== "ALL") {
-      query = query.eq("jam", jam);
-    }
-
-    if (sla && sla !== "ALL") {
-      query = query.eq("sla", sla);
-    }
-
-    if (status && status !== "ALL") {
-      query = query.eq("status", status);
-    }
-
-    if (pic && pic !== "ALL") {
-      if (pic === "Belum Dipetakan") {
-        query = query.or("pic.is.null,pic.eq.");
-      } else {
-        query = query.eq("pic", pic);
-      }
-    }
-
-    if (q) {
-      const sanitized = q.replace(/[,%()]/g, " ").trim();
-      if (sanitized) {
-        query = query.or(
-          `shipment.ilike.%${sanitized}%,kode_toko.ilike.%${sanitized}%,nama_toko.ilike.%${sanitized}%`
-        );
-      }
-    }
-
-    query = query
-      .order("id", { ascending: true })
-      .range(from, to);
-
-    const [ticketsRes, recapRes] = await Promise.all([
-      query,
+    // Coba pakai RPC deduplikasi lintas jam (008_shipment_timeline_dedup.sql) terlebih dahulu
+    const [rpcTicketsRes, recapRes] = await Promise.all([
+      supabase.rpc("get_monitoring_tickets_page", {
+        p_tanggal: tanggal,
+        p_tipe: tipe === "ALL" ? null : tipe,
+        p_jam: jam === "ALL" ? null : jam,
+        p_sla: sla === "ALL" ? null : sla,
+        p_status: status === "ALL" ? null : status,
+        p_pic: pic === "ALL" ? null : pic,
+        p_q: q || null,
+        p_limit: pageSize,
+        p_offset: from,
+      }),
       supabase.rpc("get_pic_recap", {
         p_tanggal: tanggal,
         p_tipe: tipe === "ALL" ? null : tipe,
@@ -85,14 +55,117 @@ export async function GET(request: Request) {
       }),
     ]);
 
-    if (ticketsRes.error) {
-      throw new Error(ticketsRes.error.message);
-    }
     if (recapRes.error) {
       throw new Error(recapRes.error.message);
     }
 
-    const totalCount = ticketsRes.count ?? 0;
+    const recap = ((recapRes.data ?? []) as Array<{
+      pic: string;
+      total_tiket: number | string;
+      pending_tiket: number | string;
+      selesai_tiket: number | string;
+    }>).map<PicRecapItem>((r) => ({
+      pic: r.pic,
+      total_tiket: Number(r.total_tiket ?? 0),
+      pending_tiket: Number(r.pending_tiket ?? 0),
+      selesai_tiket: Number(r.selesai_tiket ?? 0),
+    }));
+
+    let tickets: MonitoringTicket[] = [];
+    let totalCount = 0;
+    let latestPullJam: string | null = null;
+
+    if (!rpcTicketsRes.error) {
+      const rpcRows = (rpcTicketsRes.data ?? []) as Array<
+        MonitoringTicket & { total_count?: number | string }
+      >;
+      totalCount =
+        rpcRows.length > 0 ? Number(rpcRows[0].total_count ?? rpcRows.length) : 0;
+
+      if (rpcRows.length > 0) {
+        latestPullJam = rpcRows[0].latest_pull_jam ?? null;
+      } else {
+        latestPullJam = await getLatestPullJamOnDate(supabase, tanggal);
+      }
+
+      const latestSortKey = latestPullJam
+        ? normalizeJamSortKey(latestPullJam)
+        : null;
+
+      tickets = rpcRows.map((row) => {
+        const lastJam = row.last_jam ?? row.jam;
+        const history = Array.isArray(row.jam_history)
+          ? [...row.jam_history].sort((a, b) =>
+              normalizeJamSortKey(a).localeCompare(normalizeJamSortKey(b))
+            )
+          : [row.jam];
+        return {
+          ...row,
+          jam_history: history,
+          jam_count: Number(row.jam_count ?? history.length),
+          first_jam: history[0] ?? row.first_jam ?? row.jam,
+          last_jam: history[history.length - 1] ?? lastJam,
+          is_in_latest_pull: latestSortKey
+            ? normalizeJamSortKey(history[history.length - 1] ?? lastJam) ===
+              latestSortKey
+            : true,
+        };
+      });
+    } else {
+      const msg = rpcTicketsRes.error.message.toLowerCase();
+      const missingRpc =
+        msg.includes("could not find the function") ||
+        msg.includes("does not exist");
+
+      if (!missingRpc) {
+        throw new Error(rpcTicketsRes.error.message);
+      }
+
+      // Fallback otomatis jika migrasi 008 belum dijalankan di SQL Editor
+      let query = supabase
+        .from("monitoring_tickets")
+        .select(
+          "id, tanggal, jam, tipe, shipment, kode_toko, nama_toko, cabang, region, nama_konsumen, payment, status_order_pusat, order_type, ship_date, ship_hour, sla, nama_ac, no_ac, nama_am, no_am, pod_ac, apv_am, pic, status, kondisi_motor, jumlah_personil, nama_pejabat, kendala, grouping, status_konfirmasi_toko, input_pusat_bantuan, kategori_pusat_bantuan, input_admin_tools, gli, updated_by, updated_at",
+          { count: "exact" }
+        )
+        .eq("tanggal", tanggal);
+
+      if (tipe === "DS" || tipe === "REG") query = query.eq("tipe", tipe);
+      if (jam && jam !== "ALL") query = query.eq("jam", jam);
+      if (sla && sla !== "ALL") query = query.eq("sla", sla);
+      if (status && status !== "ALL") query = query.eq("status", status);
+      if (pic && pic !== "ALL") {
+        if (pic === "Belum Dipetakan") query = query.or("pic.is.null,pic.eq.");
+        else query = query.eq("pic", pic);
+      }
+
+      if (q) {
+        const sanitized = q.replace(/[,%()]/g, " ").trim();
+        if (sanitized) {
+          query = query.or(
+            `shipment.ilike.%${sanitized}%,kode_toko.ilike.%${sanitized}%,nama_toko.ilike.%${sanitized}%`
+          );
+        }
+      }
+
+      const ticketsRes = await query
+        .order("id", { ascending: true })
+        .range(from, to);
+
+      if (ticketsRes.error) {
+        throw new Error(ticketsRes.error.message);
+      }
+
+      totalCount = ticketsRes.count ?? 0;
+      const enriched = await enrichTicketsWithTimeline(
+        supabase,
+        tanggal,
+        (ticketsRes.data ?? []) as MonitoringTicket[]
+      );
+      tickets = enriched.tickets;
+      latestPullJam = enriched.latestPullJam;
+    }
+
     const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
 
     let latestAvailableDate: string | null = null;
@@ -108,27 +181,16 @@ export async function GET(request: Request) {
       }
     }
 
-    const recap = ((recapRes.data ?? []) as Array<{
-      pic: string;
-      total_tiket: number | string;
-      pending_tiket: number | string;
-      selesai_tiket: number | string;
-    }>).map<PicRecapItem>((r) => ({
-      pic: r.pic,
-      total_tiket: Number(r.total_tiket ?? 0),
-      pending_tiket: Number(r.pending_tiket ?? 0),
-      selesai_tiket: Number(r.selesai_tiket ?? 0),
-    }));
-
     return NextResponse.json({
       ok: true,
-      tickets: (ticketsRes.data ?? []) as MonitoringTicket[],
+      tickets,
       totalCount,
       page,
       pageSize,
       totalPages,
       recap,
       latestAvailableDate,
+      latestPullJam,
     });
   } catch (error) {
     return NextResponse.json(
