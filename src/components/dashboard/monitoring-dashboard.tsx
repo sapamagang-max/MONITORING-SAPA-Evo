@@ -43,6 +43,7 @@ type MonitoringViewMode = "ac" | "store" | "shipment";
 interface MonitoringDashboardProps {
   initialData: InitialDashboardData;
   initialPicFilter?: string;
+  initialSlaFilter?: string;
   forbiddenNotice?: boolean;
   userName: string;
 }
@@ -70,6 +71,7 @@ function getSlaBadgeVariant(
 export function MonitoringDashboard({
   initialData,
   initialPicFilter = "ALL",
+  initialSlaFilter = "ALL",
   forbiddenNotice = false,
   userName,
 }: MonitoringDashboardProps) {
@@ -79,7 +81,7 @@ export function MonitoringDashboard({
     tanggal: initialData.tanggal,
     tipe: "ALL",
     jam: "ALL",
-    sla: "ALL",
+    sla: initialSlaFilter || "ALL",
     status: "ALL",
     pic: initialPicFilter || "ALL",
     q: "",

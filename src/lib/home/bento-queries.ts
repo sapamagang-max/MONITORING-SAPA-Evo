@@ -1,3 +1,4 @@
+import { SLA_OPTIONS } from "@/lib/dashboard/queries";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import { getTodayDateWIB } from "@/lib/utils";
 
@@ -9,6 +10,11 @@ export interface PicBranchItem {
   regToko: number;
 }
 
+export interface PicSlaBreakdownItem {
+  sla: string;
+  pendingCount: number;
+}
+
 export interface PicBentoSummary {
   tanggal: string;
   picName: string;
@@ -18,11 +24,15 @@ export interface PicBentoSummary {
   myDsTickets: number;
   myRegTickets: number;
   myCriticalSlaPending: number;
+  mySlaBreakdown: PicSlaBreakdownItem[];
   nationalTotalTickets: number;
   nationalPendingTickets: number;
   myBranches: PicBranchItem[];
   myTotalStores: number;
 }
+
+// Urutan paling tinggi/kritis di atas: 7. > 12 Jam paling pertama
+const SLA_DESCENDING_ORDER = [...SLA_OPTIONS].reverse();
 
 export async function getPicBentoSummary(
   picName: string
@@ -31,7 +41,17 @@ export async function getPicBentoSummary(
   const normalizedPic = picName.trim().toUpperCase();
   const supabase = getSupabaseAdmin();
 
-  const [recapRes, dsCountRes, regCountRes, criticalRes, branchesRes, statsRes] =
+  const slaCountPromises = SLA_DESCENDING_ORDER.map((slaLabel) =>
+    supabase
+      .from("monitoring_tickets")
+      .select("id", { count: "exact", head: true })
+      .eq("tanggal", tanggal)
+      .eq("pic", normalizedPic)
+      .eq("sla", slaLabel)
+      .neq("status", "Selesai")
+  );
+
+  const [recapRes, dsCountRes, regCountRes, branchesRes, statsRes, ...slaResults] =
     await Promise.all([
       supabase.rpc("get_pic_recap", {
         p_tanggal: tanggal,
@@ -51,25 +71,33 @@ export async function getPicBentoSummary(
         .eq("pic", normalizedPic)
         .eq("tipe", "REG"),
       supabase
-        .from("monitoring_tickets")
-        .select("id", { count: "exact", head: true })
-        .eq("tanggal", tanggal)
-        .eq("pic", normalizedPic)
-        .or("sla.ilike.6.%,sla.ilike.7.%")
-        .neq("status", "Selesai"),
-      supabase
         .from("master_cabang_pic")
         .select("cabang, region")
         .eq("pic_default", normalizedPic)
         .order("cabang", { ascending: true }),
       supabase.rpc("get_branch_store_stats", { p_tanggal: tanggal }),
+      ...slaCountPromises,
     ]);
 
   if (recapRes.error) throw new Error(recapRes.error.message);
   if (dsCountRes.error) throw new Error(dsCountRes.error.message);
   if (regCountRes.error) throw new Error(regCountRes.error.message);
-  if (criticalRes.error) throw new Error(criticalRes.error.message);
   if (branchesRes.error) throw new Error(branchesRes.error.message);
+
+  const mySlaBreakdown: PicSlaBreakdownItem[] = SLA_DESCENDING_ORDER.map(
+    (sla, idx) => {
+      const res = slaResults[idx];
+      if (res.error) throw new Error(res.error.message);
+      return {
+        sla,
+        pendingCount: res.count ?? 0,
+      };
+    }
+  );
+
+  const myCriticalSlaPending = mySlaBreakdown
+    .filter((item) => item.sla.startsWith("7.") || item.sla.startsWith("6."))
+    .reduce((sum, item) => sum + item.pendingCount, 0);
 
   const recapRows = (recapRes.data ?? []) as Array<{
     pic: string;
@@ -135,7 +163,8 @@ export async function getPicBentoSummary(
     myDoneTickets,
     myDsTickets: dsCountRes.count ?? 0,
     myRegTickets: regCountRes.count ?? 0,
-    myCriticalSlaPending: criticalRes.count ?? 0,
+    myCriticalSlaPending,
+    mySlaBreakdown,
     nationalTotalTickets,
     nationalPendingTickets,
     myBranches,

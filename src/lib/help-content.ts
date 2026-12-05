@@ -10,7 +10,7 @@ export const HELP_CONTENT = {
       {
         title: "Kotak Berisi Data Aktif (#01 – #05)",
         description:
-          "Menampilkan jumlah pesanan Anda hari ini, rincian DS vs REG, prioritas SLA > 6 Jam, daftar cabang yang Anda pegang, serta tombol cepat menuju menu Monitoring.",
+          "Menampilkan jumlah pesanan Anda hari ini, rincian DS vs REG, daftar lengkap 7 kategori SLA (dengan 7. > 12 Jam di paling atas berwarna merah sebagai prioritas utama), daftar cabang yang Anda pegang, serta tombol cepat menuju menu Monitoring.",
       },
       {
         title: "Kotak Slot Kosong (#06 – #09)",

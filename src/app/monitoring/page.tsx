@@ -9,7 +9,7 @@ import { getInitialDashboardData } from "@/lib/dashboard/queries";
 import { translateErrorToFriendly } from "@/lib/error-messages";
 
 interface MonitoringPageProps {
-  searchParams: Promise<{ pic?: string; error?: string }>;
+  searchParams: Promise<{ pic?: string; sla?: string; error?: string }>;
 }
 
 async function MonitoringPageContent({ searchParams }: MonitoringPageProps) {
@@ -22,6 +22,7 @@ async function MonitoringPageContent({ searchParams }: MonitoringPageProps) {
   }
 
   const initialPic = resolvedParams.pic?.trim() || "ALL";
+  const initialSla = resolvedParams.sla?.trim() || "ALL";
   let initialData: Awaited<ReturnType<typeof getInitialDashboardData>> | null =
     null;
   let loadError: ReturnType<typeof translateErrorToFriendly> | null = null;
@@ -47,6 +48,7 @@ async function MonitoringPageContent({ searchParams }: MonitoringPageProps) {
           <MonitoringDashboard
             initialData={initialData}
             initialPicFilter={initialPic}
+            initialSlaFilter={initialSla}
             forbiddenNotice={resolvedParams.error === "forbidden"}
             userName={session.nama}
           />

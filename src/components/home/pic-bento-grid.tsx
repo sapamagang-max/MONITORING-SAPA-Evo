@@ -206,40 +206,97 @@ export function PicBentoGrid({
           </div>
         </div>
 
-        {/* #04 — Prioritas SLA > 6 Jam */}
-        <div
-          className={`flex flex-col justify-between rounded-2xl border-2 border-zinc-900 p-5 shadow-[3px_3px_0px_#18181B] md:col-span-3 lg:col-span-3 ${
-            summary.myCriticalSlaPending > 0 ? "bg-[#FFE4E6]" : "bg-[#D1FAE5]"
-          }`}
-        >
-          <BentoTag number="04" title="Prioritas SLA > 6 Jam" />
-          <div className="mt-3 flex items-center justify-between">
-            <div>
-              <p
-                className={`text-3xl font-black ${
-                  summary.myCriticalSlaPending > 0
-                    ? "text-[#E31E24]"
-                    : "text-emerald-900"
-                }`}
-              >
-                {summary.myCriticalSlaPending.toLocaleString("id-ID")}
-              </p>
-              <p className="mt-0.5 text-xs font-bold text-zinc-700">
-                {summary.myCriticalSlaPending > 0 ? "Perlu cek cepat" : "Aman"}
-              </p>
-            </div>
-            <AlertTriangle
-              className={`h-7 w-7 ${
-                summary.myCriticalSlaPending > 0
-                  ? "text-[#E31E24]"
-                  : "text-emerald-700"
-              }`}
-            />
+        {/* #04 — Data SLA Pesanan (7. > 12 Jam Paling Atas & Merah) */}
+        <div className="flex flex-col justify-between rounded-2xl border-2 border-zinc-900 bg-white p-5 shadow-[3px_3px_0px_#18181B] md:col-span-3 lg:col-span-4">
+          <div className="flex items-center justify-between gap-2">
+            <BentoTag number="04" title="Data SLA Pending" />
+            <span className="text-[11px] font-black text-zinc-500">
+              {summary.myPendingTickets.toLocaleString("id-ID")} pending
+            </span>
+          </div>
+
+          <div className="mt-3 space-y-2">
+            {summary.mySlaBreakdown.map((item) => {
+              const isOver12 = item.sla.startsWith("7.");
+              const isOver6 = item.sla.startsWith("6.");
+              const isMid = item.sla.startsWith("5.") || item.sla.startsWith("4.");
+              const targetHref = `/monitoring?pic=${encodeURIComponent(
+                summary.picName
+              )}&sla=${encodeURIComponent(item.sla)}`;
+
+              if (isOver12) {
+                return (
+                  <Link
+                    key={item.sla}
+                    href={targetHref}
+                    className={`flex items-center justify-between rounded-xl border-2 border-zinc-900 px-3.5 py-2.5 transition-transform hover:-translate-y-0.5 ${
+                      item.pendingCount > 0
+                        ? "bg-[#E31E24] text-white shadow-[2px_2px_0px_#18181B]"
+                        : "bg-[#FFE4E6] text-[#9F1239]"
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <AlertTriangle
+                        className={`h-4 w-4 shrink-0 ${
+                          item.pendingCount > 0 ? "text-[#FFD100]" : "text-[#E31E24]"
+                        }`}
+                      />
+                      <div>
+                        <p className="text-xs font-black leading-tight">
+                          {item.sla}
+                        </p>
+                        <p
+                          className={`text-[10px] font-bold ${
+                            item.pendingCount > 0 ? "text-red-100" : "text-[#9F1239]/80"
+                          }`}
+                        >
+                          {item.pendingCount > 0
+                            ? "Prioritas utama — segera selesaikan!"
+                            : "Aman, belum ada lewat 12 jam"}
+                        </p>
+                      </div>
+                    </div>
+                    <span
+                      className={`rounded-lg border-2 border-zinc-900 px-2.5 py-0.5 font-mono text-base font-black ${
+                        item.pendingCount > 0
+                          ? "bg-[#FFD100] text-zinc-900"
+                          : "bg-white text-[#9F1239]"
+                      }`}
+                    >
+                      {item.pendingCount.toLocaleString("id-ID")}
+                    </span>
+                  </Link>
+                );
+              }
+
+              return (
+                <Link
+                  key={item.sla}
+                  href={targetHref}
+                  className="flex items-center justify-between rounded-lg border border-zinc-200 bg-[#FFFDF5] px-3 py-1.5 text-xs transition-colors hover:border-zinc-900 hover:bg-[#FFF8D6]"
+                >
+                  <span className="font-bold text-zinc-800">{item.sla}</span>
+                  <span
+                    className={`min-w-[2.25rem] rounded-md border border-zinc-900 px-2 py-0.5 text-center font-mono text-xs font-black ${
+                      item.pendingCount === 0
+                        ? "bg-white text-zinc-400"
+                        : isOver6
+                        ? "bg-[#FED7AA] text-[#9A3412]"
+                        : isMid
+                        ? "bg-[#FEF3C7] text-amber-900"
+                        : "bg-[#DBEAFE] text-[#00529B]"
+                    }`}
+                  >
+                    {item.pendingCount.toLocaleString("id-ID")}
+                  </span>
+                </Link>
+              );
+            })}
           </div>
         </div>
 
         {/* #05 — Akses Cepat & Skala Nasional */}
-        <div className="flex flex-col justify-between rounded-2xl border-2 border-zinc-900 bg-[#FFD100] p-5 shadow-[3px_3px_0px_#18181B] md:col-span-3 lg:col-span-4">
+        <div className="flex flex-col justify-between rounded-2xl border-2 border-zinc-900 bg-[#FFD100] p-5 shadow-[3px_3px_0px_#18181B] md:col-span-3 lg:col-span-3">
           <BentoTag
             number="05"
             title="Akses Cepat & Nasional"
