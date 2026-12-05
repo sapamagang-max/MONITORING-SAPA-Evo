@@ -7,11 +7,13 @@ import {
   Clock,
   Copy,
   Loader2,
+  MessageCircle,
   Phone,
   Save,
   Store,
   X,
 } from "lucide-react";
+import type { WaChatTarget } from "@/components/dashboard/wa-chat-modal";
 import { AlertBanner } from "@/components/ui/alert-banner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -31,6 +33,7 @@ interface TicketEditDrawerProps {
   hasNextTicket: boolean;
   onClose: () => void;
   onSaved: (updated: MonitoringTicket, goNext: boolean) => void;
+  onOpenWaChat?: (waTarget: WaChatTarget) => void;
 }
 
 function CopyButton({
@@ -90,12 +93,14 @@ function TicketEditDrawerInner({
   hasNextTicket,
   onClose,
   onSaved,
+  onOpenWaChat,
 }: {
   ticket: MonitoringTicket;
   dropdowns: GroupedDropdownOptions;
   hasNextTicket: boolean;
   onClose: () => void;
   onSaved: (updated: MonitoringTicket, goNext: boolean) => void;
+  onOpenWaChat?: (waTarget: WaChatTarget) => void;
 }) {
   const [detail, setDetail] = useState<EnrichedTicket>(ticket);
   const [loadingDetail, setLoadingDetail] = useState(true);
@@ -397,6 +402,30 @@ function TicketEditDrawerInner({
                 ) : null}
               </div>
               <div className="flex flex-wrap gap-2">
+                {onOpenWaChat ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onOpenWaChat({
+                        mode: "ticket",
+                        cabang: detail.cabang ?? "-",
+                        namaAc: detail.nama_ac ?? "AC",
+                        noAc: detail.no_ac,
+                        namaAm: detail.nama_am,
+                        noAm: detail.no_am,
+                        kodeToko: detail.kode_toko,
+                        namaToko: detail.nama_toko,
+                        noToko: detail.no_toko,
+                        tarikanTerbaru: detail.latest_pull_jam ?? detail.jam,
+                        ticket: detail,
+                      });
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border-2 border-zinc-900 bg-[#25D366] px-2.5 py-1.5 text-xs font-black text-zinc-950 shadow-[2px_2px_0px_#18181B] hover:bg-[#1EBE5D] cursor-pointer"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5" />
+                    Chat WA AC
+                  </button>
+                ) : null}
                 <CopyButton label="No AC" value={detail.no_ac} />
                 <CopyButton label="No AM" value={detail.no_am} />
                 <CopyButton label="No Toko" value={detail.no_toko} />
@@ -609,6 +638,7 @@ export function TicketEditDrawer({
   hasNextTicket,
   onClose,
   onSaved,
+  onOpenWaChat,
 }: TicketEditDrawerProps) {
   if (!ticket) return null;
 
@@ -620,6 +650,7 @@ export function TicketEditDrawer({
       hasNextTicket={hasNextTicket}
       onClose={onClose}
       onSaved={onSaved}
+      onOpenWaChat={onOpenWaChat}
     />
   );
 }

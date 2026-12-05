@@ -10,6 +10,7 @@ import {
   Eye,
   EyeOff,
   Loader2,
+  MessageCircle,
   MessageSquare,
   Store,
   UserCheck,
@@ -17,6 +18,7 @@ import {
 } from "lucide-react";
 import type { StoreGroupDetail } from "@/app/api/monitoring/group-detail/route";
 import type { DashboardFilters } from "@/components/dashboard/filter-bar";
+import type { WaChatTarget } from "@/components/dashboard/wa-chat-modal";
 import { AlertBanner } from "@/components/ui/alert-banner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -48,6 +50,7 @@ interface GroupDetailModalProps {
     ticket: MonitoringTicket,
     siblings: MonitoringTicket[]
   ) => void;
+  onOpenWaChat?: (waTarget: WaChatTarget) => void;
 }
 
 function getStatusVariant(
@@ -117,6 +120,7 @@ export function GroupDetailModal({
   refreshTrigger,
   onClose,
   onSelectTicketForEdit,
+  onOpenWaChat,
 }: GroupDetailModalProps) {
   if (!target) return null;
 
@@ -140,6 +144,7 @@ export function GroupDetailModal({
       refreshTrigger={refreshTrigger}
       onClose={onClose}
       onSelectTicketForEdit={onSelectTicketForEdit}
+      onOpenWaChat={onOpenWaChat}
     />
   );
 }
@@ -153,6 +158,7 @@ interface GroupDetailModalInnerProps {
     ticket: MonitoringTicket,
     siblings: MonitoringTicket[]
   ) => void;
+  onOpenWaChat?: (waTarget: WaChatTarget) => void;
 }
 
 function GroupDetailModalInner({
@@ -161,6 +167,7 @@ function GroupDetailModalInner({
   refreshTrigger,
   onClose,
   onSelectTicketForEdit,
+  onOpenWaChat,
 }: GroupDetailModalInnerProps) {
   const [stores, setStores] = useState<StoreGroupDetail[]>([]);
   const [loading, setLoading] = useState(true);
@@ -382,6 +389,42 @@ function GroupDetailModalInner({
                 </>
               )}
             </Button>
+
+            {onOpenWaChat ? (
+              <button
+                type="button"
+                disabled={loading || stores.length === 0}
+                onClick={() => {
+                  onOpenWaChat({
+                    mode: target.mode === "store" ? "store" : "ac",
+                    cabang: target.cabang,
+                    namaAc:
+                      target.nama_ac ||
+                      firstStore?.nama_ac ||
+                      target.title,
+                    noAc: resolvedNoAc,
+                    namaAm: target.nama_am || firstStore?.nama_am || null,
+                    noAm: resolvedNoAm,
+                    kodeToko:
+                      target.mode === "store"
+                        ? target.kode_toko || firstStore?.kode_toko
+                        : null,
+                    namaToko:
+                      target.mode === "store" ? firstStore?.nama_toko : null,
+                    noToko: resolvedNoToko,
+                    totalToko: stores.length,
+                    totalShipment: target.total_shipment,
+                    totalPending: target.pending_shipment,
+                    tarikanTerbaru: latestPullJam,
+                    preloadedStores: stores,
+                  });
+                }}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border-2 border-zinc-900 bg-[#25D366] px-3 text-xs font-black text-zinc-950 shadow-[2px_2px_0px_#18181B] hover:bg-[#1EBE5D] disabled:opacity-50 cursor-pointer"
+              >
+                <MessageCircle className="h-3.5 w-3.5" />
+                Chat WA AC Langsung
+              </button>
+            ) : null}
           </div>
 
           <Button

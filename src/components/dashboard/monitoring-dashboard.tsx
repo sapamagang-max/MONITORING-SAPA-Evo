@@ -11,6 +11,7 @@ import {
   Eye,
   List,
   Loader2,
+  MessageCircle,
   Store,
   Upload,
   UserCheck,
@@ -29,6 +30,10 @@ import {
 } from "@/components/dashboard/group-detail-modal";
 import { PicRecapBar } from "@/components/dashboard/pic-recap-bar";
 import { TicketEditDrawer } from "@/components/dashboard/ticket-edit-drawer";
+import {
+  WaChatModal,
+  type WaChatTarget,
+} from "@/components/dashboard/wa-chat-modal";
 import { AlertBanner } from "@/components/ui/alert-banner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -119,6 +124,7 @@ export function MonitoringDashboard({
     tickets: MonitoringTicket[];
     index: number;
   } | null>(null);
+  const [waChatTarget, setWaChatTarget] = useState<WaChatTarget | null>(null);
 
   const hasMounted = useRef(false);
 
@@ -617,10 +623,37 @@ export function MonitoringDashboard({
                       </td>
 
                       <td className="whitespace-nowrap px-4 py-3.5 text-right">
-                        <span className="inline-flex items-center gap-1 rounded-lg border-2 border-zinc-900 bg-[#FFD100] px-2.5 py-1 text-xs font-black text-zinc-900 shadow-[2px_2px_0px_#18181B]">
-                          <Eye className="h-3.5 w-3.5" />
-                          Buka
-                        </span>
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setWaChatTarget({
+                                mode: "ac",
+                                cabang: row.cabang,
+                                namaAc: row.nama_ac,
+                                noAc: row.no_ac,
+                                totalToko: row.total_toko,
+                                totalShipment: row.total_shipment,
+                                totalPending: row.pending_shipment,
+                                totalSelesai: row.selesai_shipment,
+                                jumlahDs: row.ds_shipment,
+                                jumlahReg: row.reg_shipment,
+                                slaTerberat: row.max_sla,
+                                tarikanTerbaru: latestPullJam,
+                              });
+                            }}
+                            title={`Chat WA ke AC ${row.nama_ac}`}
+                            className="inline-flex items-center gap-1 rounded-lg border-2 border-zinc-900 bg-[#25D366] px-2.5 py-1 text-xs font-black text-zinc-950 shadow-[2px_2px_0px_#18181B] hover:bg-[#1EBE5D] cursor-pointer"
+                          >
+                            <MessageCircle className="h-3.5 w-3.5" />
+                            Chat AC
+                          </button>
+                          <span className="inline-flex items-center gap-1 rounded-lg border-2 border-zinc-900 bg-[#FFD100] px-2.5 py-1 text-xs font-black text-zinc-900 shadow-[2px_2px_0px_#18181B]">
+                            <Eye className="h-3.5 w-3.5" />
+                            Buka
+                          </span>
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -747,10 +780,41 @@ export function MonitoringDashboard({
                       </td>
 
                       <td className="whitespace-nowrap px-4 py-3.5 text-right">
-                        <span className="inline-flex items-center gap-1 rounded-lg border-2 border-zinc-900 bg-[#FFD100] px-2.5 py-1 text-xs font-black text-zinc-900 shadow-[2px_2px_0px_#18181B]">
-                          <Eye className="h-3.5 w-3.5" />
-                          Buka
-                        </span>
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setWaChatTarget({
+                                mode: "store",
+                                cabang: row.cabang,
+                                namaAc: row.nama_ac,
+                                noAc: row.no_ac,
+                                namaAm: row.nama_am,
+                                noAm: row.no_am,
+                                kodeToko: row.kode_toko,
+                                namaToko: row.nama_toko,
+                                totalToko: 1,
+                                totalShipment: row.total_shipment,
+                                totalPending: row.pending_shipment,
+                                totalSelesai: row.selesai_shipment,
+                                jumlahDs: row.ds_shipment,
+                                jumlahReg: row.reg_shipment,
+                                slaTerberat: row.max_sla,
+                                tarikanTerbaru: latestPullJam,
+                              });
+                            }}
+                            title={`Chat WA ke AC ${row.nama_ac} untuk toko ${row.kode_toko}`}
+                            className="inline-flex items-center gap-1 rounded-lg border-2 border-zinc-900 bg-[#25D366] px-2.5 py-1 text-xs font-black text-zinc-950 shadow-[2px_2px_0px_#18181B] hover:bg-[#1EBE5D] cursor-pointer"
+                          >
+                            <MessageCircle className="h-3.5 w-3.5" />
+                            Chat AC
+                          </button>
+                          <span className="inline-flex items-center gap-1 rounded-lg border-2 border-zinc-900 bg-[#FFD100] px-2.5 py-1 text-xs font-black text-zinc-900 shadow-[2px_2px_0px_#18181B]">
+                            <Eye className="h-3.5 w-3.5" />
+                            Buka
+                          </span>
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -952,6 +1016,7 @@ export function MonitoringDashboard({
             index: idx >= 0 ? idx : 0,
           });
         }}
+        onOpenWaChat={(waTarget) => setWaChatTarget(waTarget)}
       />
 
       {/* Slide-Over Edit Drawer */}
@@ -964,6 +1029,15 @@ export function MonitoringDashboard({
         }
         onClose={() => setDrawerQueue(null)}
         onSaved={handleTicketSaved}
+        onOpenWaChat={(waTarget) => setWaChatTarget(waTarget)}
+      />
+
+      {/* Modal Chat WA Langsung ke AC + Editor Template */}
+      <WaChatModal
+        target={waChatTarget}
+        filters={filters}
+        userName={userName}
+        onClose={() => setWaChatTarget(null)}
       />
     </div>
   );
