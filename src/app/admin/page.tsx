@@ -5,6 +5,7 @@ import { AdminWorkspace } from "@/components/admin/admin-workspace";
 import type { BranchStoreStat } from "@/components/admin/branches-tab";
 import { AppHeader } from "@/components/layout/app-header";
 import { AlertBanner } from "@/components/ui/alert-banner";
+import { PageLoader } from "@/components/ui/page-loader";
 import { getSession } from "@/lib/auth/session";
 import { translateErrorToFriendly } from "@/lib/error-messages";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
@@ -145,13 +146,7 @@ async function AdminPageContent({ searchParams }: AdminPageProps) {
 export default function AdminPage(props: AdminPageProps) {
   return (
     <div className="min-h-screen bg-[#FFFDF5]">
-      <Suspense
-        fallback={
-          <div className="px-4 py-12 text-center text-sm text-slate-600">
-            Memuat Panel Super Admin...
-          </div>
-        }
-      >
+      <Suspense fallback={<PageLoader variant="admin" />}>
         <AdminPageContent searchParams={props.searchParams} />
       </Suspense>
     </div>

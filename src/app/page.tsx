@@ -6,6 +6,7 @@ import { PicBentoGrid } from "@/components/home/pic-bento-grid";
 import { AppHeader } from "@/components/layout/app-header";
 import { AlertBanner } from "@/components/ui/alert-banner";
 import { Badge } from "@/components/ui/badge";
+import { PageLoader } from "@/components/ui/page-loader";
 import { getSession } from "@/lib/auth/session";
 import { translateErrorToFriendly } from "@/lib/error-messages";
 import { getPicBentoSummary } from "@/lib/home/bento-queries";
@@ -110,13 +111,7 @@ async function HomeContent({ searchParams }: HomePageProps) {
 export default function HomePage(props: HomePageProps) {
   return (
     <div className="min-h-screen bg-[#FFFDF5]">
-      <Suspense
-        fallback={
-          <div className="mx-auto max-w-7xl px-4 py-12 text-center text-sm text-slate-600">
-            Memuat Menu Utama PIC...
-          </div>
-        }
-      >
+      <Suspense fallback={<PageLoader variant="home" />}>
         <HomeContent searchParams={props.searchParams} />
       </Suspense>
     </div>

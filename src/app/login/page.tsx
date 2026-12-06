@@ -8,6 +8,7 @@ import {
 import { SetupFirstAdminForm } from "@/components/auth/setup-first-admin-form";
 import { AlertBanner } from "@/components/ui/alert-banner";
 import { Card, CardContent } from "@/components/ui/card";
+import { PageLoader } from "@/components/ui/page-loader";
 import { getSession } from "@/lib/auth/session";
 import { translateErrorToFriendly } from "@/lib/error-messages";
 import { getSupabaseAdmin, getSupabaseConfigStatus } from "@/lib/supabase/server";
@@ -128,9 +129,7 @@ export default function LoginPage(props: LoginPageProps) {
           <CardContent className="p-6">
             <Suspense
               fallback={
-                <div className="py-8 text-center text-sm font-semibold text-zinc-500">
-                  Memuat daftar petugas PIC...
-                </div>
+                <PageLoader variant="login" withHeaderSkeleton={false} />
               }
             >
               <LoginContent searchParams={props.searchParams} />

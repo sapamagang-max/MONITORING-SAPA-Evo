@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { MonitoringDashboard } from "@/components/dashboard/monitoring-dashboard";
 import { AppHeader } from "@/components/layout/app-header";
 import { AlertBanner } from "@/components/ui/alert-banner";
+import { PageLoader } from "@/components/ui/page-loader";
 import { getSession } from "@/lib/auth/session";
 import { getInitialDashboardData } from "@/lib/dashboard/queries";
 import { translateErrorToFriendly } from "@/lib/error-messages";
@@ -85,13 +86,7 @@ async function MonitoringPageContent({ searchParams }: MonitoringPageProps) {
 export default function MonitoringPage(props: MonitoringPageProps) {
   return (
     <div className="min-h-screen bg-[#FFFDF5]">
-      <Suspense
-        fallback={
-          <div className="mx-auto max-w-7xl px-4 py-12 text-center text-sm text-slate-600">
-            Memuat Halaman Monitoring SAPA...
-          </div>
-        }
-      >
+      <Suspense fallback={<PageLoader variant="monitoring" />}>
         <MonitoringPageContent searchParams={props.searchParams} />
       </Suspense>
     </div>

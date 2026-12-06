@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { AppHeader } from "@/components/layout/app-header";
 import { AlertBanner } from "@/components/ui/alert-banner";
+import { PageLoader } from "@/components/ui/page-loader";
 import { UploadWorkspace } from "@/components/upload/upload-workspace";
 import { getSession } from "@/lib/auth/session";
 import { translateErrorToFriendly } from "@/lib/error-messages";
@@ -70,13 +71,7 @@ async function UploadPageContent() {
 export default function UploadPage() {
   return (
     <div className="min-h-screen bg-[#FFFDF5]">
-      <Suspense
-        fallback={
-          <div className="px-4 py-12 text-center text-xs font-bold text-zinc-600">
-            Memuat Upload...
-          </div>
-        }
-      >
+      <Suspense fallback={<PageLoader variant="upload" />}>
         <UploadPageContent />
       </Suspense>
     </div>

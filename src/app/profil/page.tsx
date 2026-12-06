@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { AppHeader } from "@/components/layout/app-header";
 import { PicProfileWorkspace } from "@/components/profile/pic-profile-workspace";
 import { AlertBanner } from "@/components/ui/alert-banner";
+import { PageLoader } from "@/components/ui/page-loader";
 import { getSession } from "@/lib/auth/session";
 import { translateErrorToFriendly } from "@/lib/error-messages";
 import { getPicDirectoryAndProfile } from "@/lib/pic/profile";
@@ -56,13 +57,7 @@ async function ProfilPageContent() {
 export default function ProfilPage() {
   return (
     <div className="min-h-screen bg-[#FFFDF5]">
-      <Suspense
-        fallback={
-          <div className="mx-auto max-w-7xl px-4 py-12 text-center text-sm font-bold text-zinc-600">
-            Memuat Profil &amp; Direktori PIC...
-          </div>
-        }
-      >
+      <Suspense fallback={<PageLoader variant="profil" />}>
         <ProfilPageContent />
       </Suspense>
     </div>
