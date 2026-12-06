@@ -73,7 +73,6 @@ async function MonitoringPageContent({ searchParams }: MonitoringPageProps) {
             picDisplayName={profileData?.nama_panggilan || undefined}
             picOfficePhone={profileData?.no_kantor ?? null}
             picSignature={profileData?.preferensi.wa_signature ?? null}
-            waAutoSendDefault={Boolean(profileData?.preferensi.wa_auto_send)}
             forbiddenNotice={resolvedParams.error === "forbidden"}
             userName={session.nama}
           />

@@ -59,7 +59,6 @@ interface MonitoringDashboardProps {
   picDisplayName?: string;
   picOfficePhone?: string | null;
   picSignature?: string | null;
-  waAutoSendDefault?: boolean;
   forbiddenNotice?: boolean;
   userName: string;
 }
@@ -93,7 +92,6 @@ export function MonitoringDashboard({
   picDisplayName,
   picOfficePhone = null,
   picSignature = null,
-  waAutoSendDefault = false,
   forbiddenNotice = false,
   userName,
 }: MonitoringDashboardProps) {
@@ -1054,7 +1052,6 @@ export function MonitoringDashboard({
         picDisplayName={picDisplayName}
         picOfficePhone={picOfficePhone}
         picSignature={picSignature}
-        waAutoSendDefault={waAutoSendDefault}
         onClose={() => setWaChatTarget(null)}
       />
     </div>

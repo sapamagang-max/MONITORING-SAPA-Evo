@@ -1,39 +1,35 @@
 "use client";
 
+export const SAPA_EXTENSION_STORE_URL =
+  "https://chromewebstore.google.com/detail/sapa-%E2%80%A2-gunakan-tab-whatsa/nclllgicdagekfmiccokobbekjnodbbk";
+
 export interface ExtensionWaStatus {
   extensionInstalled: boolean;
   version?: string;
   waTabOpen: boolean;
-  waLoggedIn: boolean;
-  waTabId?: number;
 }
 
 export interface ExtensionSendResult {
   ok: boolean;
-  method?: "fast-in-page" | "same-tab-url";
-  autoSent?: boolean;
-  code?: string;
   error?: string;
-  warning?: string;
 }
 
-const SOURCE_APP = "SAPA_WEB_APP";
-const SOURCE_EXT = "SAPA_WA_EXTENSION";
+const SOURCE_PAGE = "sapa-wa-page";
+const SOURCE_EXT = "sapa-wa-extension";
 
 function makeRequestId(): string {
   return `sapa-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function requestExtension<T>(
-  type: "SAPA_WA_STATUS" | "SAPA_WA_SEND" | "SAPA_WA_OPEN_TAB",
-  expectedResultType: string,
-  extra: Record<string, unknown> = {},
-  timeoutMs = 2000
+function sendExtensionCommand<T extends { ok?: boolean; error?: string }>(
+  type: "SAPA_WA_PING" | "SAPA_WA_OPEN",
+  url?: string,
+  timeoutMs = 2500
 ): Promise<T | null> {
   if (typeof window === "undefined") return Promise.resolve(null);
 
   return new Promise((resolve) => {
-    const requestId = makeRequestId();
+    const id = makeRequestId();
     let settled = false;
 
     const timer = window.setTimeout(() => {
@@ -45,14 +41,11 @@ function requestExtension<T>(
     }, timeoutMs);
 
     function onMessage(event: MessageEvent) {
-      if (event.source !== window) return;
+      if (event.source !== window || event.origin !== window.location.origin) {
+        return;
+      }
       const data = event.data;
-      if (
-        !data ||
-        data.source !== SOURCE_EXT ||
-        data.requestId !== requestId ||
-        data.type !== expectedResultType
-      ) {
+      if (!data || data.source !== SOURCE_EXT || data.id !== id) {
         return;
       }
 
@@ -60,17 +53,17 @@ function requestExtension<T>(
         settled = true;
         window.clearTimeout(timer);
         window.removeEventListener("message", onMessage);
-        resolve((data.payload ?? null) as T | null);
+        resolve(data as T);
       }
     }
 
     window.addEventListener("message", onMessage);
     window.postMessage(
       {
-        source: SOURCE_APP,
-        requestId,
+        source: SOURCE_PAGE,
         type,
-        ...extra,
+        id,
+        ...(url ? { url } : {}),
       },
       window.location.origin
     );
@@ -78,66 +71,66 @@ function requestExtension<T>(
 }
 
 export async function checkExtensionWaStatus(): Promise<ExtensionWaStatus> {
-  const res = await requestExtension<{
+  const res = await sendExtensionCommand<{
     ok?: boolean;
-    extensionInstalled?: boolean;
-    version?: string;
     waTabOpen?: boolean;
-    waLoggedIn?: boolean;
-    waTabId?: number;
-  }>("SAPA_WA_STATUS", "SAPA_WA_STATUS_RESULT", {}, 1500);
+    version?: string;
+  }>("SAPA_WA_PING", undefined, 1500);
 
-  if (!res || !res.extensionInstalled) {
+  if (!res || !res.ok) {
     return {
       extensionInstalled: false,
       waTabOpen: false,
-      waLoggedIn: false,
     };
   }
 
   return {
     extensionInstalled: true,
     version: res.version,
-    waTabOpen: Boolean(res.waTabOpen),
-    waLoggedIn: Boolean(res.waLoggedIn),
-    waTabId: res.waTabId,
+    // Pada ekstensi v1.4 yang lama waTabOpen belum dikirim (undefined -> anggap mungkin terbuka)
+    waTabOpen: res.waTabOpen !== undefined ? Boolean(res.waTabOpen) : true,
   };
 }
 
-export async function openOrFocusWaTab(): Promise<{ ok: boolean }> {
-  const res = await requestExtension<{ ok?: boolean }>(
-    "SAPA_WA_OPEN_TAB",
-    "SAPA_WA_OPEN_TAB_RESULT",
-    {},
-    3000
+export async function openOrFocusWaTab(): Promise<ExtensionSendResult> {
+  const res = await sendExtensionCommand<ExtensionSendResult>(
+    "SAPA_WA_OPEN",
+    "https://web.whatsapp.com/",
+    4000
   );
-  return { ok: Boolean(res?.ok) };
+  if (!res) {
+    window.open("https://web.whatsapp.com/", "_blank", "noopener,noreferrer");
+    return { ok: true };
+  }
+  return res;
 }
 
 export async function sendToOpenWaTab(params: {
   phone: string;
   message: string;
-  autoSend: boolean;
-  focusTab?: boolean;
 }): Promise<ExtensionSendResult> {
-  const res = await requestExtension<ExtensionSendResult>(
-    "SAPA_WA_SEND",
-    "SAPA_WA_SEND_RESULT",
-    {
-      phone: params.phone,
-      message: params.message,
-      autoSend: params.autoSend,
-      focusTab: params.focusTab !== false,
-    },
-    28000
+  const cleanPhone = params.phone.replace(/\D/g, "");
+  const normalizedPhone = cleanPhone.startsWith("0")
+    ? `62${cleanPhone.slice(1)}`
+    : cleanPhone.startsWith("8")
+    ? `62${cleanPhone}`
+    : cleanPhone;
+
+  const targetUrl = `https://web.whatsapp.com/send?phone=${encodeURIComponent(
+    normalizedPhone
+  )}&text=${encodeURIComponent(params.message)}`;
+
+  const res = await sendExtensionCommand<ExtensionSendResult>(
+    "SAPA_WA_OPEN",
+    targetUrl,
+    6000
   );
 
   if (!res) {
     return {
       ok: false,
-      code: "NO_RESPONSE",
       error:
-        "Extension Chrome SAPA WA Web belum merespons. Pastikan extension sudah terpasang & aktif di chrome://extensions lalu refresh halaman ini.",
+        "Ekstensi SAPA • Gunakan Tab WhatsApp belum terhubung di halaman ini. Pastikan ekstensi aktif (atau update ke v1.5) lalu refresh halaman.",
     };
   }
 

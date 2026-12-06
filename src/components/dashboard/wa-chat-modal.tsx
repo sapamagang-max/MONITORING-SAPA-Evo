@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  AlertTriangle,
   Check,
   CheckCircle2,
   Copy,
@@ -14,7 +13,6 @@ import {
   Save,
   Send,
   Settings2,
-  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
@@ -26,7 +24,7 @@ import { Button } from "@/components/ui/button";
 import type { FriendlyError } from "@/lib/error-messages";
 import {
   checkExtensionWaStatus,
-  openOrFocusWaTab,
+  SAPA_EXTENSION_STORE_URL,
   sendToOpenWaTab,
   type ExtensionWaStatus,
 } from "@/lib/wa/extension-bridge";
@@ -72,7 +70,6 @@ interface WaChatModalProps {
   picDisplayName?: string;
   picOfficePhone?: string | null;
   picSignature?: string | null;
-  waAutoSendDefault?: boolean;
   onClose: () => void;
 }
 
@@ -87,7 +84,6 @@ export function WaChatModal({
   picDisplayName,
   picOfficePhone = null,
   picSignature = null,
-  waAutoSendDefault = false,
   onClose,
 }: WaChatModalProps) {
   if (!target) return null;
@@ -109,7 +105,6 @@ export function WaChatModal({
       picDisplayName={picDisplayName}
       picOfficePhone={picOfficePhone}
       picSignature={picSignature}
-      waAutoSendDefault={waAutoSendDefault}
       onClose={onClose}
     />
   );
@@ -122,7 +117,6 @@ function WaChatModalInner({
   picDisplayName,
   picOfficePhone = null,
   picSignature = null,
-  waAutoSendDefault = false,
   onClose,
 }: {
   target: WaChatTarget;
@@ -131,7 +125,6 @@ function WaChatModalInner({
   picDisplayName?: string;
   picOfficePhone?: string | null;
   picSignature?: string | null;
-  waAutoSendDefault?: boolean;
   onClose: () => void;
 }) {
   const [activeTab, setActiveTab] = useState<"compose" | "templates">("compose");
@@ -152,31 +145,23 @@ function WaChatModalInner({
   const [selectedTemplateId, setSelectedTemplateId] = useState<number>(
     DEFAULT_LOCAL_TEMPLATES[0].id
   );
-  const [autoSelectReason, setAutoSelectReason] = useState<string>(
-    "Menyesuaikan kondisi data..."
-  );
+  const [autoSelectReason, setAutoSelectReason] = useState<string>("Otomatis");
 
-  // Teks pesan final yang bisa disunting bebas sebelum dikirim
   const [customMessage, setCustomMessage] = useState<string | null>(null);
   const [phoneInput, setPhoneInput] = useState<string>(target.noAc ?? "");
-  const [autoSendMode, setAutoSendMode] = useState<boolean>(
-    Boolean(waAutoSendDefault)
-  );
 
-  // Status Chrome Extension
   const [extStatus, setExtStatus] = useState<ExtensionWaStatus | null>(null);
   const [checkingExt, setCheckingExt] = useState(true);
 
-  // Aksi kirim
   const [sending, setSending] = useState(false);
   const [sendFeedback, setSendFeedback] = useState<{
     variant: "success" | "warning" | "error";
     title: string;
-    detail: string;
+    detail?: string;
   } | null>(null);
   const [copiedMsg, setCopiedMsg] = useState(false);
 
-  // State Editor Template
+  // Editor Template
   const [editingId, setEditingId] = useState<number | "new" | null>(null);
   const [tplNama, setTplNama] = useState("");
   const [tplKategori, setTplKategori] =
@@ -190,7 +175,6 @@ function WaChatModalInner({
 
   const templateTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
-  // 1. Cek status Extension Chrome
   useEffect(() => {
     let active = true;
     checkExtensionWaStatus()
@@ -200,20 +184,11 @@ function WaChatModalInner({
       .finally(() => {
         if (active) setCheckingExt(false);
       });
-
-    function onBridgeReady() {
-      checkExtensionWaStatus().then((status) => {
-        if (active) setExtStatus(status);
-      });
-    }
-    window.addEventListener("message", onBridgeReady);
     return () => {
       active = false;
-      window.removeEventListener("message", onBridgeReady);
     };
   }, []);
 
-  // 2. Muat template WA & detail toko/shipment jika belum preloaded
   useEffect(() => {
     let active = true;
 
@@ -404,9 +379,7 @@ function WaChatModalInner({
     if (!cleanPhone) {
       setSendFeedback({
         variant: "error",
-        title: "Nomor WA AC Belum Terisi",
-        detail:
-          "Isi nomor WhatsApp AC terlebih dahulu (mis. 081234567890) atau upload Master Kontak AC & AM.",
+        title: "Isi Nomor WA AC terlebih dahulu",
       });
       return;
     }
@@ -417,8 +390,6 @@ function WaChatModalInner({
     const result = await sendToOpenWaTab({
       phone: cleanPhone,
       message: finalMessage,
-      autoSend: autoSendMode,
-      focusTab: true,
     });
 
     setSending(false);
@@ -426,23 +397,16 @@ function WaChatModalInner({
     if (result.ok) {
       setSendFeedback({
         variant: "success",
-        title: result.autoSent
-          ? "Pesan Terkirim ke WhatsApp Web!"
-          : "Draft Pesan Terisi di WhatsApp Web!",
-        detail: result.autoSent
-          ? `Chat AC ${target.namaAc} (${cleanPhone}) dibuka di tab WA Web dan pesan langsung dikirim.`
-          : result.warning ||
-            `Chat AC ${target.namaAc} sudah terbuka di tab WhatsApp Web Anda dan teks siap dikirim (tinggal tekan Enter / klik Kirim).`,
+        title: `Draf chat AC ${target.namaAc} dibuka di tab WhatsApp Web!`,
+        detail: "Tinggal periksa & tekan Enter di WhatsApp Web.",
       });
       return;
     }
 
     setSendFeedback({
       variant: "warning",
-      title: "Belum Berhasil Mengirim Otomatis ke Tab WA Web",
-      detail:
-        result.error ||
-        "Pastikan Extension SAPA WA Web terpasang dan tab web.whatsapp.com sudah terbuka & login.",
+      title: "Tab WhatsApp Web belum terbuka atau ekstensi belum aktif",
+      detail: result.error,
     });
   }
 
@@ -450,7 +414,7 @@ function WaChatModalInner({
     try {
       await navigator.clipboard.writeText(finalMessage);
       setCopiedMsg(true);
-      setTimeout(() => setCopiedMsg(false), 1800);
+      setTimeout(() => setCopiedMsg(false), 1600);
     } catch {
       // Abaikan
     }
@@ -480,7 +444,7 @@ function WaChatModalInner({
     setTplKategori("ac_followup");
     setTplAutoRule("manual");
     setTplBody(
-      "{{sapaan}} Bapak/Ibu *{{nama_ac}}* ({{cabang}}),\nMohon bantu cek {{total_pending}} shipment pending ({{tanggal}}):\n\n{{daftar_toko}}\n\nTerima kasih 🙏\n— {{nama_pic}}"
+      "{{sapaan}} Bapak/Ibu *{{nama_ac}}* ({{cabang}}),\nMohon bantu cek {{total_pending}} shipment pending ({{tanggal}}):\n\n{{daftar_toko}}\n\nTerima kasih 🙏\n{{signature_pic}}"
     );
     setTplError(null);
     setTplSuccess(null);
@@ -512,7 +476,11 @@ function WaChatModalInner({
     setTplSuccess(null);
 
     try {
-      const isCreate = saveAsNew || editingId === "new" || typeof editingId !== "number" || editingId <= 0;
+      const isCreate =
+        saveAsNew ||
+        editingId === "new" ||
+        typeof editingId !== "number" ||
+        editingId <= 0;
       const endpoint = isCreate
         ? "/api/wa/templates"
         : `/api/wa/templates/${editingId}`;
@@ -545,20 +513,19 @@ function WaChatModalInner({
       setTemplates((prev) => {
         const withoutLocal = prev.filter((t) => t.id > 0);
         const exists = withoutLocal.some((t) => t.id === saved.id);
-        const nextList = exists
+        return exists
           ? withoutLocal.map((t) => (t.id === saved.id ? saved : t))
           : [...withoutLocal, saved];
-        return nextList;
       });
       setTableMissing(false);
       setEditingId(saved.id);
       setSelectedTemplateId(saved.id);
       setCustomMessage(null);
-      setTplSuccess(`Template "${saved.nama}" berhasil disimpan!`);
+      setTplSuccess(`Template "${saved.nama}" tersimpan!`);
     } catch {
       setTplError({
         title: "Koneksi Terputus",
-        reason: "Gagal menghubungi server saat menyimpan template.",
+        reason: "Gagal menghubungi server.",
         action: "Coba simpan ulang.",
       });
     } finally {
@@ -598,79 +565,61 @@ function WaChatModalInner({
         role="dialog"
         aria-modal="true"
         aria-label={`Chat WA ke AC ${target.namaAc}`}
-        className="relative z-10 flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border-2 border-zinc-900 bg-[#FFFDF5] shadow-[6px_6px_0px_#18181B]"
+        className="relative z-10 flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border-2 border-zinc-900 bg-[#FFFDF5] shadow-[6px_6px_0px_#18181B]"
       >
-        {/* Header Modal */}
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b-2 border-zinc-900 bg-[#25D366] px-5 py-3.5 text-zinc-900">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1 rounded-md border-2 border-zinc-900 bg-white px-2 py-0.5 text-[11px] font-black">
-                <MessageCircle className="h-3.5 w-3.5 text-[#128C7E]" />
-                CHAT WA LANGSUNG KE AC
-              </span>
-              <Badge variant="neutral">{target.cabang}</Badge>
-              <Badge variant="warning">{autoSelectReason}</Badge>
-            </div>
-            <h2 className="text-lg font-black text-zinc-950">
-              AC: {target.namaAc}
-              {target.kodeToko ? ` • Toko ${target.kodeToko}` : ""}
+        {/* Header Simpel */}
+        <div className="flex items-center justify-between gap-3 border-b-2 border-zinc-900 bg-[#25D366] px-5 py-3 text-zinc-950">
+          <div className="flex flex-wrap items-center gap-2">
+            <MessageCircle className="h-5 w-5 text-zinc-950" />
+            <h2 className="text-base font-black sm:text-lg">
+              Chat WA: {target.namaAc}
             </h2>
+            <Badge variant="neutral">{target.cabang}</Badge>
           </div>
 
           <button
             type="button"
             onClick={onClose}
-            aria-label="Tutup modal chat WA"
-            className="rounded-lg border-2 border-zinc-900 bg-white p-1.5 text-zinc-900 hover:bg-[#FFE4E6] cursor-pointer"
+            aria-label="Tutup"
+            className="rounded-lg border-2 border-zinc-900 bg-white p-1 text-zinc-900 hover:bg-[#FFE4E6] cursor-pointer"
           >
-            <X className="h-5 w-5" />
+            <X className="h-4 w-4" />
           </button>
         </div>
 
-        {/* Bar Status Chrome Extension + Tab Switcher */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-zinc-900 bg-white px-5 py-2.5">
-          <div className="flex flex-wrap items-center gap-2">
+        {/* Bar Status Extension Ringkas & Tab */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-zinc-900 bg-white px-5 py-2">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
             {checkingExt ? (
-              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-zinc-500">
+              <span className="inline-flex items-center gap-1 font-bold text-zinc-500">
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                Mengecek Chrome Extension...
+                Cek Ekstensi...
               </span>
-            ) : extStatus?.extensionInstalled && extStatus.waTabOpen ? (
-              <Badge variant={extStatus.waLoggedIn ? "success" : "warning"}>
-                <CheckCircle2 className="h-3 w-3" />
-                {extStatus.waLoggedIn
-                  ? `Extension v${extStatus.version ?? "1.0"} • Tab WA Web Siap`
-                  : "Extension Aktif • Login QR WA Web dulu"}
-              </Badge>
             ) : extStatus?.extensionInstalled ? (
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="warning">
-                  Extension Aktif • Tab WA Web Belum Dibuka
-                </Badge>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    void openOrFocusWaTab().then(() => {
-                      setTimeout(() => void refreshExt(), 1000);
-                    });
-                  }}
-                >
-                  Buka web.whatsapp.com
-                </Button>
-              </div>
+              <Badge variant={extStatus.waTabOpen ? "success" : "warning"}>
+                <CheckCircle2 className="h-3 w-3" />
+                {extStatus.waTabOpen
+                  ? "Ekstensi Siap • Tab WA Terbuka"
+                  : "Ekstensi Aktif • Buka web.whatsapp.com dulu"}
+              </Badge>
             ) : (
               <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="neutral">
-                  Extension Chrome Belum Terdeteksi
-                </Badge>
+                <a
+                  href={SAPA_EXTENSION_STORE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-lg border-2 border-zinc-900 bg-[#FFD100] px-2.5 py-1 text-[11px] font-black text-zinc-900 hover:bg-[#F2C600]"
+                >
+                  <ExternalLink className="h-3 w-3" />
+                  Pasang Ekstensi Chrome
+                </a>
                 <button
                   type="button"
                   onClick={() => void refreshExt()}
-                  className="inline-flex items-center gap-1 text-xs font-extrabold text-[#00529B] underline cursor-pointer"
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-[#00529B] underline cursor-pointer"
                 >
                   <RefreshCw className="h-3 w-3" />
-                  Cek Ulang
+                  Cek
                 </button>
               </div>
             )}
@@ -680,56 +629,43 @@ function WaChatModalInner({
             <button
               type="button"
               onClick={() => setActiveTab("compose")}
-              className={`inline-flex items-center gap-1.5 rounded-lg border-2 border-zinc-900 px-3 py-1 text-xs font-extrabold cursor-pointer ${
+              className={`rounded-lg border-2 border-zinc-900 px-3 py-1 text-xs font-extrabold cursor-pointer ${
                 activeTab === "compose"
                   ? "bg-[#00529B] text-white"
-                  : "bg-[#FFFDF5] text-zinc-900 hover:bg-[#DBEAFE]"
+                  : "bg-[#FFFDF5] text-zinc-800 hover:bg-[#DBEAFE]"
               }`}
             >
-              <Send className="h-3.5 w-3.5" />
-              Kirim Pesan
+              Pesan
             </button>
             <button
               type="button"
               onClick={() => {
-                if (editingId === null) {
-                  startEditTemplate(activeTemplate);
-                } else {
-                  setActiveTab("templates");
-                }
+                if (editingId === null) startEditTemplate(activeTemplate);
+                else setActiveTab("templates");
               }}
-              className={`inline-flex items-center gap-1.5 rounded-lg border-2 border-zinc-900 px-3 py-1 text-xs font-extrabold cursor-pointer ${
+              className={`inline-flex items-center gap-1 rounded-lg border-2 border-zinc-900 px-3 py-1 text-xs font-extrabold cursor-pointer ${
                 activeTab === "templates"
                   ? "bg-[#FFD100] text-zinc-900"
-                  : "bg-[#FFFDF5] text-zinc-900 hover:bg-[#FFF8D6]"
+                  : "bg-[#FFFDF5] text-zinc-800 hover:bg-[#FFF8D6]"
               }`}
             >
               <Settings2 className="h-3.5 w-3.5" />
-              Atur Template &amp; Variabel ({templates.length})
+              Template
             </button>
           </div>
         </div>
 
         {/* Body */}
-        <div className="flex-1 space-y-4 overflow-y-auto p-5">
+        <div className="flex-1 space-y-3.5 overflow-y-auto p-5">
           {loadingContext ? (
-            <div className="flex items-center gap-2 rounded-xl border-2 border-zinc-900 bg-[#DBEAFE] px-4 py-3 text-xs font-extrabold text-[#00529B]">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Menyiapkan rekap toko, shipment, dan jam muncul untuk pesan AC...
+            <div className="flex items-center gap-2 rounded-xl border-2 border-zinc-900 bg-[#DBEAFE] px-3.5 py-2 text-xs font-extrabold text-[#00529B]">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              Memuat data toko &amp; shipment...
             </div>
           ) : null}
 
           {activeTab === "compose" ? (
-            <div className="space-y-4">
-              {!extStatus?.extensionInstalled && !checkingExt ? (
-                <AlertBanner
-                  variant="warning"
-                  title="Tips Hubungkan ke Tab WhatsApp Web yang Terbuka"
-                  description="Pasang ekstensi Chrome dari folder chrome-extension/ (di chrome://extensions -> Load unpacked, atau dari Chrome Web Store Anda) agar klik Kirim langsung mengisi chat di tab web.whatsapp.com yang sudah terbuka tanpa membuka tab baru."
-                  actionHint="Sementara itu, Anda tetap bisa memakai tombol 'Copy Pesan' atau 'Buka wa.me' di bawah."
-                />
-              ) : null}
-
+            <div className="space-y-3.5">
               {sendFeedback ? (
                 <AlertBanner
                   variant={sendFeedback.variant}
@@ -738,43 +674,44 @@ function WaChatModalInner({
                 />
               ) : null}
 
-              {/* Baris Nomor Tujuan AC + Pilih Template */}
               <div className="grid gap-3 sm:grid-cols-2">
-                <div className="space-y-1">
+                <div>
                   <label
                     htmlFor="wa-phone-input"
-                    className="block text-xs font-black uppercase text-zinc-700"
+                    className="mb-1 block text-xs font-black text-zinc-700"
                   >
-                    Nomor WhatsApp AC Tujuan
+                    No. WA AC
                   </label>
                   <input
                     id="wa-phone-input"
                     type="text"
                     value={phoneInput}
                     onChange={(e) => setPhoneInput(e.target.value)}
-                    placeholder="Contoh: 081234567890"
-                    className="h-10 w-full rounded-xl border-2 border-zinc-900 bg-white px-3 font-mono text-sm font-bold text-zinc-900 focus:bg-[#FFF8D6] focus:outline-none"
+                    placeholder="081234567890"
+                    className="h-9 w-full rounded-xl border-2 border-zinc-900 bg-white px-3 font-mono text-sm font-bold text-zinc-900 focus:bg-[#FFF8D6] focus:outline-none"
                   />
-                  <span className="block text-[11px] font-semibold text-zinc-500">
-                    Format internasional: {normalizedPhone || "-"}
-                  </span>
                 </div>
 
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between">
+                <div>
+                  <div className="mb-1 flex items-center justify-between">
                     <label
                       htmlFor="wa-template-select"
-                      className="block text-xs font-black uppercase text-zinc-700"
+                      className="text-xs font-black text-zinc-700"
                     >
-                      Pilih Template Otomatis / Kustom
+                      Template{" "}
+                      <span className="font-bold text-[#00529B]">
+                        ({autoSelectReason})
+                      </span>
                     </label>
-                    <button
-                      type="button"
-                      onClick={() => startEditTemplate(activeTemplate)}
-                      className="text-[11px] font-extrabold text-[#00529B] underline cursor-pointer"
-                    >
-                      Edit Template Ini
-                    </button>
+                    {customMessage !== null ? (
+                      <button
+                        type="button"
+                        onClick={() => setCustomMessage(null)}
+                        className="text-[11px] font-bold text-[#E31E24] underline cursor-pointer"
+                      >
+                        Reset
+                      </button>
+                    ) : null}
                   </div>
                   <select
                     id="wa-template-select"
@@ -783,7 +720,7 @@ function WaChatModalInner({
                       setSelectedTemplateId(Number(e.target.value));
                       setCustomMessage(null);
                     }}
-                    className="h-10 w-full rounded-xl border-2 border-zinc-900 bg-white px-3 text-sm font-bold text-zinc-900 focus:bg-[#FFF8D6] focus:outline-none"
+                    className="h-9 w-full rounded-xl border-2 border-zinc-900 bg-white px-3 text-xs font-bold text-zinc-900 focus:bg-[#FFF8D6] focus:outline-none"
                   >
                     {templates.map((t) => (
                       <option key={t.id} value={t.id}>
@@ -792,70 +729,26 @@ function WaChatModalInner({
                       </option>
                     ))}
                   </select>
-                  <span className="block text-[11px] font-semibold text-zinc-500">
-                    Bisa diedit bebas hasilnya di kotak pesan di bawah.
-                  </span>
                 </div>
               </div>
 
-              {/* Kotak Pesan Siap Kirim */}
-              <div className="space-y-1.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label
-                    htmlFor="wa-final-message"
-                    className="inline-flex items-center gap-1.5 text-xs font-black uppercase text-zinc-700"
-                  >
-                    <Sparkles className="h-3.5 w-3.5 text-[#00529B]" />
-                    Isi Pesan (Sudah Terisi Variabel Otomatis)
-                  </label>
-                  {customMessage !== null ? (
-                    <button
-                      type="button"
-                      onClick={() => setCustomMessage(null)}
-                      className="text-xs font-bold text-[#E31E24] underline cursor-pointer"
-                    >
-                      Kembalikan ke Hasil Template
-                    </button>
-                  ) : null}
-                </div>
-                <textarea
-                  id="wa-final-message"
-                  rows={10}
-                  value={finalMessage}
-                  onChange={(e) => setCustomMessage(e.target.value)}
-                  className="w-full rounded-xl border-2 border-zinc-900 bg-white p-3.5 text-sm leading-relaxed text-zinc-900 shadow-[2px_2px_0px_#18181B] focus:bg-[#FFF8D6] focus:outline-none"
-                />
-              </div>
-
-              {/* Mode Kirim Otomatis vs Draft */}
-              <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border-2 border-zinc-900 bg-[#FFF8D6] px-3.5 py-2.5 text-xs font-bold text-zinc-900">
-                <input
-                  type="checkbox"
-                  checked={autoSendMode}
-                  onChange={(e) => setAutoSendMode(e.target.checked)}
-                  className="h-4 w-4 accent-[#E31E24]"
-                />
-                <span>
-                  Langsung klik tombol <strong>Kirim</strong> otomatis di WhatsApp
-                  Web{" "}
-                  <span className="font-normal text-zinc-600">
-                    (Jika dimatikan, pesan diisi sebagai draft di kotak chat WA Web
-                    supaya Anda bisa cek ulang sebelum tekan Enter).
-                  </span>
-                </span>
-              </label>
+              <textarea
+                id="wa-final-message"
+                rows={11}
+                value={finalMessage}
+                onChange={(e) => setCustomMessage(e.target.value)}
+                className="w-full rounded-xl border-2 border-zinc-900 bg-white p-3.5 text-sm leading-relaxed text-zinc-900 shadow-[2px_2px_0px_#18181B] focus:bg-[#FFF8D6] focus:outline-none"
+              />
             </div>
           ) : (
-            /* TAB EDITOR TEMPLATE & VARIABEL */
-            <div className="space-y-4">
+            /* TAB TEMPLATE RINGKAS */
+            <div className="space-y-3.5">
               {tableMissing ? (
                 <AlertBanner
                   variant="warning"
-                  title="Tabel Template WA (009_wa_templates.sql) Belum Dijalankan"
-                  description="Saat ini aplikasi memakai 4 template bawaan lokal. Untuk menyimpan template baru/editan secara permanen di database tim, jalankan file supabase/009_wa_templates.sql di Supabase SQL Editor."
+                  title="Jalankan supabase/009_wa_templates.sql agar template kustom tersimpan di database."
                 />
               ) : null}
-
               {tplError ? (
                 <AlertBanner
                   variant="error"
@@ -864,93 +757,63 @@ function WaChatModalInner({
                   actionHint={tplError.action}
                 />
               ) : null}
+              {tplSuccess ? <AlertBanner variant="success" title={tplSuccess} /> : null}
 
-              {tplSuccess ? (
-                <AlertBanner variant="success" title={tplSuccess} />
-              ) : null}
-
-              {/* Daftar Template */}
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
                 {templates.map((t) => (
                   <button
                     key={t.id}
                     type="button"
                     onClick={() => startEditTemplate(t)}
-                    className={`rounded-lg border-2 border-zinc-900 px-3 py-1.5 text-xs font-extrabold cursor-pointer ${
-                      editingId === t.id ||
-                      (editingId === "new" && t.id < 0 && tplNama.startsWith(t.nama))
-                        ? "bg-[#FFD100] text-zinc-900 shadow-[2px_2px_0px_#18181B]"
+                    className={`rounded-lg border-2 border-zinc-900 px-2.5 py-1 text-xs font-extrabold cursor-pointer ${
+                      editingId === t.id
+                        ? "bg-[#FFD100] text-zinc-900"
                         : "bg-white text-zinc-800 hover:bg-[#FFF8D6]"
                     }`}
                   >
                     {t.nama}
-                    {t.auto_rule !== "manual" ? ` (${t.auto_rule})` : ""}
                   </button>
                 ))}
                 <Button size="sm" variant="outline" onClick={startNewTemplate}>
                   <Plus className="h-3.5 w-3.5" />
-                  Buat Template Baru
+                  Baru
                 </Button>
               </div>
 
-              <div className="grid gap-4 lg:grid-cols-12">
-                {/* Form Editor */}
-                <div className="space-y-3 lg:col-span-7">
+              <div className="grid gap-3 lg:grid-cols-12">
+                <div className="space-y-2.5 lg:col-span-7">
                   <div className="grid gap-2 sm:grid-cols-2">
-                    <div>
-                      <label className="mb-1 block text-xs font-black text-zinc-700">
-                        Nama Template
-                      </label>
-                      <input
-                        type="text"
-                        value={tplNama}
-                        onChange={(e) => setTplNama(e.target.value)}
-                        placeholder="Misal: Follow-Up Siang AC"
-                        className="h-9 w-full rounded-lg border-2 border-zinc-900 bg-white px-2.5 text-xs font-bold"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-xs font-black text-zinc-700">
-                        Aturan Pilih Otomatis
-                      </label>
-                      <select
-                        value={tplAutoRule}
-                        onChange={(e) =>
-                          setTplAutoRule(e.target.value as WaTemplateAutoRule)
-                        }
-                        className="h-9 w-full rounded-lg border-2 border-zinc-900 bg-white px-2.5 text-xs font-bold"
-                      >
-                        <option value="manual">Pilih Manual Saja</option>
-                        <option value="if_over_12h">
-                          Otomatis jika ada pesanan &gt; 12 Jam
-                        </option>
-                        <option value="default_ac">
-                          Otomatis Default Chat Per AC
-                        </option>
-                        <option value="default_store">
-                          Otomatis Default Chat Per Toko
-                        </option>
-                        <option value="default_ticket">
-                          Otomatis Default Detail 1 Shipment
-                        </option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="mb-1 block text-xs font-black text-zinc-700">
-                      Isi Template (Klik chip variabel di kanan untuk menyisipkan)
-                    </label>
-                    <textarea
-                      ref={templateTextareaRef}
-                      rows={9}
-                      value={tplBody}
-                      onChange={(e) => setTplBody(e.target.value)}
-                      className="w-full rounded-xl border-2 border-zinc-900 bg-white p-3 font-mono text-xs leading-relaxed focus:bg-[#FFF8D6] focus:outline-none"
+                    <input
+                      type="text"
+                      value={tplNama}
+                      onChange={(e) => setTplNama(e.target.value)}
+                      placeholder="Nama Template"
+                      className="h-9 rounded-lg border-2 border-zinc-900 bg-white px-2.5 text-xs font-bold"
                     />
+                    <select
+                      value={tplAutoRule}
+                      onChange={(e) =>
+                        setTplAutoRule(e.target.value as WaTemplateAutoRule)
+                      }
+                      className="h-9 rounded-lg border-2 border-zinc-900 bg-white px-2.5 text-xs font-bold"
+                    >
+                      <option value="manual">Pilih Manual</option>
+                      <option value="if_over_12h">Otomatis jika &gt; 12 Jam</option>
+                      <option value="default_ac">Otomatis Default AC</option>
+                      <option value="default_store">Otomatis Default Toko</option>
+                      <option value="default_ticket">Otomatis Default 1 Tiket</option>
+                    </select>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
+                  <textarea
+                    ref={templateTextareaRef}
+                    rows={8}
+                    value={tplBody}
+                    onChange={(e) => setTplBody(e.target.value)}
+                    className="w-full rounded-xl border-2 border-zinc-900 bg-white p-3 font-mono text-xs leading-relaxed focus:bg-[#FFF8D6] focus:outline-none"
+                  />
+
+                  <div className="flex flex-wrap gap-2">
                     {typeof editingId === "number" && editingId > 0 ? (
                       <>
                         <Button
@@ -959,7 +822,7 @@ function WaChatModalInner({
                           onClick={() => void saveTemplate(false)}
                         >
                           <Save className="h-3.5 w-3.5" />
-                          Simpan Perubahan
+                          Simpan
                         </Button>
                         <Button
                           size="sm"
@@ -967,7 +830,7 @@ function WaChatModalInner({
                           disabled={savingTpl}
                           onClick={() => void saveTemplate(true)}
                         >
-                          Simpan Sebagai Baru
+                          Simpan Baru
                         </Button>
                         <Button
                           size="sm"
@@ -976,7 +839,6 @@ function WaChatModalInner({
                           onClick={() => void deleteTemplate(editingId)}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
-                          Hapus
                         </Button>
                       </>
                     ) : (
@@ -986,19 +848,18 @@ function WaChatModalInner({
                         onClick={() => void saveTemplate(true)}
                       >
                         <Save className="h-3.5 w-3.5" />
-                        Simpan Template ke Database
+                        Simpan Template
                       </Button>
                     )}
                   </div>
                 </div>
 
-                {/* Daftar Variabel Hidup + Live Preview */}
-                <div className="space-y-3 lg:col-span-5">
-                  <div className="rounded-xl border-2 border-zinc-900 bg-white p-3">
-                    <p className="mb-2 text-xs font-black text-zinc-900">
-                      Klik Variabel untuk Menyisipkan:
+                <div className="space-y-2.5 lg:col-span-5">
+                  <div className="rounded-xl border-2 border-zinc-900 bg-white p-2.5">
+                    <p className="mb-1.5 text-[11px] font-black text-zinc-900">
+                      Klik Variabel untuk Sisipkan:
                     </p>
-                    <div className="max-h-56 space-y-2.5 overflow-y-auto pr-1">
+                    <div className="max-h-44 space-y-2 overflow-y-auto pr-1">
                       {VARIABLE_GROUPS.map((grp) => (
                         <div key={grp}>
                           <p className="mb-1 text-[10px] font-black uppercase text-[#00529B]">
@@ -1024,11 +885,11 @@ function WaChatModalInner({
                     </div>
                   </div>
 
-                  <div className="rounded-xl border-2 border-zinc-900 bg-[#E7F8ED] p-3">
+                  <div className="rounded-xl border-2 border-zinc-900 bg-[#E7F8ED] p-2.5">
                     <p className="mb-1 text-[10px] font-black uppercase text-emerald-900">
-                      Live Preview Hasil Variabel:
+                      Preview:
                     </p>
-                    <pre className="max-h-44 overflow-y-auto whitespace-pre-wrap font-sans text-xs leading-relaxed text-zinc-900">
+                    <pre className="max-h-36 overflow-y-auto whitespace-pre-wrap font-sans text-[11px] leading-relaxed text-zinc-900">
                       {liveEditorPreview}
                     </pre>
                   </div>
@@ -1038,7 +899,7 @@ function WaChatModalInner({
           )}
         </div>
 
-        {/* Footer Aksi */}
+        {/* Footer Simpel */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t-2 border-zinc-900 bg-white px-5 py-3">
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -1049,12 +910,12 @@ function WaChatModalInner({
               {copiedMsg ? (
                 <>
                   <Check className="h-3.5 w-3.5 text-emerald-700" />
-                  Pesan Tersalin!
+                  Tersalin
                 </>
               ) : (
                 <>
                   <Copy className="h-3.5 w-3.5" />
-                  Copy Pesan
+                  Copy
                 </>
               )}
             </Button>
@@ -1064,10 +925,10 @@ function WaChatModalInner({
                 size="sm"
                 variant="outline"
                 onClick={handleOpenFallbackWaMe}
-                title="Buka link wa.me (jika tidak memakai Extension Chrome)"
+                title="Alternatif jika ekstensi tidak dipakai"
               >
                 <ExternalLink className="h-3.5 w-3.5" />
-                Fallback wa.me
+                wa.me
               </Button>
             ) : null}
           </div>
@@ -1081,29 +942,23 @@ function WaChatModalInner({
                 type="button"
                 disabled={sending || !normalizedPhone}
                 onClick={() => void handleSendViaExtension()}
-                className="inline-flex h-9 items-center gap-2 rounded-xl border-2 border-zinc-900 bg-[#25D366] px-4 text-xs font-black text-zinc-950 shadow-[2px_2px_0px_#18181B] transition-all hover:bg-[#1EBE5D] disabled:opacity-50 cursor-pointer"
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border-2 border-zinc-900 bg-[#25D366] px-4 text-xs font-black text-zinc-950 shadow-[2px_2px_0px_#18181B] hover:bg-[#1EBE5D] disabled:opacity-50 cursor-pointer"
               >
                 {sending ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    Mengirim ke WA Web...
+                    Membuka...
                   </>
                 ) : (
                   <>
                     <Send className="h-4 w-4" />
-                    {autoSendMode
-                      ? "Buka & Kirim Otomatis di WA Web"
-                      : "Buka & Isi Draft di WA Web"}
+                    Buka Chat di Tab WA Web
                   </>
                 )}
               </button>
             ) : (
-              <Button
-                size="sm"
-                onClick={() => setActiveTab("compose")}
-              >
-                <AlertTriangle className="hidden" />
-                Kembali ke Kirim Pesan
+              <Button size="sm" onClick={() => setActiveTab("compose")}>
+                Kembali ke Pesan
               </Button>
             )}
           </div>
