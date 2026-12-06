@@ -54,6 +54,12 @@ interface MonitoringDashboardProps {
   initialData: InitialDashboardData;
   initialPicFilter?: string;
   initialSlaFilter?: string;
+  initialViewMode?: MonitoringViewMode;
+  initialPageSize?: number;
+  picDisplayName?: string;
+  picOfficePhone?: string | null;
+  picSignature?: string | null;
+  waAutoSendDefault?: boolean;
   forbiddenNotice?: boolean;
   userName: string;
 }
@@ -82,10 +88,16 @@ export function MonitoringDashboard({
   initialData,
   initialPicFilter = "ALL",
   initialSlaFilter = "ALL",
+  initialViewMode = "ac",
+  initialPageSize,
+  picDisplayName,
+  picOfficePhone = null,
+  picSignature = null,
+  waAutoSendDefault = false,
   forbiddenNotice = false,
   userName,
 }: MonitoringDashboardProps) {
-  const [viewMode, setViewMode] = useState<MonitoringViewMode>("ac");
+  const [viewMode, setViewMode] = useState<MonitoringViewMode>(initialViewMode);
 
   const [filters, setFilters] = useState<DashboardFilters>({
     tanggal: initialData.tanggal,
@@ -98,7 +110,9 @@ export function MonitoringDashboard({
   });
 
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(initialData.pageSize);
+  const [pageSize, setPageSize] = useState(
+    initialPageSize === 50 ? 50 : initialData.pageSize
+  );
 
   const [acRows, setAcRows] = useState<AcRecapRow[]>([]);
   const [storeRows, setStoreRows] = useState<StoreRecapRow[]>([]);
@@ -1037,6 +1051,10 @@ export function MonitoringDashboard({
         target={waChatTarget}
         filters={filters}
         userName={userName}
+        picDisplayName={picDisplayName}
+        picOfficePhone={picOfficePhone}
+        picSignature={picSignature}
+        waAutoSendDefault={waAutoSendDefault}
         onClose={() => setWaChatTarget(null)}
       />
     </div>

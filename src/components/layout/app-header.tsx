@@ -11,24 +11,27 @@ import {
   ShieldCheck,
   Upload,
   User,
+  UserCheck,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { SessionUser } from "@/lib/auth/session";
 import { cn } from "@/lib/utils";
 
-export type AppActivePath = "/" | "/monitoring" | "/upload" | "/admin";
+export type AppActivePath = "/" | "/monitoring" | "/upload" | "/profil" | "/admin";
 
 interface AppHeaderProps {
   user: SessionUser;
   activePath: AppActivePath;
   activeAdminTab?: string;
+  displayName?: string;
 }
 
 export function AppHeader({
   user,
   activePath,
   activeAdminTab,
+  displayName,
 }: AppHeaderProps) {
   const router = useRouter();
   const [loggingOut, setLoggingOut] = useState(false);
@@ -71,6 +74,13 @@ export function AppHeader({
       label: "Upload Data",
       icon: Upload,
       isActive: activePath === "/upload",
+    },
+    {
+      key: "profil",
+      href: "/profil",
+      label: "Profil PIC",
+      icon: UserCheck,
+      isActive: activePath === "/profil",
     },
     {
       key: "branches",
@@ -138,10 +148,14 @@ export function AppHeader({
         </div>
 
         <div className="flex items-center gap-2.5">
-          <div className="flex items-center gap-2 rounded-xl border-2 border-zinc-900 bg-[#FFFDF5] px-3 py-1.5">
+          <Link
+            href="/profil"
+            title="Buka Profil & Settingan Pribadi Saya"
+            className="flex items-center gap-2 rounded-xl border-2 border-zinc-900 bg-[#FFFDF5] px-3 py-1.5 transition-colors hover:bg-[#FFF8D6]"
+          >
             <User className="h-4 w-4 text-[#00529B]" />
             <span className="text-xs font-extrabold text-zinc-900 sm:text-sm">
-              {user.nama}
+              {displayName ? `${displayName} (${user.nama})` : user.nama}
             </span>
             <Badge
               variant={user.role === "super_admin" ? "warning" : "info"}
@@ -149,7 +163,7 @@ export function AppHeader({
             >
               {user.role === "super_admin" ? "Super Admin" : "PIC"}
             </Badge>
-          </div>
+          </Link>
 
           <Button
             variant="outline"

@@ -160,4 +160,24 @@ export const HELP_CONTENT = {
       "Database belum memiliki akun petugas sama sekali. Akun pertama otomatis diberi hak Super Admin agar Anda bisa login, mengatur pembagian cabang, dan menambahkan akun PIC lainnya.",
     tip: "Form ini otomatis terkunci begitu akun Super Admin pertama selesai dibuat.",
   } satisfies InfoPopupContent,
+
+  picProfile: {
+    title: "Panduan Menu Profil & Direktori PIC",
+    subtitle: "Lacak pemilik nomor kantor & atur settingan pribadi Anda",
+    summary:
+      "Menu ini memudahkan tim mencari nomor HP kantor PIC untuk mengetahui siapa pemiliknya, di Region mana ia bertugas, dan cabang mana saja yang dipegang.",
+    items: [
+      {
+        title: "Tab Lacak Nomor Kantor & Direktori PIC",
+        description:
+          "Ketik nomor HP kantor (mis. 0812...), nama PIC, nama panggilan, region, atau nama cabang untuk melihat langsung detail pemilik nomor beserta daftar cabangnya.",
+      },
+      {
+        title: "Tab Profil & Settingan Pribadi Saya",
+        description:
+          "Ubah nama panggilan, nomor kantor, jam shift, signature WA, tampilan default Monitoring, serta tambahkan settingan pribadi kustom sesuai kebutuhan Anda.",
+      },
+    ],
+    tip: "Nama panggilan, nomor kantor, dan signature WA otomatis dipakai saat Anda mengirim pesan WA ke AC.",
+  } satisfies InfoPopupContent,
 } as const;

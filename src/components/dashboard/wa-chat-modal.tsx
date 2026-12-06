@@ -69,6 +69,10 @@ interface WaChatModalProps {
   target: WaChatTarget | null;
   filters: DashboardFilters;
   userName: string;
+  picDisplayName?: string;
+  picOfficePhone?: string | null;
+  picSignature?: string | null;
+  waAutoSendDefault?: boolean;
   onClose: () => void;
 }
 
@@ -80,6 +84,10 @@ export function WaChatModal({
   target,
   filters,
   userName,
+  picDisplayName,
+  picOfficePhone = null,
+  picSignature = null,
+  waAutoSendDefault = false,
   onClose,
 }: WaChatModalProps) {
   if (!target) return null;
@@ -98,6 +106,10 @@ export function WaChatModal({
       target={target}
       filters={filters}
       userName={userName}
+      picDisplayName={picDisplayName}
+      picOfficePhone={picOfficePhone}
+      picSignature={picSignature}
+      waAutoSendDefault={waAutoSendDefault}
       onClose={onClose}
     />
   );
@@ -107,11 +119,19 @@ function WaChatModalInner({
   target,
   filters,
   userName,
+  picDisplayName,
+  picOfficePhone = null,
+  picSignature = null,
+  waAutoSendDefault = false,
   onClose,
 }: {
   target: WaChatTarget;
   filters: DashboardFilters;
   userName: string;
+  picDisplayName?: string;
+  picOfficePhone?: string | null;
+  picSignature?: string | null;
+  waAutoSendDefault?: boolean;
   onClose: () => void;
 }) {
   const [activeTab, setActiveTab] = useState<"compose" | "templates">("compose");
@@ -139,7 +159,9 @@ function WaChatModalInner({
   // Teks pesan final yang bisa disunting bebas sebelum dikirim
   const [customMessage, setCustomMessage] = useState<string | null>(null);
   const [phoneInput, setPhoneInput] = useState<string>(target.noAc ?? "");
-  const [autoSendMode, setAutoSendMode] = useState<boolean>(false);
+  const [autoSendMode, setAutoSendMode] = useState<boolean>(
+    Boolean(waAutoSendDefault)
+  );
 
   // Status Chrome Extension
   const [extStatus, setExtStatus] = useState<ExtensionWaStatus | null>(null);
@@ -257,6 +279,9 @@ function WaChatModalInner({
           tanggal: filters.tanggal,
           tarikanTerbaru: resolvedLatestPull,
           picLogin: userName,
+          namaPanggilan: picDisplayName ?? null,
+          noKantorPic: picOfficePhone ?? null,
+          signaturePic: picSignature ?? null,
           cabang: target.cabang,
           namaAc: target.namaAc,
           noAc: target.noAc ?? loadedStores[0]?.no_ac ?? null,
@@ -287,7 +312,16 @@ function WaChatModalInner({
     return () => {
       active = false;
     };
-  }, [target, filters, userName, latestPullJam, phoneInput]);
+  }, [
+    target,
+    filters,
+    userName,
+    picDisplayName,
+    picOfficePhone,
+    picSignature,
+    latestPullJam,
+    phoneInput,
+  ]);
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -303,6 +337,9 @@ function WaChatModalInner({
       tanggal: filters.tanggal,
       tarikanTerbaru: latestPullJam,
       picLogin: userName,
+      namaPanggilan: picDisplayName ?? null,
+      noKantorPic: picOfficePhone ?? null,
+      signaturePic: picSignature ?? null,
       cabang: target.cabang,
       namaAc: target.namaAc,
       noAc: phoneInput || target.noAc || stores[0]?.no_ac || null,
@@ -321,7 +358,17 @@ function WaChatModalInner({
       stores,
       ticket: target.ticket ?? null,
     }),
-    [target, filters.tanggal, latestPullJam, userName, phoneInput, stores]
+    [
+      target,
+      filters.tanggal,
+      latestPullJam,
+      userName,
+      picDisplayName,
+      picOfficePhone,
+      picSignature,
+      phoneInput,
+      stores,
+    ]
   );
 
   const activeTemplate = useMemo(

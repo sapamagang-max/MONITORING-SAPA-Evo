@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { getSession } from "@/lib/auth/session";
 import { translateErrorToFriendly } from "@/lib/error-messages";
 import { getPicBentoSummary } from "@/lib/home/bento-queries";
+import { getPicDirectoryAndProfile } from "@/lib/pic/profile";
 import { getSupabaseConfigStatus } from "@/lib/supabase/server";
 
 interface HomePageProps {
@@ -64,17 +65,27 @@ async function HomeContent({ searchParams }: HomePageProps) {
   }
 
   let summary: Awaited<ReturnType<typeof getPicBentoSummary>> | null = null;
+  let myProfile: Awaited<ReturnType<typeof getPicDirectoryAndProfile>>["myProfile"] = null;
   let loadError: ReturnType<typeof translateErrorToFriendly> | null = null;
 
   try {
-    summary = await getPicBentoSummary(session.nama);
+    const [bentoData, profileData] = await Promise.all([
+      getPicBentoSummary(session.nama),
+      getPicDirectoryAndProfile(session.userId),
+    ]);
+    summary = bentoData;
+    myProfile = profileData.myProfile;
   } catch (err) {
     loadError = translateErrorToFriendly(err, "memuat menu utama PIC");
   }
 
   return (
     <>
-      <AppHeader user={session} activePath="/" />
+      <AppHeader
+        user={session}
+        activePath="/"
+        displayName={myProfile?.nama_panggilan || undefined}
+      />
       <main className="mx-auto w-full max-w-7xl px-4 py-5 sm:px-6">
         {loadError ? (
           <AlertBanner
@@ -86,6 +97,7 @@ async function HomeContent({ searchParams }: HomePageProps) {
         ) : summary ? (
           <PicBentoGrid
             summary={summary}
+            profile={myProfile}
             userRole={session.role}
             forbiddenNotice={resolvedParams.error === "forbidden"}
           />

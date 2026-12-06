@@ -37,6 +37,9 @@ export interface WaContextData {
   tanggal: string;
   tarikanTerbaru?: string | null;
   picLogin: string;
+  namaPanggilan?: string | null;
+  noKantorPic?: string | null;
+  signaturePic?: string | null;
   cabang: string;
   namaAc: string;
   noAc: string | null;
@@ -134,7 +137,25 @@ export const WA_TEMPLATE_VARIABLES: WaVariableDefinition[] = [
     key: "nama_pic",
     label: "{{nama_pic}}",
     group: "Kontak & Lokasi",
-    description: "Nama PIC yang sedang login",
+    description: "Nama panggilan (jika diisi) atau nama akun PIC",
+  },
+  {
+    key: "nama_panggilan",
+    label: "{{nama_panggilan}}",
+    group: "Kontak & Lokasi",
+    description: "Nama panggilan pribadi PIC dari menu Profil PIC",
+  },
+  {
+    key: "no_kantor_pic",
+    label: "{{no_kantor_pic}}",
+    group: "Kontak & Lokasi",
+    description: "Nomor HP/WA kantor PIC dari menu Profil PIC",
+  },
+  {
+    key: "signature_pic",
+    label: "{{signature_pic}}",
+    group: "Kontak & Lokasi",
+    description: "Signature WA pribadi PIC dari menu Profil PIC",
   },
   {
     key: "total_toko",
@@ -551,7 +572,12 @@ export function renderWaTemplate(
     kode_toko: ctx.kodeToko || stores[0]?.kode_toko || mainTicket?.kode_toko || "-",
     nama_toko: ctx.namaToko || stores[0]?.nama_toko || mainTicket?.nama_toko || "-",
     no_toko: ctx.noToko || stores[0]?.no_toko || "-",
-    nama_pic: ctx.picLogin || "Tim SAPA HO",
+    nama_pic: ctx.namaPanggilan || ctx.picLogin || "Tim SAPA HO",
+    nama_panggilan: ctx.namaPanggilan || ctx.picLogin || "Tim SAPA HO",
+    no_kantor_pic: ctx.noKantorPic || "-",
+    signature_pic:
+      ctx.signaturePic ||
+      `— ${ctx.namaPanggilan || ctx.picLogin || "Tim Monitoring SAPA HO"}`,
     total_toko: totalToko.toLocaleString("id-ID"),
     total_shipment: totalShipment.toLocaleString("id-ID"),
     total_pending: totalPending.toLocaleString("id-ID"),

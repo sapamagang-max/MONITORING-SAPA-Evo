@@ -4,11 +4,14 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
+  Clock,
   GitBranch,
   Layers,
   MapPin,
+  Phone,
   PlusSquare,
   Upload,
+  UserCheck,
 } from "lucide-react";
 import { AlertBanner } from "@/components/ui/alert-banner";
 import { Badge } from "@/components/ui/badge";
@@ -17,10 +20,11 @@ import { InfoPopup } from "@/components/ui/info-popup";
 import { HELP_CONTENT } from "@/lib/help-content";
 import type { PicBentoSummary } from "@/lib/home/bento-queries";
 import { formatTanggalIndo } from "@/lib/utils";
-import type { UserRole } from "@/types/database";
+import type { PicProfileDetail, UserRole } from "@/types/database";
 
 interface PicBentoGridProps {
   summary: PicBentoSummary;
+  profile?: PicProfileDetail | null;
   userRole: UserRole;
   forbiddenNotice?: boolean;
 }
@@ -52,6 +56,7 @@ function BentoTag({
 
 export function PicBentoGrid({
   summary,
+  profile = null,
   userRole,
   forbiddenNotice = false,
 }: PicBentoGridProps) {
@@ -74,16 +79,37 @@ export function PicBentoGrid({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5">
           <h1 className="text-xl font-black uppercase tracking-tight text-zinc-900 sm:text-2xl">
-            Halo, {summary.picName}
+            Halo,{" "}
+            {profile?.nama_panggilan
+              ? `${profile.nama_panggilan} (${summary.picName})`
+              : summary.picName}
           </h1>
           <Badge variant="neutral">{formatTanggalIndo(summary.tanggal)}</Badge>
+          {profile?.no_kantor ? (
+            <Badge variant="info">
+              <Phone className="h-3 w-3" />
+              {profile.no_kantor}
+            </Badge>
+          ) : null}
+          {profile?.jam_shift ? (
+            <Badge variant="warning">
+              <Clock className="h-3 w-3" />
+              {profile.jam_shift}
+            </Badge>
+          ) : null}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <InfoPopup
             content={HELP_CONTENT.bentoHome}
             buttonLabel="Info Kotak Bento"
           />
+          <Link href="/profil">
+            <Button size="sm" variant="outline">
+              <UserCheck className="h-4 w-4" />
+              Profil &amp; Settingan
+            </Button>
+          </Link>
           <Link href="/monitoring">
             <Button size="sm">
               <Activity className="h-4 w-4" />

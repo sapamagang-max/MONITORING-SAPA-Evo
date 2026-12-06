@@ -1,11 +1,44 @@
 export type UserRole = "pic" | "super_admin";
 
+export interface PicCustomSetting {
+  key: string;
+  label: string;
+  value: string;
+}
+
+export interface PicPreferences {
+  wa_signature?: string;
+  wa_auto_send?: boolean;
+  default_monitoring_view?: "ac" | "store" | "shipment";
+  default_page_size?: 25 | 50;
+  auto_filter_my_pic?: boolean;
+  custom_settings?: PicCustomSetting[];
+}
+
 export interface UserPic {
   id: string;
   nama: string;
   role: UserRole;
   is_active: boolean;
   created_at: string;
+  nama_panggilan?: string | null;
+  no_kantor?: string | null;
+  jam_shift?: string | null;
+  catatan_pribadi?: string | null;
+  preferensi?: PicPreferences | null;
+  updated_at?: string | null;
+}
+
+export interface PicBranchAssignment {
+  cabang: string;
+  region: string | null;
+  koordinator: string | null;
+}
+
+export interface PicProfileDetail extends UserPic {
+  preferensi: PicPreferences;
+  regions: string[];
+  branches: PicBranchAssignment[];
 }
 
 export interface MasterCabangPic {
