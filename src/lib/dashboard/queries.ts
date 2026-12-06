@@ -63,7 +63,8 @@ export async function getInitialDashboardData(
       "id, tanggal, jam, tipe, shipment, kode_toko, nama_toko, cabang, region, nama_konsumen, payment, status_order_pusat, order_type, ship_date, ship_hour, sla, nama_ac, no_ac, nama_am, no_am, pod_ac, apv_am, pic, status, kondisi_motor, jumlah_personil, nama_pejabat, kendala, grouping, status_konfirmasi_toko, input_pusat_bantuan, kategori_pusat_bantuan, input_admin_tools, gli, updated_by, updated_at",
       { count: "exact" }
     )
-    .eq("tanggal", tanggal);
+    .eq("tanggal", tanggal)
+    .or("status_order_pusat.is.null,status_order_pusat.not.ilike.sampai tujuan");
 
   if (initialPic && initialPic !== "ALL") {
     if (initialPic === "Belum Dipetakan") {
@@ -73,12 +74,18 @@ export async function getInitialDashboardData(
     }
   }
 
-  const [ticketsRes, recapRes, dropdownRes, usersRes] = await Promise.all([
-    ticketsQuery.order("id", { ascending: true }).range(0, pageSize - 1),
+  const [ticketsRes, initialRecapRes, dropdownRes, usersRes] = await Promise.all([
+    ticketsQuery
+      .order("jam", { ascending: false })
+      .order("nama_ac", { ascending: true })
+      .order("kode_toko", { ascending: true })
+      .order("shipment", { ascending: true })
+      .range(0, pageSize - 1),
     supabase.rpc("get_pic_recap", {
       p_tanggal: tanggal,
       p_tipe: null,
       p_jam: null,
+      p_hide_sampai_tujuan: true,
     }),
     supabase
       .from("dropdown_options")
@@ -91,6 +98,19 @@ export async function getInitialDashboardData(
       .eq("is_active", true)
       .order("nama", { ascending: true }),
   ]);
+
+  let recapRes = initialRecapRes;
+
+  if (
+    recapRes.error &&
+    recapRes.error.message.toLowerCase().includes("could not find the function")
+  ) {
+    recapRes = await supabase.rpc("get_pic_recap", {
+      p_tanggal: tanggal,
+      p_tipe: null,
+      p_jam: null,
+    });
+  }
 
   if (ticketsRes.error) throw new Error(ticketsRes.error.message);
   if (recapRes.error) throw new Error(recapRes.error.message);

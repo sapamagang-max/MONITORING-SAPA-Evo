@@ -11,6 +11,49 @@ import type { MonitoringTicket, PicRecapItem } from "@/types/database";
 
 const ALLOWED_PAGE_SIZES = new Set([25, 50]);
 
+function isMissingSignatureError(msg: string | undefined): boolean {
+  if (!msg) return false;
+  const lower = msg.toLowerCase();
+  return (
+    lower.includes("could not find the function") ||
+    lower.includes("does not exist")
+  );
+}
+
+function sortTicketsNeat(rows: MonitoringTicket[]): MonitoringTicket[] {
+  return [...rows].sort((a, b) => {
+    const lastCmp = normalizeJamSortKey(b.last_jam ?? b.jam).localeCompare(
+      normalizeJamSortKey(a.last_jam ?? a.jam)
+    );
+    if (lastCmp !== 0) return lastCmp;
+
+    const firstCmp = normalizeJamSortKey(b.first_jam ?? b.jam).localeCompare(
+      normalizeJamSortKey(a.first_jam ?? a.jam)
+    );
+    if (firstCmp !== 0) return firstCmp;
+
+    const acA = (a.nama_ac ?? "").trim().toLowerCase();
+    const acB = (b.nama_ac ?? "").trim().toLowerCase();
+    if (acA !== acB) {
+      if (!acA) return 1;
+      if (!acB) return -1;
+      return acA.localeCompare(acB);
+    }
+
+    const tokoA = (a.kode_toko ?? "").trim().toLowerCase();
+    const tokoB = (b.kode_toko ?? "").trim().toLowerCase();
+    if (tokoA !== tokoB) {
+      if (!tokoA) return 1;
+      if (!tokoB) return -1;
+      return tokoA.localeCompare(tokoB);
+    }
+
+    const shipCmp = a.shipment.localeCompare(b.shipment);
+    if (shipCmp !== 0) return shipCmp;
+    return a.id - b.id;
+  });
+}
+
 export async function GET(request: Request) {
   try {
     await requireSession();
@@ -23,6 +66,7 @@ export async function GET(request: Request) {
     const status = searchParams.get("status")?.trim() || "ALL";
     const pic = searchParams.get("pic")?.trim() || "ALL";
     const q = searchParams.get("q")?.trim() || "";
+    const hideSampaiTujuan = searchParams.get("hideSampaiTujuan") !== "0";
 
     const rawPage = Number(searchParams.get("page") ?? "1");
     const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;
@@ -35,8 +79,8 @@ export async function GET(request: Request) {
 
     const supabase = getSupabaseAdmin();
 
-    // Coba pakai RPC deduplikasi lintas jam (008_shipment_timeline_dedup.sql) terlebih dahulu
-    const [rpcTicketsRes, recapRes] = await Promise.all([
+    // Coba RPC terbaru (011_monitoring_sort_and_hide_sampai_tujuan.sql)
+    let [rpcTicketsRes, recapRes] = await Promise.all([
       supabase.rpc("get_monitoring_tickets_page", {
         p_tanggal: tanggal,
         p_tipe: tipe === "ALL" ? null : tipe,
@@ -47,13 +91,41 @@ export async function GET(request: Request) {
         p_q: q || null,
         p_limit: pageSize,
         p_offset: from,
+        p_hide_sampai_tujuan: hideSampaiTujuan,
       }),
       supabase.rpc("get_pic_recap", {
         p_tanggal: tanggal,
         p_tipe: tipe === "ALL" ? null : tipe,
         p_jam: jam === "ALL" ? null : jam,
+        p_hide_sampai_tujuan: hideSampaiTujuan,
       }),
     ]);
+
+    // Fallback bila 011 belum dijalankan di Supabase
+    if (recapRes.error && isMissingSignatureError(recapRes.error.message)) {
+      recapRes = await supabase.rpc("get_pic_recap", {
+        p_tanggal: tanggal,
+        p_tipe: tipe === "ALL" ? null : tipe,
+        p_jam: jam === "ALL" ? null : jam,
+      });
+    }
+
+    if (
+      rpcTicketsRes.error &&
+      isMissingSignatureError(rpcTicketsRes.error.message)
+    ) {
+      rpcTicketsRes = await supabase.rpc("get_monitoring_tickets_page", {
+        p_tanggal: tanggal,
+        p_tipe: tipe === "ALL" ? null : tipe,
+        p_jam: jam === "ALL" ? null : jam,
+        p_sla: sla === "ALL" ? null : sla,
+        p_status: status === "ALL" ? null : status,
+        p_pic: pic === "ALL" ? null : pic,
+        p_q: q || null,
+        p_limit: pageSize,
+        p_offset: from,
+      });
+    }
 
     if (recapRes.error) {
       throw new Error(recapRes.error.message);
@@ -92,7 +164,7 @@ export async function GET(request: Request) {
         ? normalizeJamSortKey(latestPullJam)
         : null;
 
-      tickets = rpcRows.map((row) => {
+      let mapped = rpcRows.map((row) => {
         const lastJam = row.last_jam ?? row.jam;
         const history = Array.isArray(row.jam_history)
           ? [...row.jam_history].sort((a, b) =>
@@ -111,17 +183,22 @@ export async function GET(request: Request) {
             : true,
         };
       });
-    } else {
-      const msg = rpcTicketsRes.error.message.toLowerCase();
-      const missingRpc =
-        msg.includes("could not find the function") ||
-        msg.includes("does not exist");
 
-      if (!missingRpc) {
+      if (hideSampaiTujuan) {
+        mapped = mapped.filter(
+          (row) =>
+            (row.status_order_pusat ?? "").trim().toLowerCase() !==
+            "sampai tujuan"
+        );
+      }
+
+      tickets = sortTicketsNeat(mapped);
+    } else {
+      if (!isMissingSignatureError(rpcTicketsRes.error.message)) {
         throw new Error(rpcTicketsRes.error.message);
       }
 
-      // Fallback otomatis jika migrasi 008 belum dijalankan di SQL Editor
+      // Fallback langsung ke tabel jika 008/011 belum dijalankan di Supabase
       let query = supabase
         .from("monitoring_tickets")
         .select(
@@ -129,6 +206,12 @@ export async function GET(request: Request) {
           { count: "exact" }
         )
         .eq("tanggal", tanggal);
+
+      if (hideSampaiTujuan) {
+        query = query.or(
+          "status_order_pusat.is.null,status_order_pusat.not.ilike.sampai tujuan"
+        );
+      }
 
       if (tipe === "DS" || tipe === "REG") query = query.eq("tipe", tipe);
       if (jam && jam !== "ALL") query = query.eq("jam", jam);
@@ -143,13 +226,16 @@ export async function GET(request: Request) {
         const sanitized = q.replace(/[,%()]/g, " ").trim();
         if (sanitized) {
           query = query.or(
-            `shipment.ilike.%${sanitized}%,kode_toko.ilike.%${sanitized}%,nama_toko.ilike.%${sanitized}%`
+            `shipment.ilike.%${sanitized}%,kode_toko.ilike.%${sanitized}%,nama_toko.ilike.%${sanitized}%,nama_ac.ilike.%${sanitized}%`
           );
         }
       }
 
       const ticketsRes = await query
-        .order("id", { ascending: true })
+        .order("jam", { ascending: false })
+        .order("nama_ac", { ascending: true })
+        .order("kode_toko", { ascending: true })
+        .order("shipment", { ascending: true })
         .range(from, to);
 
       if (ticketsRes.error) {
@@ -162,7 +248,7 @@ export async function GET(request: Request) {
         tanggal,
         (ticketsRes.data ?? []) as MonitoringTicket[]
       );
-      tickets = enriched.tickets;
+      tickets = sortTicketsNeat(enriched.tickets);
       latestPullJam = enriched.latestPullJam;
     }
 

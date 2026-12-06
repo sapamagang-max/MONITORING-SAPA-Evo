@@ -66,6 +66,7 @@ export interface WaChatTarget {
 interface WaChatModalProps {
   target: WaChatTarget | null;
   filters: DashboardFilters;
+  hideSampaiTujuan?: boolean;
   userName: string;
   picDisplayName?: string;
   picOfficePhone?: string | null;
@@ -80,6 +81,7 @@ const VARIABLE_GROUPS: Array<
 export function WaChatModal({
   target,
   filters,
+  hideSampaiTujuan = true,
   userName,
   picDisplayName,
   picOfficePhone = null,
@@ -94,6 +96,7 @@ export function WaChatModal({
     target.namaAc,
     target.kodeToko ?? "",
     target.ticket?.id ?? "",
+    hideSampaiTujuan ? "1" : "0",
   ].join("|");
 
   return (
@@ -101,6 +104,7 @@ export function WaChatModal({
       key={modalKey}
       target={target}
       filters={filters}
+      hideSampaiTujuan={hideSampaiTujuan}
       userName={userName}
       picDisplayName={picDisplayName}
       picOfficePhone={picOfficePhone}
@@ -113,6 +117,7 @@ export function WaChatModal({
 function WaChatModalInner({
   target,
   filters,
+  hideSampaiTujuan,
   userName,
   picDisplayName,
   picOfficePhone = null,
@@ -121,6 +126,7 @@ function WaChatModalInner({
 }: {
   target: WaChatTarget;
   filters: DashboardFilters;
+  hideSampaiTujuan: boolean;
   userName: string;
   picDisplayName?: string;
   picOfficePhone?: string | null;
@@ -212,6 +218,7 @@ function WaChatModalInner({
         status: filters.status,
         pic: filters.pic,
         cabang: target.cabang,
+        hideSampaiTujuan: hideSampaiTujuan ? "1" : "0",
       });
       if (target.mode === "ac") params.set("nama_ac", target.namaAc);
       if (target.mode === "store" && target.kodeToko) {
@@ -290,6 +297,7 @@ function WaChatModalInner({
   }, [
     target,
     filters,
+    hideSampaiTujuan,
     userName,
     picDisplayName,
     picOfficePhone,

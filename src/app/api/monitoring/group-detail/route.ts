@@ -35,6 +35,7 @@ export async function GET(request: Request) {
     const sla = searchParams.get("sla")?.trim() || "ALL";
     const status = searchParams.get("status")?.trim() || "ALL";
     const pic = searchParams.get("pic")?.trim() || "ALL";
+    const hideSampaiTujuan = searchParams.get("hideSampaiTujuan") !== "0";
 
     const namaAc = searchParams.get("nama_ac")?.trim() || "";
     const cabang = searchParams.get("cabang")?.trim() || "";
@@ -100,9 +101,15 @@ export async function GET(request: Request) {
       }
     }
 
-    // Terapkan filter sla / status / pic setelah mengambil snapshot jam terbaru
+    // Terapkan filter sla / status / pic / Sampai Tujuan setelah mengambil snapshot jam terbaru
     const filteredDeduped = Array.from(latestPerShipment.values()).filter(
       (t) => {
+        if (
+          hideSampaiTujuan &&
+          (t.status_order_pusat ?? "").trim().toLowerCase() === "sampai tujuan"
+        ) {
+          return false;
+        }
         if (sla && sla !== "ALL" && t.sla !== sla) return false;
         if (status && status !== "ALL" && t.status !== status) return false;
         if (pic && pic !== "ALL") {
@@ -117,9 +124,13 @@ export async function GET(request: Request) {
     );
 
     filteredDeduped.sort((a, b) => {
+      const jamCmp = normalizeJamSortKey(b.jam).localeCompare(
+        normalizeJamSortKey(a.jam)
+      );
+      if (jamCmp !== 0) return jamCmp;
       const slaCmp = (b.sla ?? "").localeCompare(a.sla ?? "");
       if (slaCmp !== 0) return slaCmp;
-      return a.id - b.id;
+      return a.shipment.localeCompare(b.shipment);
     });
 
     const MAX_DETAIL_ROWS = 400;

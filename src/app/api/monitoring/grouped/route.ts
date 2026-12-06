@@ -56,6 +56,7 @@ export async function GET(request: Request) {
     const status = searchParams.get("status")?.trim() || "ALL";
     const pic = searchParams.get("pic")?.trim() || "ALL";
     const q = searchParams.get("q")?.trim() || "";
+    const hideSampaiTujuan = searchParams.get("hideSampaiTujuan") !== "0";
 
     const rawPage = Number(searchParams.get("page") ?? "1");
     const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;
@@ -71,7 +72,7 @@ export async function GET(request: Request) {
         ? "get_monitoring_store_recap"
         : "get_monitoring_ac_recap";
 
-    const [groupedRes, recapRes, latestPullJam] = await Promise.all([
+    const [initialGroupedRes, initialRecapRes, latestPullJam] = await Promise.all([
       supabase.rpc(rpcName, {
         p_tanggal: tanggal,
         p_tipe: tipe === "ALL" ? null : tipe,
@@ -82,14 +83,50 @@ export async function GET(request: Request) {
         p_q: q || null,
         p_limit: pageSize,
         p_offset: offset,
+        p_hide_sampai_tujuan: hideSampaiTujuan,
       }),
       supabase.rpc("get_pic_recap", {
         p_tanggal: tanggal,
         p_tipe: tipe === "ALL" ? null : tipe,
         p_jam: jam === "ALL" ? null : jam,
+        p_hide_sampai_tujuan: hideSampaiTujuan,
       }),
       getLatestPullJamOnDate(supabase, tanggal),
     ]);
+
+    let groupedRes = initialGroupedRes;
+    let recapRes = initialRecapRes;
+
+    // Fallback bila SQL 011 belum dijalankan (masih pakai signature lama)
+    if (
+      groupedRes.error &&
+      (groupedRes.error.message.toLowerCase().includes("could not find the function") ||
+        groupedRes.error.message.toLowerCase().includes("does not exist"))
+    ) {
+      groupedRes = await supabase.rpc(rpcName, {
+        p_tanggal: tanggal,
+        p_tipe: tipe === "ALL" ? null : tipe,
+        p_jam: jam === "ALL" ? null : jam,
+        p_sla: sla === "ALL" ? null : sla,
+        p_status: status === "ALL" ? null : status,
+        p_pic: pic === "ALL" ? null : pic,
+        p_q: q || null,
+        p_limit: pageSize,
+        p_offset: offset,
+      });
+    }
+
+    if (
+      recapRes.error &&
+      (recapRes.error.message.toLowerCase().includes("could not find the function") ||
+        recapRes.error.message.toLowerCase().includes("does not exist"))
+    ) {
+      recapRes = await supabase.rpc("get_pic_recap", {
+        p_tanggal: tanggal,
+        p_tipe: tipe === "ALL" ? null : tipe,
+        p_jam: jam === "ALL" ? null : jam,
+      });
+    }
 
     if (groupedRes.error) {
       const msg = groupedRes.error.message.toLowerCase();

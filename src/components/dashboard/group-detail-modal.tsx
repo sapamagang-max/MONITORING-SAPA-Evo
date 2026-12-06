@@ -44,6 +44,7 @@ export interface SelectedGroupTarget {
 interface GroupDetailModalProps {
   target: SelectedGroupTarget | null;
   filters: DashboardFilters;
+  hideSampaiTujuan?: boolean;
   refreshTrigger: number;
   onClose: () => void;
   onSelectTicketForEdit: (
@@ -117,6 +118,7 @@ function CopyMiniButton({
 export function GroupDetailModal({
   target,
   filters,
+  hideSampaiTujuan = true,
   refreshTrigger,
   onClose,
   onSelectTicketForEdit,
@@ -134,6 +136,7 @@ export function GroupDetailModal({
     filters.sla,
     filters.status,
     filters.pic,
+    hideSampaiTujuan ? "1" : "0",
   ].join("|");
 
   return (
@@ -141,6 +144,7 @@ export function GroupDetailModal({
       key={modalKey}
       target={target}
       filters={filters}
+      hideSampaiTujuan={hideSampaiTujuan}
       refreshTrigger={refreshTrigger}
       onClose={onClose}
       onSelectTicketForEdit={onSelectTicketForEdit}
@@ -152,6 +156,7 @@ export function GroupDetailModal({
 interface GroupDetailModalInnerProps {
   target: SelectedGroupTarget;
   filters: DashboardFilters;
+  hideSampaiTujuan: boolean;
   refreshTrigger: number;
   onClose: () => void;
   onSelectTicketForEdit: (
@@ -164,6 +169,7 @@ interface GroupDetailModalInnerProps {
 function GroupDetailModalInner({
   target,
   filters,
+  hideSampaiTujuan,
   refreshTrigger,
   onClose,
   onSelectTicketForEdit,
@@ -189,6 +195,7 @@ function GroupDetailModalInner({
       status: filters.status,
       pic: filters.pic,
       cabang: target.cabang,
+      hideSampaiTujuan: hideSampaiTujuan ? "1" : "0",
     });
     if (target.mode === "ac" && target.nama_ac) {
       params.set("nama_ac", target.nama_ac);
@@ -239,7 +246,7 @@ function GroupDetailModalInner({
     return () => {
       active = false;
     };
-  }, [target, filters, refreshTrigger]);
+  }, [target, filters, hideSampaiTujuan, refreshTrigger]);
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {

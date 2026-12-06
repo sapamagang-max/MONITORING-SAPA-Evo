@@ -9,6 +9,7 @@ import {
   ChevronRight,
   Clock,
   Eye,
+  EyeOff,
   List,
   Loader2,
   MessageCircle,
@@ -127,6 +128,7 @@ export function MonitoringDashboard({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<FriendlyError | null>(null);
   const [rpcMissing, setRpcMissing] = useState(false);
+  const [hideSampaiTujuan, setHideSampaiTujuan] = useState(true);
 
   const [selectedGroup, setSelectedGroup] =
     useState<SelectedGroupTarget | null>(null);
@@ -145,7 +147,8 @@ export function MonitoringDashboard({
       activeMode: MonitoringViewMode,
       activeFilters: DashboardFilters,
       targetPage: number,
-      targetPageSize: number
+      targetPageSize: number,
+      shouldHideArrived: boolean
     ) => {
       setLoading(true);
       setError(null);
@@ -162,6 +165,7 @@ export function MonitoringDashboard({
           q: activeFilters.q,
           page: String(targetPage),
           pageSize: String(targetPageSize),
+          hideSampaiTujuan: shouldHideArrived ? "1" : "0",
         });
 
         if (activeMode === "shipment") {
@@ -237,11 +241,11 @@ export function MonitoringDashboard({
     const delay = hasMounted.current && filters.q ? 350 : 0;
     hasMounted.current = true;
     const timer = setTimeout(() => {
-      void fetchData(viewMode, filters, page, pageSize);
+      void fetchData(viewMode, filters, page, pageSize, hideSampaiTujuan);
     }, delay);
 
     return () => clearTimeout(timer);
-  }, [viewMode, filters, page, pageSize, fetchData]);
+  }, [viewMode, filters, page, pageSize, hideSampaiTujuan, fetchData]);
 
   function handleViewModeChange(nextMode: MonitoringViewMode) {
     if (nextMode === viewMode) return;
@@ -282,7 +286,7 @@ export function MonitoringDashboard({
       setGroupRefreshTrigger((n) => n + 1);
     }
 
-    void fetchData(viewMode, filters, page, pageSize);
+    void fetchData(viewMode, filters, page, pageSize, hideSampaiTujuan);
 
     setDrawerQueue((prev) => {
       if (!prev) return null;
@@ -425,13 +429,34 @@ export function MonitoringDashboard({
           </button>
         </div>
 
-        <p className="text-xs font-semibold text-zinc-500">
-          {viewMode === "ac"
-            ? "Ringkas per AC (jumlah toko & shipment). Klik baris untuk buka popup detail."
-            : viewMode === "store"
-            ? "Ringkas per Toko. Klik baris untuk lihat daftar shipment toko."
-            : "Tampilan detail seluruh shipment satu per satu."}
-        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setPage(1);
+              setSelectedGroup(null);
+              setDrawerQueue(null);
+              setHideSampaiTujuan((prev) => !prev);
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-xl border-2 border-zinc-900 px-3 py-1.5 text-xs font-extrabold transition-all cursor-pointer ${
+              hideSampaiTujuan
+                ? "bg-emerald-100 text-emerald-950 shadow-[2px_2px_0px_#18181B]"
+                : "bg-[#FFFDF5] text-zinc-700 hover:bg-zinc-100"
+            }`}
+            title="Sembunyikan pesanan yang status pusatnya sudah Sampai Tujuan"
+          >
+            {hideSampaiTujuan ? (
+              <EyeOff className="h-3.5 w-3.5 text-emerald-800" />
+            ) : (
+              <Eye className="h-3.5 w-3.5 text-zinc-600" />
+            )}
+            <span>
+              {hideSampaiTujuan
+                ? '"Sampai Tujuan" Disembunyikan'
+                : 'Tampilkan "Sampai Tujuan"'}
+            </span>
+          </button>
+        </div>
       </div>
 
       <FilterBar
@@ -837,12 +862,12 @@ export function MonitoringDashboard({
             <table className="min-w-full divide-y divide-zinc-200 text-left text-xs sm:text-sm">
               <thead className="bg-zinc-900 text-xs font-black uppercase tracking-wide text-white">
                 <tr>
-                  <th className="px-3.5 py-3">Jam Muncul / Tipe</th>
-                  <th className="px-3.5 py-3">Toko &amp; Cabang</th>
+                  <th className="px-3.5 py-3">Jam Muncul</th>
+                  <th className="px-3.5 py-3">Area Coordinator (AC)</th>
+                  <th className="px-3.5 py-3">Kode Toko &amp; Cabang</th>
                   <th className="px-3.5 py-3">Shipment</th>
                   <th className="px-3.5 py-3">SLA</th>
-                  <th className="px-3.5 py-3">PIC</th>
-                  <th className="px-3.5 py-3">Status</th>
+                  <th className="px-3.5 py-3">PIC &amp; Status</th>
                   <th className="px-3.5 py-3">Kendala</th>
                 </tr>
               </thead>
@@ -872,7 +897,7 @@ export function MonitoringDashboard({
                         }`}
                       >
                         <td
-                          className="whitespace-nowrap px-3.5 py-3"
+                          className="whitespace-nowrap px-3.5 py-3 align-top"
                           title={
                             row.jam_history && row.jam_history.length > 0
                               ? `Muncul di pembaruan jam: ${row.jam_history.map(formatJamColon).join(", ")}`
@@ -880,7 +905,7 @@ export function MonitoringDashboard({
                           }
                         >
                           <div className="flex items-center gap-1.5">
-                            <span className="inline-flex items-center gap-1 font-mono text-xs font-bold text-zinc-900">
+                            <span className="inline-flex items-center gap-1 rounded-md border border-zinc-900 bg-[#FFFDF5] px-2 py-0.5 font-mono text-xs font-black text-zinc-900">
                               <Clock className="h-3 w-3 text-[#00529B]" />
                               {formatJamRange(
                                 row.first_jam,
@@ -892,7 +917,7 @@ export function MonitoringDashboard({
                               {row.tipe}
                             </Badge>
                           </div>
-                          <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] font-bold">
+                          <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px] font-bold">
                             {row.jam_count && row.jam_count > 1 ? (
                               <span className="rounded bg-[#DBEAFE] px-1.5 py-0.5 text-[#00529B]">
                                 {row.jam_count}x muncul
@@ -907,9 +932,41 @@ export function MonitoringDashboard({
                           </div>
                         </td>
 
-                        <td className="px-3.5 py-3">
+                        <td className="px-3.5 py-3 align-top">
+                          <div className="font-black text-zinc-900">
+                            {row.nama_ac ?? "-"}
+                          </div>
+                          {row.no_ac ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setWaChatTarget({
+                                  mode: "ticket",
+                                  cabang: row.cabang ?? "-",
+                                  namaAc: row.nama_ac ?? "AC",
+                                  noAc: row.no_ac,
+                                  namaAm: row.nama_am,
+                                  noAm: row.no_am,
+                                  kodeToko: row.kode_toko,
+                                  namaToko: row.nama_toko,
+                                  tarikanTerbaru: row.latest_pull_jam ?? row.jam,
+                                  ticket: row,
+                                });
+                              }}
+                              className="mt-1 inline-flex items-center gap-1 rounded-md border border-zinc-900 bg-[#25D366] px-2 py-0.5 text-[10px] font-black text-zinc-950 hover:bg-[#1EBE5D] cursor-pointer"
+                            >
+                              <MessageCircle className="h-3 w-3" />
+                              Chat AC
+                            </button>
+                          ) : null}
+                        </td>
+
+                        <td className="px-3.5 py-3 align-top">
                           <div className="font-extrabold text-zinc-900">
-                            {row.kode_toko ?? "-"}{" "}
+                            <span className="font-mono text-[#00529B]">
+                              {row.kode_toko ?? "-"}
+                            </span>{" "}
                             <span className="font-semibold text-zinc-700">
                               {row.nama_toko ?? ""}
                             </span>
@@ -919,38 +976,41 @@ export function MonitoringDashboard({
                           </div>
                         </td>
 
-                        <td className="whitespace-nowrap px-3.5 py-3">
-                          <div className="font-mono text-xs font-bold text-zinc-900">
+                        <td className="whitespace-nowrap px-3.5 py-3 align-top">
+                          <div className="font-mono text-xs font-black text-zinc-900">
                             {row.shipment}
                           </div>
-                          <div className="text-[11px] text-zinc-500">
+                          <div className="mt-0.5 text-[11px] font-semibold text-zinc-500">
                             {row.status_order_pusat ?? row.nama_konsumen ?? "-"}
                           </div>
                         </td>
 
-                        <td className="whitespace-nowrap px-3.5 py-3">
+                        <td className="whitespace-nowrap px-3.5 py-3 align-top">
                           <Badge variant={getSlaBadgeVariant(row.sla)}>
                             {row.sla ?? "-"}
                           </Badge>
                         </td>
 
-                        <td className="whitespace-nowrap px-3.5 py-3">
-                          {row.pic ? (
-                            <span className="text-xs font-extrabold text-zinc-900">
-                              {row.pic}
-                            </span>
-                          ) : (
-                            <Badge variant="warning">Belum Dipetakan</Badge>
-                          )}
+                        <td className="whitespace-nowrap px-3.5 py-3 align-top">
+                          <div className="space-y-1">
+                            <div>
+                              <Badge variant={getStatusBadgeVariant(row.status)}>
+                                {row.status}
+                              </Badge>
+                            </div>
+                            {row.pic ? (
+                              <span className="block text-[11px] font-extrabold text-zinc-700">
+                                PIC: {row.pic}
+                              </span>
+                            ) : (
+                              <span className="block text-[11px] font-bold text-amber-700">
+                                PIC Belum Dipetakan
+                              </span>
+                            )}
+                          </div>
                         </td>
 
-                        <td className="whitespace-nowrap px-3.5 py-3">
-                          <Badge variant={getStatusBadgeVariant(row.status)}>
-                            {row.status}
-                          </Badge>
-                        </td>
-
-                        <td className="max-w-[220px] px-3.5 py-3">
+                        <td className="max-w-[220px] px-3.5 py-3 align-top">
                           {row.kendala ? (
                             <p
                               className="truncate text-xs font-medium text-zinc-800"
@@ -1019,6 +1079,7 @@ export function MonitoringDashboard({
       <GroupDetailModal
         target={selectedGroup}
         filters={filters}
+        hideSampaiTujuan={hideSampaiTujuan}
         refreshTrigger={groupRefreshTrigger}
         onClose={() => setSelectedGroup(null)}
         onSelectTicketForEdit={(ticket, siblings) => {
@@ -1048,6 +1109,7 @@ export function MonitoringDashboard({
       <WaChatModal
         target={waChatTarget}
         filters={filters}
+        hideSampaiTujuan={hideSampaiTujuan}
         userName={userName}
         picDisplayName={picDisplayName}
         picOfficePhone={picOfficePhone}
