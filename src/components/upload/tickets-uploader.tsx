@@ -56,6 +56,7 @@ interface UploadSummary {
   insertedCount: number;
   updatedCount: number;
   unchangedCount: number;
+  carriedForwardCount: number;
   duplicateInFile: number;
   skippedEmptyShipment: number;
   mappedPicCount: number;
@@ -244,6 +245,7 @@ export function TicketsUploader({
     let totalInserted = 0;
     let totalUpdated = 0;
     let totalUnchanged = 0;
+    let totalCarriedForward = 0;
     let totalBatchDup = 0;
     let totalMappedPic = 0;
     let totalEnrichedContacts = 0;
@@ -291,6 +293,7 @@ export function TicketsUploader({
         totalInserted += Number(data.insertedCount ?? 0);
         totalUpdated += Number(data.updatedCount ?? 0);
         totalUnchanged += Number(data.unchangedCount ?? 0);
+        totalCarriedForward += Number(data.carriedForwardCount ?? 0);
         totalBatchDup += Number(data.batchDuplicateCount ?? 0);
         totalMappedPic += Number(data.mappedPicCount ?? 0);
         totalEnrichedContacts += Number(data.enrichedContactsCount ?? 0);
@@ -306,6 +309,7 @@ export function TicketsUploader({
         insertedCount: totalInserted,
         updatedCount: totalUpdated,
         unchangedCount: totalUnchanged,
+        carriedForwardCount: totalCarriedForward,
         duplicateInFile: parseResult.duplicateInFile + totalBatchDup,
         skippedEmptyShipment: parseResult.skippedEmptyShipment,
         mappedPicCount: totalMappedPic,
@@ -517,6 +521,12 @@ export function TicketsUploader({
                 Punya Kontak AC/AM:{" "}
                 {summary.enrichedContactsCount.toLocaleString("id-ID")}
               </Badge>
+              {summary.carriedForwardCount > 0 ? (
+                <Badge variant="success">
+                  Status Terdahulu Terbawa:{" "}
+                  {summary.carriedForwardCount.toLocaleString("id-ID")}
+                </Badge>
+              ) : null}
             </div>
 
             {/* Penjelasan Kenapa & Solusi Untuk Orang Awam */}

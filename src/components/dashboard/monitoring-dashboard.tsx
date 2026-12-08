@@ -43,6 +43,10 @@ import type { InitialDashboardData } from "@/lib/dashboard/queries";
 import type { FriendlyError } from "@/lib/error-messages";
 import { HELP_CONTENT } from "@/lib/help-content";
 import {
+  parseKendalaTag,
+  parseTicketUpdateSource,
+} from "@/lib/ticket-source";
+import {
   formatJamColon,
   formatJamRange,
   formatTanggalIndo,
@@ -105,6 +109,7 @@ export function MonitoringDashboard({
     sla: initialSlaFilter || "ALL",
     status: "ALL",
     pic: initialPicFilter || "ALL",
+    source: "ALL",
     q: "",
   });
 
@@ -162,6 +167,7 @@ export function MonitoringDashboard({
           sla: activeFilters.sla,
           status: activeFilters.status,
           pic: activeFilters.pic,
+          source: activeFilters.source,
           q: activeFilters.q,
           page: String(targetPage),
           pageSize: String(targetPageSize),
@@ -259,6 +265,9 @@ export function MonitoringDashboard({
     setPage(1);
     setSelectedGroup(null);
     setDrawerQueue(null);
+    if (next.source && next.source !== "ALL" && viewMode !== "shipment") {
+      setViewMode("shipment");
+    }
     setFilters((prev) => ({ ...prev, ...next }));
   }
 
@@ -273,6 +282,7 @@ export function MonitoringDashboard({
       sla: "ALL",
       status: "ALL",
       pic: "ALL",
+      source: "ALL",
       q: "",
     });
   }
@@ -886,6 +896,8 @@ export function MonitoringDashboard({
                     const isSelected =
                       drawerQueue !== null &&
                       drawerQueue.tickets[drawerQueue.index]?.id === row.id;
+                    const updateSource = parseTicketUpdateSource(row.updated_by);
+                    const kendalaParsed = parseKendalaTag(row.kendala);
                     return (
                       <tr
                         key={row.id}
@@ -993,10 +1005,26 @@ export function MonitoringDashboard({
 
                         <td className="whitespace-nowrap px-3.5 py-3 align-top">
                           <div className="space-y-1">
-                            <div>
+                            <div className="flex flex-wrap items-center gap-1">
                               <Badge variant={getStatusBadgeVariant(row.status)}>
                                 {row.status}
                               </Badge>
+                              {updateSource.kind === "TOKO" ? (
+                                <span
+                                  title={updateSource.raw}
+                                  className="inline-flex items-center rounded-md border border-emerald-700 bg-emerald-100 px-1.5 py-0.5 text-[10px] font-black text-emerald-900"
+                                >
+                                  Toko
+                                </span>
+                              ) : updateSource.kind === "AC" ||
+                                updateSource.kind === "AM" ? (
+                                <span
+                                  title={updateSource.raw}
+                                  className="inline-flex items-center rounded-md border border-blue-700 bg-blue-100 px-1.5 py-0.5 text-[10px] font-black text-blue-900"
+                                >
+                                  {updateSource.kind}
+                                </span>
+                              ) : null}
                             </div>
                             {row.pic ? (
                               <span className="block text-[11px] font-extrabold text-zinc-700">
@@ -1010,24 +1038,61 @@ export function MonitoringDashboard({
                           </div>
                         </td>
 
-                        <td className="max-w-[220px] px-3.5 py-3 align-top">
-                          {row.kendala ? (
-                            <p
-                              className="truncate text-xs font-medium text-zinc-800"
-                              title={row.kendala}
-                            >
-                              {row.kendala}
-                            </p>
-                          ) : (
-                            <span className="text-xs italic text-zinc-400">
-                              Klik untuk isi...
-                            </span>
-                          )}
-                          {row.updated_by ? (
-                            <span className="block text-[10px] font-semibold text-zinc-400">
-                              Oleh {row.updated_by}
-                            </span>
-                          ) : null}
+                        <td className="max-w-[240px] px-3.5 py-3 align-top">
+                          <div className="space-y-0.5">
+                            {(kendalaParsed.tag || row.grouping || row.kondisi_motor) ? (
+                              <div className="flex flex-wrap items-center gap-1">
+                                {kendalaParsed.tag ? (
+                                  <span
+                                    className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-black ${
+                                      kendalaParsed.tag === "REQ BATAL"
+                                        ? "bg-[#E31E24] text-white"
+                                        : kendalaParsed.tag === "AKAN DIKIRIM"
+                                          ? "bg-emerald-700 text-white"
+                                          : "bg-zinc-200 text-zinc-900"
+                                    }`}
+                                  >
+                                    {kendalaParsed.tag}
+                                  </span>
+                                ) : null}
+                                {row.grouping ? (
+                                  <span
+                                    title={`Grouping: ${row.grouping}`}
+                                    className="max-w-[160px] truncate rounded border border-zinc-300 bg-zinc-50 px-1.5 py-0.5 text-[10px] font-bold text-zinc-700"
+                                  >
+                                    {row.grouping}
+                                  </span>
+                                ) : null}
+                              </div>
+                            ) : null}
+                            {kendalaParsed.cleanText ? (
+                              <p
+                                className="truncate text-xs font-medium text-zinc-800"
+                                title={row.kendala ?? ""}
+                              >
+                                {kendalaParsed.cleanText}
+                              </p>
+                            ) : !kendalaParsed.tag ? (
+                              <span className="text-xs italic text-zinc-400">
+                                Klik untuk isi...
+                              </span>
+                            ) : null}
+                            {row.updated_by ? (
+                              <span
+                                className={`block truncate text-[10px] font-bold ${
+                                  updateSource.kind === "TOKO"
+                                    ? "text-emerald-700"
+                                    : updateSource.kind === "AC" ||
+                                        updateSource.kind === "AM"
+                                      ? "text-[#00529B]"
+                                      : "text-zinc-400"
+                                }`}
+                                title={row.updated_by}
+                              >
+                                Oleh {row.updated_by}
+                              </span>
+                            ) : null}
+                          </div>
                         </td>
                       </tr>
                     );

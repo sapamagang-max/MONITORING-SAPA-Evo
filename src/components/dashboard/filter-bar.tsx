@@ -5,6 +5,15 @@ import { Button } from "@/components/ui/button";
 import { InfoTip } from "@/components/ui/info-tip";
 import { SLA_OPTIONS, STANDARD_HOURS } from "@/lib/dashboard/queries";
 
+export type TicketSourceFilter =
+  | "ALL"
+  | "TEMPAD"
+  | "TOKO"
+  | "AC_AM"
+  | "REQ_BATAL"
+  | "HO"
+  | "BELUM_LAPOR";
+
 export interface DashboardFilters {
   tanggal: string;
   tipe: "ALL" | "DS" | "REG";
@@ -12,6 +21,7 @@ export interface DashboardFilters {
   sla: string;
   status: string;
   pic: string;
+  source: TicketSourceFilter;
   q: string;
 }
 
@@ -42,6 +52,7 @@ export function FilterBar({
     filters.sla !== "ALL" ||
     filters.status !== "ALL" ||
     filters.pic !== "ALL" ||
+    filters.source !== "ALL" ||
     filters.q.trim() !== "";
 
   return (
@@ -191,23 +202,54 @@ export function FilterBar({
       </div>
 
       <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200 pt-2.5 text-xs">
-        <div className="flex items-center gap-2">
-          <label htmlFor="filter-pic" className="font-extrabold text-zinc-700">
-            Filter PIC:
-          </label>
-          <select
-            id="filter-pic"
-            value={filters.pic}
-            onChange={(e) => onChange({ pic: e.target.value })}
-            className="h-8 rounded-lg border-2 border-zinc-900 bg-white px-2.5 text-xs font-bold text-zinc-900 focus:outline-none"
-          >
-            <option value="ALL">Semua PIC</option>
-            {picOptions.map((p) => (
-              <option key={p} value={p}>
-                {p}
-              </option>
-            ))}
-          </select>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2">
+            <label htmlFor="filter-pic" className="font-extrabold text-zinc-700">
+              Filter PIC:
+            </label>
+            <select
+              id="filter-pic"
+              value={filters.pic}
+              onChange={(e) => onChange({ pic: e.target.value })}
+              className="h-8 rounded-lg border-2 border-zinc-900 bg-white px-2.5 text-xs font-bold text-zinc-900 focus:outline-none"
+            >
+              <option value="ALL">Semua PIC</option>
+              {picOptions.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <label
+              htmlFor="filter-source"
+              className="font-extrabold text-zinc-700"
+            >
+              Laporan TemPad:
+            </label>
+            <select
+              id="filter-source"
+              value={filters.source}
+              onChange={(e) =>
+                onChange({ source: e.target.value as TicketSourceFilter })
+              }
+              className={`h-8 rounded-lg border-2 border-zinc-900 px-2.5 text-xs font-bold focus:outline-none ${
+                filters.source !== "ALL"
+                  ? "bg-[#FFD100] text-zinc-900"
+                  : "bg-white text-zinc-900"
+              }`}
+            >
+              <option value="ALL">Semua Sumber</option>
+              <option value="TEMPAD">Sudah Diisi Toko / AC / AM</option>
+              <option value="TOKO">Diisi Anak Toko Saja</option>
+              <option value="AC_AM">Diisi AC / AM Saja</option>
+              <option value="REQ_BATAL">Pengajuan REQ BATAL</option>
+              <option value="HO">Sudah Diproses PIC HO</option>
+              <option value="BELUM_LAPOR">Belum Ada Laporan</option>
+            </select>
+          </div>
         </div>
 
         <span className="text-[11px] font-semibold text-zinc-500">

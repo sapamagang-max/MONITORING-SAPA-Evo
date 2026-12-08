@@ -65,6 +65,7 @@ export async function GET(request: Request) {
     const sla = searchParams.get("sla")?.trim() || "ALL";
     const status = searchParams.get("status")?.trim() || "ALL";
     const pic = searchParams.get("pic")?.trim() || "ALL";
+    const source = searchParams.get("source")?.trim() || "ALL";
     const q = searchParams.get("q")?.trim() || "";
     const hideSampaiTujuan = searchParams.get("hideSampaiTujuan") !== "0";
 
@@ -79,20 +80,26 @@ export async function GET(request: Request) {
 
     const supabase = getSupabaseAdmin();
 
-    // Coba RPC terbaru (011_monitoring_sort_and_hide_sampai_tujuan.sql)
+    // Coba RPC terbaru (011_monitoring_sort_and_hide_sampai_tujuan.sql) jika tidak memakai filter sumber TemPad-SAPA
+    const useRpc = source === "ALL";
     let [rpcTicketsRes, recapRes] = await Promise.all([
-      supabase.rpc("get_monitoring_tickets_page", {
-        p_tanggal: tanggal,
-        p_tipe: tipe === "ALL" ? null : tipe,
-        p_jam: jam === "ALL" ? null : jam,
-        p_sla: sla === "ALL" ? null : sla,
-        p_status: status === "ALL" ? null : status,
-        p_pic: pic === "ALL" ? null : pic,
-        p_q: q || null,
-        p_limit: pageSize,
-        p_offset: from,
-        p_hide_sampai_tujuan: hideSampaiTujuan,
-      }),
+      useRpc
+        ? supabase.rpc("get_monitoring_tickets_page", {
+            p_tanggal: tanggal,
+            p_tipe: tipe === "ALL" ? null : tipe,
+            p_jam: jam === "ALL" ? null : jam,
+            p_sla: sla === "ALL" ? null : sla,
+            p_status: status === "ALL" ? null : status,
+            p_pic: pic === "ALL" ? null : pic,
+            p_q: q || null,
+            p_limit: pageSize,
+            p_offset: from,
+            p_hide_sampai_tujuan: hideSampaiTujuan,
+          })
+        : Promise.resolve({
+            data: null,
+            error: { message: "use_direct_source_filter" },
+          }),
       supabase.rpc("get_pic_recap", {
         p_tanggal: tanggal,
         p_tipe: tipe === "ALL" ? null : tipe,
@@ -111,6 +118,7 @@ export async function GET(request: Request) {
     }
 
     if (
+      useRpc &&
       rpcTicketsRes.error &&
       isMissingSignatureError(rpcTicketsRes.error.message)
     ) {
@@ -194,29 +202,23 @@ export async function GET(request: Request) {
 
       tickets = sortTicketsNeat(mapped);
     } else {
-      if (!isMissingSignatureError(rpcTicketsRes.error.message)) {
-        throw new Error(rpcTicketsRes.error.message);
+      if (
+        useRpc &&
+        !isMissingSignatureError(rpcTicketsRes.error?.message)
+      ) {
+        throw new Error(rpcTicketsRes.error?.message);
       }
 
-      // Fallback langsung ke tabel jika 008/011 belum dijalankan di Supabase
+      // Jalur langsung (dipakai saat filter Sumber TemPad-SAPA aktif atau RPC 008/011 belum terpasang)
       let query = supabase
         .from("monitoring_tickets")
         .select(
-          "id, tanggal, jam, tipe, shipment, kode_toko, nama_toko, cabang, region, nama_konsumen, payment, status_order_pusat, order_type, ship_date, ship_hour, sla, nama_ac, no_ac, nama_am, no_am, pod_ac, apv_am, pic, status, kondisi_motor, jumlah_personil, nama_pejabat, kendala, grouping, status_konfirmasi_toko, input_pusat_bantuan, kategori_pusat_bantuan, input_admin_tools, gli, updated_by, updated_at",
-          { count: "exact" }
+          "id, tanggal, jam, tipe, shipment, kode_toko, nama_toko, cabang, region, nama_konsumen, payment, status_order_pusat, order_type, ship_date, ship_hour, sla, nama_ac, no_ac, nama_am, no_am, pod_ac, apv_am, pic, status, kondisi_motor, jumlah_personil, nama_pejabat, kendala, grouping, status_konfirmasi_toko, input_pusat_bantuan, kategori_pusat_bantuan, input_admin_tools, gli, updated_by, updated_at"
         )
         .eq("tanggal", tanggal);
 
-      if (hideSampaiTujuan) {
-        query = query.or(
-          "status_order_pusat.is.null,status_order_pusat.not.ilike.sampai tujuan"
-        );
-      }
-
       if (tipe === "DS" || tipe === "REG") query = query.eq("tipe", tipe);
       if (jam && jam !== "ALL") query = query.eq("jam", jam);
-      if (sla && sla !== "ALL") query = query.eq("sla", sla);
-      if (status && status !== "ALL") query = query.eq("status", status);
       if (pic && pic !== "ALL") {
         if (pic === "Belum Dipetakan") query = query.or("pic.is.null,pic.eq.");
         else query = query.eq("pic", pic);
@@ -232,24 +234,88 @@ export async function GET(request: Request) {
       }
 
       const ticketsRes = await query
-        .order("jam", { ascending: false })
-        .order("nama_ac", { ascending: true })
-        .order("kode_toko", { ascending: true })
-        .order("shipment", { ascending: true })
-        .range(from, to);
+        .order("id", { ascending: false })
+        .limit(5000);
 
       if (ticketsRes.error) {
         throw new Error(ticketsRes.error.message);
       }
 
-      totalCount = ticketsRes.count ?? 0;
+      // Deduplikasi per (tipe, shipment) keeping snapshot jam terbaru
+      const allRows = (ticketsRes.data ?? []) as MonitoringTicket[];
+      const latestMap = new Map<string, MonitoringTicket>();
+      for (const row of allRows) {
+        const key = `${row.tipe}::${row.shipment}`;
+        const prev = latestMap.get(key);
+        if (!prev) {
+          latestMap.set(key, row);
+          continue;
+        }
+        const cmp = normalizeJamSortKey(row.jam).localeCompare(
+          normalizeJamSortKey(prev.jam)
+        );
+        if (cmp > 0 || (cmp === 0 && row.id > prev.id)) {
+          latestMap.set(key, row);
+        }
+      }
+
+      const deduped = Array.from(latestMap.values()).filter((row) => {
+        if (
+          hideSampaiTujuan &&
+          (row.status_order_pusat ?? "").trim().toLowerCase() === "sampai tujuan"
+        ) {
+          return false;
+        }
+        if (sla && sla !== "ALL" && row.sla !== sla) return false;
+        if (status && status !== "ALL" && row.status !== status) return false;
+
+        if (source !== "ALL") {
+          const upd = (row.updated_by ?? "").trim().toUpperCase();
+          const knd = (row.kendala ?? "").trim().toUpperCase();
+          if (source === "TOKO" && !upd.startsWith("TOKO:")) return false;
+          if (source === "AC_AM" && !upd.startsWith("AC:") && !upd.startsWith("AM:")) {
+            return false;
+          }
+          if (source === "REQ_BATAL" && !knd.startsWith("[REQ BATAL]")) {
+            return false;
+          }
+          if (
+            source === "TEMPAD" &&
+            !upd.startsWith("TOKO:") &&
+            !upd.startsWith("AC:") &&
+            !upd.startsWith("AM:")
+          ) {
+            return false;
+          }
+          if (
+            source === "HO" &&
+            (!upd ||
+              upd.startsWith("TOKO:") ||
+              upd.startsWith("AC:") ||
+              upd.startsWith("AM:"))
+          ) {
+            return false;
+          }
+          if (
+            source === "BELUM_LAPOR" &&
+            (upd !== "" || (row.status ?? "").trim().toLowerCase() !== "belum")
+          ) {
+            return false;
+          }
+        }
+        return true;
+      });
+
+      latestPullJam = await getLatestPullJamOnDate(supabase, tanggal);
       const enriched = await enrichTicketsWithTimeline(
         supabase,
         tanggal,
-        (ticketsRes.data ?? []) as MonitoringTicket[]
+        deduped,
+        latestPullJam
       );
-      tickets = sortTicketsNeat(enriched.tickets);
-      latestPullJam = enriched.latestPullJam;
+      const sortedAll = sortTicketsNeat(enriched.tickets);
+      totalCount = sortedAll.length;
+      tickets = sortedAll.slice(from, to + 1);
     }
 
     const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));

@@ -23,6 +23,10 @@ import { AlertBanner } from "@/components/ui/alert-banner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { FriendlyError } from "@/lib/error-messages";
+import {
+  parseKendalaTag,
+  parseTicketUpdateSource,
+} from "@/lib/ticket-source";
 import { formatJamColon, formatJamRange } from "@/lib/utils";
 import type { MonitoringTicket } from "@/types/database";
 
@@ -563,15 +567,18 @@ function GroupDetailModalInner({
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-zinc-200">
-                            {store.tickets.map((t) => (
-                              <tr
-                                key={t.id}
-                                onClick={() =>
-                                  onSelectTicketForEdit(t, allShipments)
-                                }
-                                className="cursor-pointer transition-colors hover:bg-[#FFD100]/40"
-                                title="Klik untuk edit status & kendala shipment ini"
-                              >
+                            {store.tickets.map((t) => {
+                              const updSrc = parseTicketUpdateSource(t.updated_by);
+                              const kndTag = parseKendalaTag(t.kendala);
+                              return (
+                                <tr
+                                  key={t.id}
+                                  onClick={() =>
+                                    onSelectTicketForEdit(t, allShipments)
+                                  }
+                                  className="cursor-pointer transition-colors hover:bg-[#FFD100]/40"
+                                  title="Klik untuk edit status & kendala shipment ini"
+                                >
                                 <td
                                   className="whitespace-nowrap px-2.5 py-2"
                                   title={
@@ -625,22 +632,68 @@ function GroupDetailModalInner({
                                   {t.status_order_pusat ?? "-"}
                                 </td>
                                 <td className="whitespace-nowrap px-2.5 py-2">
-                                  <Badge
-                                    variant={getStatusVariant(t.status)}
-                                    className="px-1.5 py-0 text-[10px]"
-                                  >
-                                    {t.status}
-                                  </Badge>
+                                  <div className="flex flex-wrap items-center gap-1">
+                                    <Badge
+                                      variant={getStatusVariant(t.status)}
+                                      className="px-1.5 py-0 text-[10px]"
+                                    >
+                                      {t.status}
+                                    </Badge>
+                                    {updSrc.kind === "TOKO" ? (
+                                      <span
+                                        title={updSrc.raw}
+                                        className="rounded border border-emerald-700 bg-emerald-100 px-1 py-0 text-[10px] font-black text-emerald-900"
+                                      >
+                                        Toko
+                                      </span>
+                                    ) : updSrc.kind === "AC" ||
+                                      updSrc.kind === "AM" ? (
+                                      <span
+                                        title={updSrc.raw}
+                                        className="rounded border border-blue-700 bg-blue-100 px-1 py-0 text-[10px] font-black text-blue-900"
+                                      >
+                                        {updSrc.kind}
+                                      </span>
+                                    ) : null}
+                                  </div>
                                 </td>
-                                <td className="max-w-[160px] truncate px-2.5 py-2 text-zinc-700">
-                                  {t.kendala || (
+                                <td className="max-w-[190px] px-2.5 py-2 text-zinc-700">
+                                  {kndTag.tag ? (
+                                    <span
+                                      className={`mr-1 inline-block rounded px-1 py-0 text-[9px] font-black ${
+                                        kndTag.tag === "REQ BATAL"
+                                          ? "bg-[#E31E24] text-white"
+                                          : "bg-zinc-200 text-zinc-900"
+                                      }`}
+                                    >
+                                      {kndTag.tag}
+                                    </span>
+                                  ) : null}
+                                  {kndTag.cleanText ? (
+                                    <span
+                                      className="block truncate"
+                                      title={t.kendala ?? ""}
+                                    >
+                                      {kndTag.cleanText}
+                                    </span>
+                                  ) : t.grouping ? (
+                                    <span className="block truncate font-semibold text-zinc-600">
+                                      {t.grouping}
+                                    </span>
+                                  ) : !kndTag.tag ? (
                                     <span className="italic text-zinc-400">
                                       Klik edit...
                                     </span>
-                                  )}
+                                  ) : null}
+                                  {t.updated_by ? (
+                                    <span className="block truncate text-[10px] font-semibold text-zinc-400">
+                                      {t.updated_by}
+                                    </span>
+                                  ) : null}
                                 </td>
                               </tr>
-                            ))}
+                              );
+                            })}
                           </tbody>
                         </table>
                       </div>

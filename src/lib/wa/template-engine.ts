@@ -277,6 +277,12 @@ export const WA_TEMPLATE_VARIABLES: WaVariableDefinition[] = [
     group: "Daftar & Detail",
     description: "Metode pembayaran",
   },
+  {
+    key: "link_tempad",
+    label: "{{link_tempad}}",
+    group: "Kontak & Lokasi",
+    description: "Tautan TemPad-SAPA untuk Toko/AC (jika NEXT_PUBLIC_TEMPAD_URL diisi)",
+  },
 ];
 
 export const DEFAULT_LOCAL_TEMPLATES: WaTemplateRecord[] = [
@@ -559,6 +565,17 @@ export function renderWaTemplate(
     ? `${formatJamColon(ctx.tarikanTerbaru)} WIB`
     : jamNowColon;
 
+  const resolvedStoreCode =
+    ctx.kodeToko || stores[0]?.kode_toko || mainTicket?.kode_toko || "-";
+  const tempadBaseUrl = (process.env.NEXT_PUBLIC_TEMPAD_URL ?? "")
+    .trim()
+    .replace(/\/+$/, "");
+  const linkTempad = !tempadBaseUrl
+    ? ""
+    : resolvedStoreCode && resolvedStoreCode !== "-" && ctx.mode !== "ac"
+      ? `${tempadBaseUrl}/?toko=${encodeURIComponent(resolvedStoreCode)}`
+      : tempadBaseUrl;
+
   const vars: Record<string, string> = {
     sapaan: getAutoSapaanWIB(),
     tanggal: formatTanggalIndo(ctx.tanggal || getTodayDateWIB()),
@@ -569,7 +586,7 @@ export function renderWaTemplate(
     nama_am: ctx.namaAm || "-",
     no_am: ctx.noAm || "-",
     cabang: ctx.cabang || "-",
-    kode_toko: ctx.kodeToko || stores[0]?.kode_toko || mainTicket?.kode_toko || "-",
+    kode_toko: resolvedStoreCode,
     nama_toko: ctx.namaToko || stores[0]?.nama_toko || mainTicket?.nama_toko || "-",
     no_toko: ctx.noToko || stores[0]?.no_toko || "-",
     nama_pic: ctx.namaPanggilan || ctx.picLogin || "Tim SAPA HO",
@@ -578,6 +595,7 @@ export function renderWaTemplate(
     signature_pic:
       ctx.signaturePic ||
       `— ${ctx.namaPanggilan || ctx.picLogin || "Tim Monitoring SAPA HO"}`,
+    link_tempad: linkTempad,
     total_toko: totalToko.toLocaleString("id-ID"),
     total_shipment: totalShipment.toLocaleString("id-ID"),
     total_pending: totalPending.toLocaleString("id-ID"),

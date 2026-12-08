@@ -56,6 +56,51 @@ interface ExistingTicketCompare {
   pod_ac: string | null;
   apv_am: string | null;
   pic: string | null;
+  status: string | null;
+  updated_by: string | null;
+}
+
+interface CarryForwardSnapshot {
+  tipe: string;
+  shipment: string;
+  jam: string;
+  status: string;
+  kondisi_motor: string | null;
+  jumlah_personil: number | null;
+  nama_pejabat: string | null;
+  kendala: string | null;
+  grouping: string | null;
+  status_konfirmasi_toko: string | null;
+  input_pusat_bantuan: string | null;
+  kategori_pusat_bantuan: string | null;
+  input_admin_tools: string | null;
+  gli: boolean;
+  updated_by: string | null;
+  updated_at: string;
+}
+
+function isOperationalResponded(row: {
+  status: string | null;
+  kondisi_motor?: string | null;
+  kendala?: string | null;
+  grouping?: string | null;
+  status_konfirmasi_toko?: string | null;
+  input_pusat_bantuan?: string | null;
+  input_admin_tools?: string | null;
+  gli?: boolean;
+  updated_by?: string | null;
+}): boolean {
+  const s = (row.status ?? "").trim().toLowerCase();
+  if (s && s !== "belum") return true;
+  if (row.updated_by?.trim()) return true;
+  if (row.kendala?.trim()) return true;
+  if (row.grouping?.trim()) return true;
+  if (row.kondisi_motor?.trim()) return true;
+  if (row.status_konfirmasi_toko?.trim()) return true;
+  if (row.input_pusat_bantuan?.trim()) return true;
+  if (row.input_admin_tools?.trim()) return true;
+  if (row.gli) return true;
+  return false;
 }
 
 function normStr(val: string | null | undefined): string {
@@ -289,7 +334,7 @@ export async function POST(request: Request) {
           supabase
             .from("monitoring_tickets")
             .select(
-              "tipe, shipment, kode_toko, nama_toko, cabang, region, nama_konsumen, payment, status_order_pusat, order_type, ship_date, ship_hour, sla, nama_ac, no_ac, nama_am, no_am, pod_ac, apv_am, pic"
+              "tipe, shipment, kode_toko, nama_toko, cabang, region, nama_konsumen, payment, status_order_pusat, order_type, ship_date, ship_hour, sla, nama_ac, no_ac, nama_am, no_am, pod_ac, apv_am, pic, status, updated_by"
             )
             .eq("tanggal", tanggal)
             .eq("jam", jam)
@@ -327,6 +372,7 @@ export async function POST(request: Request) {
 
     let insertedCount = 0;
     let updatedCount = 0;
+    let carriedForwardCount = 0;
 
     if (toUpsert.length > 0) {
       const { data: rpcData, error: rpcError } = await supabase.rpc(
@@ -343,7 +389,108 @@ export async function POST(request: Request) {
       updatedCount = Number(stats?.updated_count ?? 0);
     }
 
-    if (isLastBatch && (insertedCount > 0 || updatedCount > 0)) {
+    // 5. Carry-forward status & laporan operasional (dari TemPad-SAPA Toko/AC/AM atau PIC HO)
+    //    jika shipment yang sama sudah direspon di jam lain hari ini dan row jam baru masih kosong/'Belum'.
+    const carryEligibleShipments = Array.from(
+      new Set(
+        payloadRows
+          .filter((row) => {
+            const existing = existingMap.get(`${row.tipe}::${row.shipment}`);
+            if (!existing) return true;
+            const st = (existing.status ?? "").trim().toLowerCase();
+            return (st === "" || st === "belum") && !existing.updated_by?.trim();
+          })
+          .map((r) => r.shipment)
+      )
+    );
+
+    if (carryEligibleShipments.length > 0) {
+      const priorQueries = await Promise.all(
+        Array.from(
+          { length: Math.ceil(carryEligibleShipments.length / SHIPMENT_CHUNK) },
+          (_, idx) =>
+            supabase
+              .from("monitoring_tickets")
+              .select(
+                "tipe, shipment, jam, status, kondisi_motor, jumlah_personil, nama_pejabat, kendala, grouping, status_konfirmasi_toko, input_pusat_bantuan, kategori_pusat_bantuan, input_admin_tools, gli, updated_by, updated_at"
+              )
+              .eq("tanggal", tanggal)
+              .neq("jam", jam)
+              .in(
+                "shipment",
+                carryEligibleShipments.slice(
+                  idx * SHIPMENT_CHUNK,
+                  (idx + 1) * SHIPMENT_CHUNK
+                )
+              )
+        )
+      );
+
+      const snapshotMap = new Map<string, CarryForwardSnapshot>();
+      for (const pRes of priorQueries) {
+        if (pRes.error) {
+          throw new Error(pRes.error.message);
+        }
+        for (const snap of (pRes.data ?? []) as CarryForwardSnapshot[]) {
+          if (!isOperationalResponded(snap)) continue;
+          const key = `${snap.tipe}::${snap.shipment}`;
+          const prevSnap = snapshotMap.get(key);
+          if (!prevSnap) {
+            snapshotMap.set(key, snap);
+            continue;
+          }
+          const prevTime = Date.parse(prevSnap.updated_at || "") || 0;
+          const currTime = Date.parse(snap.updated_at || "") || 0;
+          if (currTime >= prevTime) {
+            snapshotMap.set(key, snap);
+          }
+        }
+      }
+
+      if (snapshotMap.size > 0) {
+        const carryItems = Array.from(snapshotMap.values());
+        const CARRY_CONCURRENCY = 15;
+        for (let i = 0; i < carryItems.length; i += CARRY_CONCURRENCY) {
+          const chunk = carryItems.slice(i, i + CARRY_CONCURRENCY);
+          const results = await Promise.all(
+            chunk.map((snap) =>
+              supabase
+                .from("monitoring_tickets")
+                .update({
+                  status: snap.status || "Proses",
+                  kondisi_motor: snap.kondisi_motor,
+                  jumlah_personil: snap.jumlah_personil,
+                  nama_pejabat: snap.nama_pejabat,
+                  kendala: snap.kendala,
+                  grouping: snap.grouping,
+                  status_konfirmasi_toko: snap.status_konfirmasi_toko,
+                  input_pusat_bantuan: snap.input_pusat_bantuan,
+                  kategori_pusat_bantuan: snap.kategori_pusat_bantuan,
+                  input_admin_tools: snap.input_admin_tools,
+                  gli: snap.gli,
+                  updated_by: snap.updated_by,
+                  updated_at: snap.updated_at,
+                })
+                .eq("tanggal", tanggal)
+                .eq("jam", jam)
+                .eq("tipe", snap.tipe)
+                .eq("shipment", snap.shipment)
+                .in("status", ["Belum", ""])
+                .is("updated_by", null)
+                .select("id")
+            )
+          );
+
+          for (const res of results) {
+            if (!res.error && res.data && res.data.length > 0) {
+              carriedForwardCount += res.data.length;
+            }
+          }
+        }
+      }
+    }
+
+    if (isLastBatch && (insertedCount > 0 || updatedCount > 0 || carriedForwardCount > 0)) {
       revalidatePath("/");
       revalidatePath("/monitoring");
     }
@@ -353,6 +500,7 @@ export async function POST(request: Request) {
       insertedCount,
       updatedCount,
       unchangedCount,
+      carriedForwardCount,
       batchDuplicateCount,
       mappedPicCount,
       enrichedContactsCount,

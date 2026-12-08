@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { InfoTip } from "@/components/ui/info-tip";
 import type { GroupedDropdownOptions } from "@/lib/dashboard/queries";
 import type { FriendlyError } from "@/lib/error-messages";
+import { parseTicketUpdateSource } from "@/lib/ticket-source";
 import { formatJamColon, formatJamRange } from "@/lib/utils";
 import type { MonitoringTicket } from "@/types/database";
 
@@ -132,6 +133,14 @@ function TicketEditDrawerInner({
   const [savingMode, setSavingMode] = useState<"stay" | "next" | null>(null);
   const [error, setError] = useState<FriendlyError | null>(null);
   const [saveSuccessMsg, setSaveSuccessMsg] = useState<string | null>(null);
+  const updateSource = parseTicketUpdateSource(detail.updated_by);
+  const tempadBaseUrl = (process.env.NEXT_PUBLIC_TEMPAD_URL ?? "")
+    .trim()
+    .replace(/\/+$/, "");
+  const tempadTokoLink =
+    tempadBaseUrl && detail.kode_toko
+      ? `${tempadBaseUrl}/?toko=${encodeURIComponent(detail.kode_toko)}`
+      : null;
 
   useEffect(() => {
     let cancelled = false;
@@ -430,9 +439,33 @@ function TicketEditDrawerInner({
                 <CopyButton label="No AM" value={detail.no_am} />
                 <CopyButton label="No Toko" value={detail.no_toko} />
                 <CopyButton label="Shipment" value={detail.shipment} />
+                {tempadTokoLink ? (
+                  <CopyButton label="Link TemPad Toko" value={tempadTokoLink} />
+                ) : null}
               </div>
             </div>
           </div>
+
+          {updateSource.kind === "TOKO" ||
+          updateSource.kind === "AC" ||
+          updateSource.kind === "AM" ? (
+            <div
+              className={`rounded-xl border-2 border-zinc-900 p-3 text-xs shadow-[2px_2px_0px_#18181B] ${
+                updateSource.kind === "TOKO" ? "bg-[#E7F8ED]" : "bg-[#DBEAFE]"
+              }`}
+            >
+              <p className="font-black text-zinc-900">
+                Laporan Terkini dari TemPad-SAPA ({updateSource.badgeLabel})
+              </p>
+              <p className="mt-0.5 font-semibold text-zinc-700">
+                Diinput oleh: <strong>{updateSource.actorName}</strong>
+                {detail.kondisi_motor ? ` • Motor: ${detail.kondisi_motor}` : ""}
+                {typeof detail.jumlah_personil === "number"
+                  ? ` • Personil: ${detail.jumlah_personil}`
+                  : ""}
+              </p>
+            </div>
+          ) : null}
 
           {error ? (
             <AlertBanner

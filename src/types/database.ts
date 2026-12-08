@@ -70,7 +70,9 @@ export type DropdownKategori =
   | "status_konfirmasi"
   | "input_pusat_bantuan"
   | "kategori_pusat_bantuan"
-  | "input_admin_tools";
+  | "input_admin_tools"
+  | "alasan_req_batal"
+  | "alasan_pembatalan";
 
 export interface DropdownOption {
   id: number;

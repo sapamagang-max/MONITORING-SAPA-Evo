@@ -16,6 +16,8 @@ const CATEGORY_LABELS: Array<{ key: string; label: string }> = [
   { key: "kondisi_motor", label: "Kondisi Motor" },
   { key: "grouping", label: "Grouping Kendala" },
   { key: "status_konfirmasi", label: "Status Konfirmasi Toko" },
+  { key: "alasan_pembatalan", label: "Alasan Pembatalan (Toko)" },
+  { key: "alasan_req_batal", label: "Alasan Req Batal (AC/AM)" },
   { key: "input_pusat_bantuan", label: "Input Pusat Bantuan" },
   { key: "kategori_pusat_bantuan", label: "Kategori Pusat Bantuan" },
   { key: "input_admin_tools", label: "Input Admin Tools" },

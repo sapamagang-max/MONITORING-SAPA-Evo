@@ -169,7 +169,33 @@ export async function PATCH(request: Request, context: RouteContext) {
       return t ? t : null;
     };
 
-    const { data: updated, error } = await supabase
+    const { data: targetTicket, error: targetErr } = await supabase
+      .from("monitoring_tickets")
+      .select("id, tanggal, tipe, shipment")
+      .eq("id", numericId)
+      .maybeSingle();
+
+    if (targetErr) {
+      throw new Error(targetErr.message);
+    }
+
+    if (!targetTicket) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: {
+            title: "Tiket Tidak Ditemukan",
+            reason: "Data tiket ini sudah tidak ada di database.",
+            action: "Muat ulang halaman monitoring untuk melihat daftar terbaru.",
+          },
+        },
+        { status: 404 }
+      );
+    }
+
+    // Sinkronkan seluruh tarikan jam pada (tanggal, tipe, shipment) yang sama
+    // agar selaras 100% dengan TemPad-SAPA di tab Per Jam maupun Per Shipment.
+    const { data: syncedRows, error } = await supabase
       .from("monitoring_tickets")
       .update({
         status: v.status,
@@ -186,13 +212,18 @@ export async function PATCH(request: Request, context: RouteContext) {
         updated_by: session.nama,
         updated_at: new Date().toISOString(),
       })
-      .eq("id", numericId)
-      .select("*")
-      .single();
+      .eq("tanggal", targetTicket.tanggal)
+      .eq("tipe", targetTicket.tipe)
+      .eq("shipment", targetTicket.shipment)
+      .select("*");
 
     if (error) {
       throw new Error(error.message);
     }
+
+    const updated =
+      (syncedRows ?? []).find((r) => r.id === numericId) ??
+      (syncedRows ?? [])[0];
 
     revalidatePath("/");
     revalidatePath("/monitoring");
