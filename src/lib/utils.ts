@@ -24,6 +24,24 @@ export function getCurrentHourWIB(): string {
   return `${hour.padStart(2, "0")}.00`;
 }
 
+export function shiftDateWIB(dateStr: string, deltaDays: number): string {
+  const match = dateStr.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return dateStr;
+  const utcMs = Date.UTC(
+    Number(match[1]),
+    Number(match[2]) - 1,
+    Number(match[3]) + deltaDays,
+    12,
+    0,
+    0
+  );
+  const d = new Date(utcMs);
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(d.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
 export function formatTanggalIndo(dateStr: string): string {
   if (!dateStr) return "-";
   const date = new Date(`${dateStr}T00:00:00+07:00`);
