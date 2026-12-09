@@ -149,3 +149,35 @@ export async function getPicDirectoryAndProfile(currentUserId: string): Promise<
     profileColumnsMissing,
   };
 }
+
+/**
+ * Lookup ringan profil 1 PIC aktif (tanpa mengunduh seluruh direktori & cabang).
+ */
+export async function getMyPicQuickProfile(
+  currentUserId: string
+): Promise<PicProfileDetail | null> {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("users_pic")
+    .select(
+      "id, nama, role, is_active, created_at, nama_panggilan, no_kantor, jam_shift, catatan_pribadi, preferensi, updated_at"
+    )
+    .eq("id", currentUserId)
+    .maybeSingle();
+
+  if (error || !data) {
+    return null;
+  }
+
+  return {
+    ...(data as UserPic),
+    role: data.role as UserPic["role"],
+    nama_panggilan: data.nama_panggilan ?? null,
+    no_kantor: data.no_kantor ?? null,
+    jam_shift: data.jam_shift ?? null,
+    catatan_pribadi: data.catatan_pribadi ?? null,
+    preferensi: normalizePreferences(data.preferensi as PicPreferences | null),
+    regions: [],
+    branches: [],
+  };
+}

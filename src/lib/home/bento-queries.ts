@@ -51,33 +51,52 @@ export async function getPicBentoSummary(
       .neq("status", "Selesai")
   );
 
-  const [recapRes, dsCountRes, regCountRes, branchesRes, statsRes, ...slaResults] =
-    await Promise.all([
-      supabase.rpc("get_pic_recap", {
-        p_tanggal: tanggal,
-        p_tipe: null,
-        p_jam: null,
-      }),
-      supabase
-        .from("monitoring_tickets")
-        .select("id", { count: "exact", head: true })
-        .eq("tanggal", tanggal)
-        .eq("pic", normalizedPic)
-        .eq("tipe", "DS"),
-      supabase
-        .from("monitoring_tickets")
-        .select("id", { count: "exact", head: true })
-        .eq("tanggal", tanggal)
-        .eq("pic", normalizedPic)
-        .eq("tipe", "REG"),
-      supabase
-        .from("master_cabang_pic")
-        .select("cabang, region")
-        .eq("pic_default", normalizedPic)
-        .order("cabang", { ascending: true }),
-      supabase.rpc("get_branch_store_stats", { p_tanggal: tanggal }),
-      ...slaCountPromises,
-    ]);
+  const [
+    initialRecapRes,
+    dsCountRes,
+    regCountRes,
+    branchesRes,
+    statsRes,
+    ...slaResults
+  ] = await Promise.all([
+    supabase.rpc("get_pic_recap", {
+      p_tanggal: tanggal,
+      p_tipe: null,
+      p_jam: null,
+      p_hide_sampai_tujuan: false,
+    }),
+    supabase
+      .from("monitoring_tickets")
+      .select("id", { count: "exact", head: true })
+      .eq("tanggal", tanggal)
+      .eq("pic", normalizedPic)
+      .eq("tipe", "DS"),
+    supabase
+      .from("monitoring_tickets")
+      .select("id", { count: "exact", head: true })
+      .eq("tanggal", tanggal)
+      .eq("pic", normalizedPic)
+      .eq("tipe", "REG"),
+    supabase
+      .from("master_cabang_pic")
+      .select("cabang, region")
+      .eq("pic_default", normalizedPic)
+      .order("cabang", { ascending: true }),
+    supabase.rpc("get_branch_store_stats", { p_tanggal: tanggal }),
+    ...slaCountPromises,
+  ]);
+  let recapRes = initialRecapRes;
+
+  if (
+    recapRes.error &&
+    recapRes.error.message.toLowerCase().includes("could not find the function")
+  ) {
+    recapRes = await supabase.rpc("get_pic_recap", {
+      p_tanggal: tanggal,
+      p_tipe: null,
+      p_jam: null,
+    });
+  }
 
   if (recapRes.error) throw new Error(recapRes.error.message);
   if (dsCountRes.error) throw new Error(dsCountRes.error.message);

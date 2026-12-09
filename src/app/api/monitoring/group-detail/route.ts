@@ -35,7 +35,7 @@ export async function GET(request: Request) {
     const sla = searchParams.get("sla")?.trim() || "ALL";
     const status = searchParams.get("status")?.trim() || "ALL";
     const pic = searchParams.get("pic")?.trim() || "ALL";
-    const hideSampaiTujuan = searchParams.get("hideSampaiTujuan") !== "0";
+    const hideSampaiTujuan = searchParams.get("hideSampaiTujuan") === "1";
 
     const namaAc = searchParams.get("nama_ac")?.trim() || "";
     const cabang = searchParams.get("cabang")?.trim() || "";

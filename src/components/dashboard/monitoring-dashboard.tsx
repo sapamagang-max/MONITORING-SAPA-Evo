@@ -41,6 +41,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { InfoPopup } from "@/components/ui/info-popup";
 import type { InitialDashboardData } from "@/lib/dashboard/queries";
+import {
+  clearDeviceCacheByPrefix,
+  readDeviceCache,
+  writeDeviceCache,
+} from "@/lib/device-cache";
 import type { FriendlyError } from "@/lib/error-messages";
 import { HELP_CONTENT } from "@/lib/help-content";
 import {
@@ -79,6 +84,11 @@ function getStatusBadgeVariant(
   if (s.includes("eskalasi")) return "warning";
   if (s.includes("proses") || s.includes("menunggu")) return "info";
   return "neutral";
+}
+
+function isTicketFinishedStatus(status: string | null | undefined): boolean {
+  const s = (status ?? "").trim().toLowerCase();
+  return s === "selesai" || s === "done" || s === "closed";
 }
 
 function getSlaBadgeVariant(
@@ -135,7 +145,10 @@ export function MonitoringDashboard({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<FriendlyError | null>(null);
   const [rpcMissing, setRpcMissing] = useState(false);
-  const [hideSampaiTujuan, setHideSampaiTujuan] = useState(true);
+  const [hideSampaiTujuan, setHideSampaiTujuan] = useState(false);
+  const [openCompletedMap, setOpenCompletedMap] = useState<
+    Record<string, boolean>
+  >({});
 
   const [selectedGroup, setSelectedGroup] =
     useState<SelectedGroupTarget | null>(null);
@@ -184,7 +197,35 @@ export function MonitoringDashboard({
       targetPageSize: number,
       shouldHideArrived: boolean
     ) => {
-      setLoading(true);
+      const cacheKey = `mon:${activeMode}:${activeFilters.tanggal}:${activeFilters.tipe}:${activeFilters.jam}:${activeFilters.sla}:${activeFilters.status}:${activeFilters.pic}:${activeFilters.source}:${activeFilters.q}:${targetPage}:${targetPageSize}:${shouldHideArrived ? 1 : 0}`;
+      const cached = readDeviceCache<{
+        acRows?: AcRecapRow[];
+        storeRows?: StoreRecapRow[];
+        tickets?: MonitoringTicket[];
+        totalCount: number;
+        totalPages: number;
+        recap: PicRecapItem[];
+        latestAvailableDate: string | null;
+        latestPullJam: string | null;
+      }>(cacheKey, 300_000);
+
+      if (cached) {
+        if (activeMode === "ac" && cached.acRows) setAcRows(cached.acRows);
+        else if (activeMode === "store" && cached.storeRows) {
+          setStoreRows(cached.storeRows);
+        } else if (activeMode === "shipment" && cached.tickets) {
+          setTickets(cached.tickets);
+        }
+        setTotalCount(cached.totalCount);
+        setTotalPages(cached.totalPages);
+        setRecap(cached.recap);
+        setLatestAvailableDate(cached.latestAvailableDate);
+        setLatestPullJam(cached.latestPullJam);
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
+
       setError(null);
       setRpcMissing(false);
 
@@ -208,22 +249,33 @@ export function MonitoringDashboard({
           const data = await res.json();
 
           if (!res.ok || !data.ok) {
-            setError(
-              data.error ?? {
-                title: "Gagal Memuat Pesanan",
-                reason: "Server gagal mengambil data.",
-                action: "Muat ulang halaman.",
-              }
-            );
+            if (!cached) {
+              setError(
+                data.error ?? {
+                  title: "Gagal Memuat Pesanan",
+                  reason: "Server gagal mengambil data.",
+                  action: "Muat ulang halaman.",
+                }
+              );
+            }
             return;
           }
 
-          setTickets(data.tickets ?? []);
-          setTotalCount(data.totalCount ?? 0);
-          setTotalPages(data.totalPages ?? 1);
-          setRecap(data.recap ?? []);
-          setLatestAvailableDate(data.latestAvailableDate ?? null);
-          setLatestPullJam(data.latestPullJam ?? null);
+          const payload = {
+            tickets: (data.tickets ?? []) as MonitoringTicket[],
+            totalCount: Number(data.totalCount ?? 0),
+            totalPages: Number(data.totalPages ?? 1),
+            recap: (data.recap ?? []) as PicRecapItem[],
+            latestAvailableDate: (data.latestAvailableDate ?? null) as string | null,
+            latestPullJam: (data.latestPullJam ?? null) as string | null,
+          };
+          setTickets(payload.tickets);
+          setTotalCount(payload.totalCount);
+          setTotalPages(payload.totalPages);
+          setRecap(payload.recap);
+          setLatestAvailableDate(payload.latestAvailableDate);
+          setLatestPullJam(payload.latestPullJam);
+          writeDeviceCache(cacheKey, payload);
           return;
         }
 
@@ -235,36 +287,64 @@ export function MonitoringDashboard({
           if (data.rpcMissing) {
             setRpcMissing(true);
           }
-          setError(
-            data.error ?? {
-              title: "Gagal Memuat Rekap",
-              reason: "Server gagal mengelompokkan data AC / Toko.",
-              action: "Muat ulang halaman atau buka mode Per Shipment.",
-            }
-          );
-          if (activeMode === "ac") setAcRows([]);
-          else setStoreRows([]);
-          setTotalCount(0);
-          setTotalPages(1);
+          if (!cached) {
+            setError(
+              data.error ?? {
+                title: "Gagal Memuat Rekap",
+                reason: "Server gagal mengelompokkan data AC / Toko.",
+                action: "Muat ulang halaman atau buka mode Per Shipment.",
+              }
+            );
+            if (activeMode === "ac") setAcRows([]);
+            else setStoreRows([]);
+            setTotalCount(0);
+            setTotalPages(1);
+          }
           return;
         }
 
+        const totalC = Number(data.totalCount ?? 0);
+        const totalP = Number(data.totalPages ?? 1);
+        const nextRecap = (data.recap ?? []) as PicRecapItem[];
+        const nextLatestAvail = (data.latestAvailableDate ?? null) as string | null;
+        const nextLatestPull = (data.latestPullJam ?? null) as string | null;
+
         if (activeMode === "ac") {
-          setAcRows((data.rows ?? []) as AcRecapRow[]);
+          const rows = (data.rows ?? []) as AcRecapRow[];
+          setAcRows(rows);
+          writeDeviceCache(cacheKey, {
+            acRows: rows,
+            totalCount: totalC,
+            totalPages: totalP,
+            recap: nextRecap,
+            latestAvailableDate: nextLatestAvail,
+            latestPullJam: nextLatestPull,
+          });
         } else {
-          setStoreRows((data.rows ?? []) as StoreRecapRow[]);
+          const rows = (data.rows ?? []) as StoreRecapRow[];
+          setStoreRows(rows);
+          writeDeviceCache(cacheKey, {
+            storeRows: rows,
+            totalCount: totalC,
+            totalPages: totalP,
+            recap: nextRecap,
+            latestAvailableDate: nextLatestAvail,
+            latestPullJam: nextLatestPull,
+          });
         }
-        setTotalCount(data.totalCount ?? 0);
-        setTotalPages(data.totalPages ?? 1);
-        setRecap(data.recap ?? []);
-        setLatestAvailableDate(data.latestAvailableDate ?? null);
-        setLatestPullJam(data.latestPullJam ?? null);
+        setTotalCount(totalC);
+        setTotalPages(totalP);
+        setRecap(nextRecap);
+        setLatestAvailableDate(nextLatestAvail);
+        setLatestPullJam(nextLatestPull);
       } catch {
-        setError({
-          title: "Koneksi Terputus",
-          reason: "Tidak dapat terhubung ke server.",
-          action: "Cek internet lalu muat ulang.",
-        });
+        if (!cached) {
+          setError({
+            title: "Koneksi Terputus",
+            reason: "Tidak dapat terhubung ke server.",
+            action: "Cek internet lalu muat ulang.",
+          });
+        }
       } finally {
         setLoading(false);
       }
@@ -281,7 +361,34 @@ export function MonitoringDashboard({
       targetPageSize: number,
       shouldHideArrived: boolean
     ) => {
-      setYesterdayLoading(true);
+      const cacheKey = `yest:${activeMode}:${targetDate}:${activeFilters.tipe}:${activeFilters.jam}:${activeFilters.sla}:${activeFilters.status}:${activeFilters.pic}:${activeFilters.source}:${activeFilters.q}:${targetPage}:${targetPageSize}:${shouldHideArrived ? 1 : 0}`;
+      const cached = readDeviceCache<{
+        acRows?: AcRecapRow[];
+        storeRows?: StoreRecapRow[];
+        tickets?: MonitoringTicket[];
+        totalCount: number;
+        totalPages: number;
+        recap: PicRecapItem[];
+        latestPullJam: string | null;
+      }>(cacheKey, 300_000);
+
+      if (cached) {
+        if (activeMode === "ac" && cached.acRows) {
+          setYesterdayAcRows(cached.acRows);
+        } else if (activeMode === "store" && cached.storeRows) {
+          setYesterdayStoreRows(cached.storeRows);
+        } else if (activeMode === "shipment" && cached.tickets) {
+          setYesterdayTickets(cached.tickets);
+        }
+        setYesterdayTotalCount(cached.totalCount);
+        setYesterdayTotalPages(cached.totalPages);
+        setYesterdayRecap(cached.recap);
+        setYesterdayLatestPullJam(cached.latestPullJam);
+        setYesterdayLoading(false);
+      } else {
+        setYesterdayLoading(true);
+      }
+
       try {
         const params = new URLSearchParams({
           tanggal: targetDate,
@@ -301,17 +408,27 @@ export function MonitoringDashboard({
           const res = await fetch(`/api/tickets?${params.toString()}`);
           const data = await res.json();
           if (!res.ok || !data.ok) {
-            setYesterdayTickets([]);
-            setYesterdayTotalCount(0);
-            setYesterdayTotalPages(1);
-            setYesterdayRecap([]);
+            if (!cached) {
+              setYesterdayTickets([]);
+              setYesterdayTotalCount(0);
+              setYesterdayTotalPages(1);
+              setYesterdayRecap([]);
+            }
             return;
           }
-          setYesterdayTickets(data.tickets ?? []);
-          setYesterdayTotalCount(data.totalCount ?? 0);
-          setYesterdayTotalPages(data.totalPages ?? 1);
-          setYesterdayRecap(data.recap ?? []);
-          setYesterdayLatestPullJam(data.latestPullJam ?? null);
+          const payload = {
+            tickets: (data.tickets ?? []) as MonitoringTicket[],
+            totalCount: Number(data.totalCount ?? 0),
+            totalPages: Number(data.totalPages ?? 1),
+            recap: (data.recap ?? []) as PicRecapItem[],
+            latestPullJam: (data.latestPullJam ?? null) as string | null,
+          };
+          setYesterdayTickets(payload.tickets);
+          setYesterdayTotalCount(payload.totalCount);
+          setYesterdayTotalPages(payload.totalPages);
+          setYesterdayRecap(payload.recap);
+          setYesterdayLatestPullJam(payload.latestPullJam);
+          writeDeviceCache(cacheKey, payload);
           return;
         }
 
@@ -319,23 +436,46 @@ export function MonitoringDashboard({
         const res = await fetch(`/api/monitoring/grouped?${params.toString()}`);
         const data = await res.json();
         if (!res.ok || !data.ok) {
-          if (activeMode === "ac") setYesterdayAcRows([]);
-          else setYesterdayStoreRows([]);
-          setYesterdayTotalCount(0);
-          setYesterdayTotalPages(1);
-          setYesterdayRecap([]);
+          if (!cached) {
+            if (activeMode === "ac") setYesterdayAcRows([]);
+            else setYesterdayStoreRows([]);
+            setYesterdayTotalCount(0);
+            setYesterdayTotalPages(1);
+            setYesterdayRecap([]);
+          }
           return;
         }
 
+        const totalC = Number(data.totalCount ?? 0);
+        const totalP = Number(data.totalPages ?? 1);
+        const nextRecap = (data.recap ?? []) as PicRecapItem[];
+        const nextLatestPull = (data.latestPullJam ?? null) as string | null;
+
         if (activeMode === "ac") {
-          setYesterdayAcRows((data.rows ?? []) as AcRecapRow[]);
+          const rows = (data.rows ?? []) as AcRecapRow[];
+          setYesterdayAcRows(rows);
+          writeDeviceCache(cacheKey, {
+            acRows: rows,
+            totalCount: totalC,
+            totalPages: totalP,
+            recap: nextRecap,
+            latestPullJam: nextLatestPull,
+          });
         } else {
-          setYesterdayStoreRows((data.rows ?? []) as StoreRecapRow[]);
+          const rows = (data.rows ?? []) as StoreRecapRow[];
+          setYesterdayStoreRows(rows);
+          writeDeviceCache(cacheKey, {
+            storeRows: rows,
+            totalCount: totalC,
+            totalPages: totalP,
+            recap: nextRecap,
+            latestPullJam: nextLatestPull,
+          });
         }
-        setYesterdayTotalCount(data.totalCount ?? 0);
-        setYesterdayTotalPages(data.totalPages ?? 1);
-        setYesterdayRecap(data.recap ?? []);
-        setYesterdayLatestPullJam(data.latestPullJam ?? null);
+        setYesterdayTotalCount(totalC);
+        setYesterdayTotalPages(totalP);
+        setYesterdayRecap(nextRecap);
+        setYesterdayLatestPullJam(nextLatestPull);
       } catch {
         // Abaikan error minor saat cek data kemarin
       } finally {
@@ -414,6 +554,8 @@ export function MonitoringDashboard({
   }
 
   function handleTicketSaved(updated: MonitoringTicket, goNext: boolean) {
+    clearDeviceCacheByPrefix("mon:");
+    clearDeviceCacheByPrefix("yest:");
     setTickets((prev) =>
       prev.map((item) => (item.id === updated.id ? updated : item))
     );
@@ -584,20 +726,20 @@ export function MonitoringDashboard({
             }}
             className={`inline-flex items-center gap-1.5 rounded-xl border-2 border-zinc-900 px-3 py-1.5 text-xs font-extrabold transition-all cursor-pointer ${
               hideSampaiTujuan
-                ? "bg-emerald-100 text-emerald-950 shadow-[2px_2px_0px_#18181B]"
-                : "bg-[#FFFDF5] text-zinc-700 hover:bg-zinc-100"
+                ? "bg-amber-100 text-amber-950 shadow-[2px_2px_0px_#18181B]"
+                : "bg-emerald-100 text-emerald-950 shadow-[2px_2px_0px_#18181B]"
             }`}
-            title="Sembunyikan pesanan yang status pusatnya sudah Sampai Tujuan"
+            title="Atur visibilitas status Sampai Tujuan"
           >
             {hideSampaiTujuan ? (
-              <EyeOff className="h-3.5 w-3.5 text-emerald-800" />
+              <EyeOff className="h-3.5 w-3.5 text-amber-800" />
             ) : (
-              <Eye className="h-3.5 w-3.5 text-zinc-600" />
+              <Eye className="h-3.5 w-3.5 text-emerald-800" />
             )}
             <span>
               {hideSampaiTujuan
                 ? '"Sampai Tujuan" Disembunyikan'
-                : 'Tampilkan "Sampai Tujuan"'}
+                : 'Semua Data Ditampilkan'}
             </span>
           </button>
         </div>
@@ -673,6 +815,555 @@ export function MonitoringDashboard({
             cfg.sectionPage * pageSize,
             cfg.sectionTotalCount
           );
+
+          const doneToggleKey = `${cfg.tanggal}::${viewMode}`;
+          const isDoneOpen = Boolean(openCompletedMap[doneToggleKey]);
+          const toggleDoneRows = () =>
+            setOpenCompletedMap((prev) => ({
+              ...prev,
+              [doneToggleKey]: !prev[doneToggleKey],
+            }));
+
+          const activeAcRows = cfg.sectionAcRows.filter(
+            (r) => r.pending_shipment > 0
+          );
+          const doneAcRows = cfg.sectionAcRows.filter(
+            (r) => r.pending_shipment === 0
+          );
+
+          const activeStoreRows = cfg.sectionStoreRows.filter(
+            (r) => r.pending_shipment > 0
+          );
+          const doneStoreRows = cfg.sectionStoreRows.filter(
+            (r) => r.pending_shipment === 0
+          );
+
+          const activeShipmentRows: Array<{
+            row: MonitoringTicket;
+            idx: number;
+          }> = [];
+          const doneShipmentRows: Array<{
+            row: MonitoringTicket;
+            idx: number;
+          }> = [];
+          cfg.sectionTickets.forEach((row, idx) => {
+            if (isTicketFinishedStatus(row.status)) {
+              doneShipmentRows.push({ row, idx });
+            } else {
+              activeShipmentRows.push({ row, idx });
+            }
+          });
+
+          const renderAcRow = (row: AcRecapRow, isDoneRow = false) => (
+            <tr
+              key={`${cfg.tanggal}::${row.cabang}::${row.nama_ac}`}
+              onClick={() => {
+                setSelectedGroupTanggal(cfg.tanggal);
+                setSelectedGroup({
+                  mode: "ac",
+                  title: row.nama_ac,
+                  cabang: row.cabang,
+                  pic: row.pic,
+                  nama_ac: row.nama_ac,
+                  no_ac: row.no_ac,
+                  total_toko: row.total_toko,
+                  total_shipment: row.total_shipment,
+                  pending_shipment: row.pending_shipment,
+                });
+              }}
+              className={`cursor-pointer transition-colors hover:bg-[#FFF8D6] ${
+                isDoneRow ? "bg-emerald-50/30 opacity-85" : ""
+              }`}
+            >
+              <td className="px-4 py-3.5">
+                <div className="font-black text-zinc-900">{row.nama_ac}</div>
+                {row.no_ac ? (
+                  <div className="font-mono text-xs font-semibold text-zinc-500">
+                    WA: {row.no_ac}
+                  </div>
+                ) : null}
+              </td>
+
+              <td className="whitespace-nowrap px-4 py-3.5">
+                <span className="inline-flex items-center gap-1 text-xs font-extrabold text-zinc-800">
+                  <Building2 className="h-3.5 w-3.5 text-[#00529B]" />
+                  {row.cabang}
+                </span>
+              </td>
+
+              <td className="whitespace-nowrap px-4 py-3.5">
+                <span className="inline-flex items-center gap-1 rounded-lg border-2 border-zinc-900 bg-[#FFFDF5] px-2.5 py-1 text-xs font-black text-zinc-900">
+                  <Store className="h-3.5 w-3.5 text-[#E31E24]" />
+                  {row.total_toko.toLocaleString("id-ID")} Toko
+                </span>
+              </td>
+
+              <td className="whitespace-nowrap px-4 py-3.5">
+                <div className="text-sm font-black text-zinc-900">
+                  {row.total_shipment.toLocaleString("id-ID")} Shipment
+                </div>
+                <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] font-bold text-zinc-500">
+                  {row.ds_shipment > 0 ? <span>DS: {row.ds_shipment}</span> : null}
+                  {row.ds_shipment > 0 && row.reg_shipment > 0 ? (
+                    <span>&bull;</span>
+                  ) : null}
+                  {row.reg_shipment > 0 ? (
+                    <span>REG: {row.reg_shipment}</span>
+                  ) : null}
+                  {row.first_jam || row.last_jam ? (
+                    <span className="ml-1 inline-flex items-center gap-0.5 rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[10px] text-zinc-700">
+                      <Clock className="h-2.5 w-2.5 text-[#00529B]" />
+                      {formatJamRange(row.first_jam, row.last_jam)}
+                    </span>
+                  ) : null}
+                </div>
+              </td>
+
+              <td className="whitespace-nowrap px-4 py-3.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Badge variant={row.pending_shipment > 0 ? "danger" : "success"}>
+                    {row.pending_shipment} Pending
+                  </Badge>
+                  {row.selesai_shipment > 0 ? (
+                    <Badge variant="success">
+                      {row.selesai_shipment} Selesai
+                    </Badge>
+                  ) : null}
+                </div>
+              </td>
+
+              <td className="whitespace-nowrap px-4 py-3.5">
+                <Badge variant={getSlaBadgeVariant(row.max_sla)}>
+                  {row.max_sla ?? "-"}
+                </Badge>
+              </td>
+
+              <td className="whitespace-nowrap px-4 py-3.5">
+                {row.pic && row.pic !== "BELUM DIPETAKAN" ? (
+                  <span className="text-xs font-extrabold text-zinc-900">
+                    {row.pic}
+                  </span>
+                ) : (
+                  <Badge variant="warning">Belum Dipetakan</Badge>
+                )}
+              </td>
+
+              <td className="whitespace-nowrap px-4 py-3.5 text-right">
+                <div className="inline-flex items-center justify-end gap-1.5">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setWaChatTanggal(cfg.tanggal);
+                      setWaChatTarget({
+                        mode: "ac",
+                        cabang: row.cabang,
+                        namaAc: row.nama_ac,
+                        noAc: row.no_ac,
+                        totalToko: row.total_toko,
+                        totalShipment: row.total_shipment,
+                        totalPending: row.pending_shipment,
+                        totalSelesai: row.selesai_shipment,
+                        jumlahDs: row.ds_shipment,
+                        jumlahReg: row.reg_shipment,
+                        slaTerberat: row.max_sla,
+                        tarikanTerbaru: cfg.sectionLatestPullJam,
+                      });
+                    }}
+                    title={`Chat WA ke AC ${row.nama_ac}`}
+                    className="inline-flex items-center gap-1 rounded-lg border-2 border-zinc-900 bg-[#25D366] px-2.5 py-1 text-xs font-black text-zinc-950 shadow-[2px_2px_0px_#18181B] hover:bg-[#1EBE5D] cursor-pointer"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5" />
+                    Chat AC
+                  </button>
+                  <span className="inline-flex items-center gap-1 rounded-lg border-2 border-zinc-900 bg-[#FFD100] px-2.5 py-1 text-xs font-black text-zinc-900 shadow-[2px_2px_0px_#18181B]">
+                    <Eye className="h-3.5 w-3.5" />
+                    Buka
+                  </span>
+                </div>
+              </td>
+            </tr>
+          );
+
+          const renderStoreRow = (row: StoreRecapRow, isDoneRow = false) => (
+            <tr
+              key={`${cfg.tanggal}::${row.cabang}::${row.kode_toko}`}
+              onClick={() => {
+                setSelectedGroupTanggal(cfg.tanggal);
+                setSelectedGroup({
+                  mode: "store",
+                  title: `${row.kode_toko} - ${row.nama_toko}`,
+                  cabang: row.cabang,
+                  pic: row.pic,
+                  kode_toko: row.kode_toko,
+                  nama_ac: row.nama_ac,
+                  no_ac: row.no_ac,
+                  nama_am: row.nama_am,
+                  no_am: row.no_am,
+                  total_shipment: row.total_shipment,
+                  pending_shipment: row.pending_shipment,
+                });
+              }}
+              className={`cursor-pointer transition-colors hover:bg-[#FFF8D6] ${
+                isDoneRow ? "bg-emerald-50/30 opacity-85" : ""
+              }`}
+            >
+              <td className="px-4 py-3.5">
+                <div className="font-black text-zinc-900">
+                  <span className="font-mono text-[#00529B]">
+                    {row.kode_toko}
+                  </span>{" "}
+                  &ndash; {row.nama_toko}
+                </div>
+                <div className="text-xs font-bold text-zinc-500">
+                  {row.cabang}
+                </div>
+              </td>
+
+              <td className="px-4 py-3.5">
+                <div className="text-xs font-extrabold text-zinc-900">
+                  AC: {row.nama_ac}
+                </div>
+                <div className="text-xs font-semibold text-zinc-500">
+                  AM: {row.nama_am}
+                </div>
+              </td>
+
+              <td className="whitespace-nowrap px-4 py-3.5">
+                <div className="text-sm font-black text-zinc-900">
+                  {row.total_shipment.toLocaleString("id-ID")} Shipment
+                </div>
+                <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] font-bold text-zinc-500">
+                  {row.ds_shipment > 0 ? <span>DS: {row.ds_shipment}</span> : null}
+                  {row.ds_shipment > 0 && row.reg_shipment > 0 ? (
+                    <span>&bull;</span>
+                  ) : null}
+                  {row.reg_shipment > 0 ? (
+                    <span>REG: {row.reg_shipment}</span>
+                  ) : null}
+                  {row.first_jam || row.last_jam ? (
+                    <span className="ml-1 inline-flex items-center gap-0.5 rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[10px] text-zinc-700">
+                      <Clock className="h-2.5 w-2.5 text-[#00529B]" />
+                      {formatJamRange(row.first_jam, row.last_jam)}
+                    </span>
+                  ) : null}
+                </div>
+              </td>
+
+              <td className="whitespace-nowrap px-4 py-3.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Badge variant={row.pending_shipment > 0 ? "danger" : "success"}>
+                    {row.pending_shipment} Pending
+                  </Badge>
+                  {row.selesai_shipment > 0 ? (
+                    <Badge variant="success">
+                      {row.selesai_shipment} Selesai
+                    </Badge>
+                  ) : null}
+                </div>
+              </td>
+
+              <td className="whitespace-nowrap px-4 py-3.5">
+                <Badge variant={getSlaBadgeVariant(row.max_sla)}>
+                  {row.max_sla ?? "-"}
+                </Badge>
+              </td>
+
+              <td className="whitespace-nowrap px-4 py-3.5">
+                {row.pic && row.pic !== "BELUM DIPETAKAN" ? (
+                  <span className="text-xs font-extrabold text-zinc-900">
+                    {row.pic}
+                  </span>
+                ) : (
+                  <Badge variant="warning">Belum Dipetakan</Badge>
+                )}
+              </td>
+
+              <td className="whitespace-nowrap px-4 py-3.5 text-right">
+                <div className="inline-flex items-center justify-end gap-1.5">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setWaChatTanggal(cfg.tanggal);
+                      setWaChatTarget({
+                        mode: "store",
+                        cabang: row.cabang,
+                        namaAc: row.nama_ac,
+                        noAc: row.no_ac,
+                        namaAm: row.nama_am,
+                        noAm: row.no_am,
+                        kodeToko: row.kode_toko,
+                        namaToko: row.nama_toko,
+                        totalToko: 1,
+                        totalShipment: row.total_shipment,
+                        totalPending: row.pending_shipment,
+                        totalSelesai: row.selesai_shipment,
+                        jumlahDs: row.ds_shipment,
+                        jumlahReg: row.reg_shipment,
+                        slaTerberat: row.max_sla,
+                        tarikanTerbaru: cfg.sectionLatestPullJam,
+                      });
+                    }}
+                    title={`Chat WA ke AC ${row.nama_ac} untuk toko ${row.kode_toko}`}
+                    className="inline-flex items-center gap-1 rounded-lg border-2 border-zinc-900 bg-[#25D366] px-2.5 py-1 text-xs font-black text-zinc-950 shadow-[2px_2px_0px_#18181B] hover:bg-[#1EBE5D] cursor-pointer"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5" />
+                    Chat AC
+                  </button>
+                  <span className="inline-flex items-center gap-1 rounded-lg border-2 border-zinc-900 bg-[#FFD100] px-2.5 py-1 text-xs font-black text-zinc-900 shadow-[2px_2px_0px_#18181B]">
+                    <Eye className="h-3.5 w-3.5" />
+                    Buka
+                  </span>
+                </div>
+              </td>
+            </tr>
+          );
+
+          const renderShipmentRow = (
+            row: MonitoringTicket,
+            idx: number,
+            isDoneRow = false
+          ) => {
+            const isSelected =
+              drawerQueue !== null &&
+              drawerQueue.tickets[drawerQueue.index]?.id === row.id;
+            const updateSource = parseTicketUpdateSource(row.updated_by);
+            const kendalaParsed = parseKendalaTag(row.kendala);
+            return (
+              <tr
+                key={row.id}
+                onClick={() =>
+                  setDrawerQueue({
+                    tickets: cfg.sectionTickets,
+                    index: idx,
+                  })
+                }
+                className={`cursor-pointer transition-colors ${
+                  isSelected
+                    ? "bg-[#FFD100]/40"
+                    : isDoneRow
+                      ? "bg-emerald-50/30 opacity-85 hover:bg-[#FFF8D6]"
+                      : "hover:bg-[#FFF8D6]"
+                }`}
+              >
+                <td
+                  className="whitespace-nowrap px-3.5 py-3 align-top"
+                  title={
+                    row.jam_history && row.jam_history.length > 0
+                      ? `Muncul di pembaruan jam: ${row.jam_history.map(formatJamColon).join(", ")}`
+                      : undefined
+                  }
+                >
+                  <div className="flex items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1 rounded-md border border-zinc-900 bg-[#FFFDF5] px-2 py-0.5 font-mono text-xs font-black text-zinc-900">
+                      <Clock className="h-3 w-3 text-[#00529B]" />
+                      {formatJamRange(row.first_jam, row.last_jam, row.jam)}
+                    </span>
+                    <Badge variant={row.tipe === "DS" ? "info" : "neutral"}>
+                      {row.tipe}
+                    </Badge>
+                  </div>
+                  <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px] font-bold">
+                    {row.jam_count && row.jam_count > 1 ? (
+                      <span className="rounded bg-[#DBEAFE] px-1.5 py-0.5 text-[#00529B]">
+                        {row.jam_count}x muncul
+                      </span>
+                    ) : null}
+                    {row.is_in_latest_pull === false && row.latest_pull_jam ? (
+                      <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-900">
+                        Hilang di {formatJamColon(row.latest_pull_jam)}
+                      </span>
+                    ) : null}
+                  </div>
+                </td>
+
+                <td className="px-3.5 py-3 align-top">
+                  <div className="font-black text-zinc-900">
+                    {row.nama_ac ?? "-"}
+                  </div>
+                  {row.no_ac ? (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setWaChatTanggal(cfg.tanggal);
+                        setWaChatTarget({
+                          mode: "ticket",
+                          cabang: row.cabang ?? "-",
+                          namaAc: row.nama_ac ?? "AC",
+                          noAc: row.no_ac,
+                          namaAm: row.nama_am,
+                          noAm: row.no_am,
+                          kodeToko: row.kode_toko,
+                          namaToko: row.nama_toko,
+                          tarikanTerbaru: row.latest_pull_jam ?? row.jam,
+                          ticket: row,
+                        });
+                      }}
+                      className="mt-1 inline-flex items-center gap-1 rounded-md border border-zinc-900 bg-[#25D366] px-2 py-0.5 text-[10px] font-black text-zinc-950 hover:bg-[#1EBE5D] cursor-pointer"
+                    >
+                      <MessageCircle className="h-3 w-3" />
+                      Chat AC
+                    </button>
+                  ) : null}
+                </td>
+
+                <td className="px-3.5 py-3 align-top">
+                  <div className="font-extrabold text-zinc-900">
+                    <span className="font-mono text-[#00529B]">
+                      {row.kode_toko ?? "-"}
+                    </span>{" "}
+                    <span className="font-semibold text-zinc-700">
+                      {row.nama_toko ?? ""}
+                    </span>
+                  </div>
+                  <div className="text-xs font-semibold text-zinc-500">
+                    {row.cabang ?? "-"}
+                  </div>
+                </td>
+
+                <td className="whitespace-nowrap px-3.5 py-3 align-top">
+                  <div className="font-mono text-xs font-black text-zinc-900">
+                    {row.shipment}
+                  </div>
+                  <div className="mt-0.5 text-[11px] font-semibold text-zinc-500">
+                    {row.status_order_pusat ?? row.nama_konsumen ?? "-"}
+                  </div>
+                </td>
+
+                <td className="whitespace-nowrap px-3.5 py-3 align-top">
+                  <Badge variant={getSlaBadgeVariant(row.sla)}>
+                    {row.sla ?? "-"}
+                  </Badge>
+                </td>
+
+                <td className="whitespace-nowrap px-3.5 py-3 align-top">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-1">
+                      <Badge variant={getStatusBadgeVariant(row.status)}>
+                        {row.status}
+                      </Badge>
+                      {updateSource.kind === "TOKO" ? (
+                        <span
+                          title={updateSource.raw}
+                          className="inline-flex items-center rounded-md border border-emerald-700 bg-emerald-100 px-1.5 py-0.5 text-[10px] font-black text-emerald-900"
+                        >
+                          Toko
+                        </span>
+                      ) : updateSource.kind === "AC" ||
+                        updateSource.kind === "AM" ? (
+                        <span
+                          title={updateSource.raw}
+                          className="inline-flex items-center rounded-md border border-blue-700 bg-blue-100 px-1.5 py-0.5 text-[10px] font-black text-blue-900"
+                        >
+                          {updateSource.kind}
+                        </span>
+                      ) : null}
+                    </div>
+                    {row.pic ? (
+                      <span className="block text-[11px] font-extrabold text-zinc-700">
+                        PIC: {row.pic}
+                      </span>
+                    ) : (
+                      <span className="block text-[11px] font-bold text-amber-700">
+                        PIC Belum Dipetakan
+                      </span>
+                    )}
+                  </div>
+                </td>
+
+                <td className="max-w-[240px] px-3.5 py-3 align-top">
+                  <div className="space-y-0.5">
+                    {kendalaParsed.tag || row.grouping || row.kondisi_motor ? (
+                      <div className="flex flex-wrap items-center gap-1">
+                        {kendalaParsed.tag ? (
+                          <span
+                            className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-black ${
+                              kendalaParsed.tag === "REQ BATAL"
+                                ? "bg-[#E31E24] text-white"
+                                : kendalaParsed.tag === "AKAN DIKIRIM"
+                                  ? "bg-emerald-700 text-white"
+                                  : "bg-zinc-200 text-zinc-900"
+                            }`}
+                          >
+                            {kendalaParsed.tag}
+                          </span>
+                        ) : null}
+                        {row.grouping ? (
+                          <span
+                            title={`Grouping: ${row.grouping}`}
+                            className="max-w-[160px] truncate rounded border border-zinc-300 bg-zinc-50 px-1.5 py-0.5 text-[10px] font-bold text-zinc-700"
+                          >
+                            {row.grouping}
+                          </span>
+                        ) : null}
+                      </div>
+                    ) : null}
+                    {kendalaParsed.cleanText ? (
+                      <p
+                        className="truncate text-xs font-medium text-zinc-800"
+                        title={row.kendala ?? ""}
+                      >
+                        {kendalaParsed.cleanText}
+                      </p>
+                    ) : !kendalaParsed.tag ? (
+                      <span className="text-xs italic text-zinc-400">
+                        Klik untuk isi...
+                      </span>
+                    ) : null}
+                    {row.updated_by ? (
+                      <span
+                        className={`block truncate text-[10px] font-bold ${
+                          updateSource.kind === "TOKO"
+                            ? "text-emerald-700"
+                            : updateSource.kind === "AC" ||
+                                updateSource.kind === "AM"
+                              ? "text-[#00529B]"
+                              : "text-zinc-400"
+                        }`}
+                        title={row.updated_by}
+                      >
+                        Oleh {row.updated_by}
+                      </span>
+                    ) : null}
+                  </div>
+                </td>
+              </tr>
+            );
+          };
+
+          const renderDoneToggleRow = (
+            colSpan: number,
+            doneCount: number,
+            labelUnit: string
+          ) => {
+            if (doneCount === 0) return null;
+            return (
+              <tr
+                onClick={toggleDoneRows}
+                className="cursor-pointer bg-emerald-50/80 transition-colors hover:bg-emerald-100"
+              >
+                <td colSpan={colSpan} className="px-4 py-2.5">
+                  <div className="flex items-center justify-between gap-2 text-xs font-black text-emerald-950">
+                    <span className="inline-flex items-center gap-1.5">
+                      {isDoneOpen ? (
+                        <ChevronDown className="h-4 w-4 text-emerald-700" />
+                      ) : (
+                        <ChevronRight className="h-4 w-4 text-emerald-700" />
+                      )}
+                      <span>
+                        Sudah Diselesaikan ({doneCount} {labelUnit})
+                      </span>
+                    </span>
+                    <span className="rounded-md border border-emerald-700 bg-white px-2 py-0.5 text-[10px] font-extrabold text-emerald-900">
+                      {isDoneOpen ? "Sembunyikan" : "Klik untuk Lihat"}
+                    </span>
+                  </div>
+                </td>
+              </tr>
+            );
+          };
 
           return (
             <div className="overflow-hidden rounded-2xl border-2 border-zinc-900 bg-white shadow-[3px_3px_0px_#18181B]">
@@ -796,155 +1487,12 @@ export function MonitoringDashboard({
                               onReset={handleResetFilters}
                             />
                           ) : (
-                            cfg.sectionAcRows.map((row) => (
-                              <tr
-                                key={`${cfg.tanggal}::${row.cabang}::${row.nama_ac}`}
-                                onClick={() => {
-                                  setSelectedGroupTanggal(cfg.tanggal);
-                                  setSelectedGroup({
-                                    mode: "ac",
-                                    title: row.nama_ac,
-                                    cabang: row.cabang,
-                                    pic: row.pic,
-                                    nama_ac: row.nama_ac,
-                                    no_ac: row.no_ac,
-                                    total_toko: row.total_toko,
-                                    total_shipment: row.total_shipment,
-                                    pending_shipment: row.pending_shipment,
-                                  });
-                                }}
-                                className="cursor-pointer transition-colors hover:bg-[#FFF8D6]"
-                              >
-                                <td className="px-4 py-3.5">
-                                  <div className="font-black text-zinc-900">
-                                    {row.nama_ac}
-                                  </div>
-                                  {row.no_ac ? (
-                                    <div className="font-mono text-xs font-semibold text-zinc-500">
-                                      WA: {row.no_ac}
-                                    </div>
-                                  ) : null}
-                                </td>
-
-                                <td className="whitespace-nowrap px-4 py-3.5">
-                                  <span className="inline-flex items-center gap-1 text-xs font-extrabold text-zinc-800">
-                                    <Building2 className="h-3.5 w-3.5 text-[#00529B]" />
-                                    {row.cabang}
-                                  </span>
-                                </td>
-
-                                <td className="whitespace-nowrap px-4 py-3.5">
-                                  <span className="inline-flex items-center gap-1 rounded-lg border-2 border-zinc-900 bg-[#FFFDF5] px-2.5 py-1 text-xs font-black text-zinc-900">
-                                    <Store className="h-3.5 w-3.5 text-[#E31E24]" />
-                                    {row.total_toko.toLocaleString("id-ID")}{" "}
-                                    Toko
-                                  </span>
-                                </td>
-
-                                <td className="whitespace-nowrap px-4 py-3.5">
-                                  <div className="text-sm font-black text-zinc-900">
-                                    {row.total_shipment.toLocaleString("id-ID")}{" "}
-                                    Shipment
-                                  </div>
-                                  <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] font-bold text-zinc-500">
-                                    {row.ds_shipment > 0 ? (
-                                      <span>DS: {row.ds_shipment}</span>
-                                    ) : null}
-                                    {row.ds_shipment > 0 &&
-                                    row.reg_shipment > 0 ? (
-                                      <span>&bull;</span>
-                                    ) : null}
-                                    {row.reg_shipment > 0 ? (
-                                      <span>REG: {row.reg_shipment}</span>
-                                    ) : null}
-                                    {row.first_jam || row.last_jam ? (
-                                      <span className="ml-1 inline-flex items-center gap-0.5 rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[10px] text-zinc-700">
-                                        <Clock className="h-2.5 w-2.5 text-[#00529B]" />
-                                        {formatJamRange(
-                                          row.first_jam,
-                                          row.last_jam
-                                        )}
-                                      </span>
-                                    ) : null}
-                                  </div>
-                                </td>
-
-                                <td className="whitespace-nowrap px-4 py-3.5">
-                                  <div className="flex flex-wrap items-center gap-1.5">
-                                    <Badge
-                                      variant={
-                                        row.pending_shipment > 0
-                                          ? "danger"
-                                          : "success"
-                                      }
-                                    >
-                                      {row.pending_shipment} Pending
-                                    </Badge>
-                                    {row.selesai_shipment > 0 ? (
-                                      <Badge variant="success">
-                                        {row.selesai_shipment} Selesai
-                                      </Badge>
-                                    ) : null}
-                                  </div>
-                                </td>
-
-                                <td className="whitespace-nowrap px-4 py-3.5">
-                                  <Badge
-                                    variant={getSlaBadgeVariant(row.max_sla)}
-                                  >
-                                    {row.max_sla ?? "-"}
-                                  </Badge>
-                                </td>
-
-                                <td className="whitespace-nowrap px-4 py-3.5">
-                                  {row.pic && row.pic !== "BELUM DIPETAKAN" ? (
-                                    <span className="text-xs font-extrabold text-zinc-900">
-                                      {row.pic}
-                                    </span>
-                                  ) : (
-                                    <Badge variant="warning">
-                                      Belum Dipetakan
-                                    </Badge>
-                                  )}
-                                </td>
-
-                                <td className="whitespace-nowrap px-4 py-3.5 text-right">
-                                  <div className="inline-flex items-center justify-end gap-1.5">
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setWaChatTanggal(cfg.tanggal);
-                                        setWaChatTarget({
-                                          mode: "ac",
-                                          cabang: row.cabang,
-                                          namaAc: row.nama_ac,
-                                          noAc: row.no_ac,
-                                          totalToko: row.total_toko,
-                                          totalShipment: row.total_shipment,
-                                          totalPending: row.pending_shipment,
-                                          totalSelesai: row.selesai_shipment,
-                                          jumlahDs: row.ds_shipment,
-                                          jumlahReg: row.reg_shipment,
-                                          slaTerberat: row.max_sla,
-                                          tarikanTerbaru:
-                                            cfg.sectionLatestPullJam,
-                                        });
-                                      }}
-                                      title={`Chat WA ke AC ${row.nama_ac}`}
-                                      className="inline-flex items-center gap-1 rounded-lg border-2 border-zinc-900 bg-[#25D366] px-2.5 py-1 text-xs font-black text-zinc-950 shadow-[2px_2px_0px_#18181B] hover:bg-[#1EBE5D] cursor-pointer"
-                                    >
-                                      <MessageCircle className="h-3.5 w-3.5" />
-                                      Chat AC
-                                    </button>
-                                    <span className="inline-flex items-center gap-1 rounded-lg border-2 border-zinc-900 bg-[#FFD100] px-2.5 py-1 text-xs font-black text-zinc-900 shadow-[2px_2px_0px_#18181B]">
-                                      <Eye className="h-3.5 w-3.5" />
-                                      Buka
-                                    </span>
-                                  </div>
-                                </td>
-                              </tr>
-                            ))
+                            <>
+                              {activeAcRows.map((row) => renderAcRow(row))}
+                              {renderDoneToggleRow(8, doneAcRows.length, "AC")}
+                              {isDoneOpen &&
+                                doneAcRows.map((row) => renderAcRow(row, true))}
+                            </>
                           )}
                         </tbody>
                       </table>
@@ -976,156 +1524,20 @@ export function MonitoringDashboard({
                               onReset={handleResetFilters}
                             />
                           ) : (
-                            cfg.sectionStoreRows.map((row) => (
-                              <tr
-                                key={`${cfg.tanggal}::${row.cabang}::${row.kode_toko}`}
-                                onClick={() => {
-                                  setSelectedGroupTanggal(cfg.tanggal);
-                                  setSelectedGroup({
-                                    mode: "store",
-                                    title: `${row.kode_toko} - ${row.nama_toko}`,
-                                    cabang: row.cabang,
-                                    pic: row.pic,
-                                    kode_toko: row.kode_toko,
-                                    nama_ac: row.nama_ac,
-                                    no_ac: row.no_ac,
-                                    nama_am: row.nama_am,
-                                    no_am: row.no_am,
-                                    total_shipment: row.total_shipment,
-                                    pending_shipment: row.pending_shipment,
-                                  });
-                                }}
-                                className="cursor-pointer transition-colors hover:bg-[#FFF8D6]"
-                              >
-                                <td className="px-4 py-3.5">
-                                  <div className="font-black text-zinc-900">
-                                    <span className="font-mono text-[#00529B]">
-                                      {row.kode_toko}
-                                    </span>{" "}
-                                    &ndash; {row.nama_toko}
-                                  </div>
-                                  <div className="text-xs font-bold text-zinc-500">
-                                    {row.cabang}
-                                  </div>
-                                </td>
-
-                                <td className="px-4 py-3.5">
-                                  <div className="text-xs font-extrabold text-zinc-900">
-                                    AC: {row.nama_ac}
-                                  </div>
-                                  <div className="text-xs font-semibold text-zinc-500">
-                                    AM: {row.nama_am}
-                                  </div>
-                                </td>
-
-                                <td className="whitespace-nowrap px-4 py-3.5">
-                                  <div className="text-sm font-black text-zinc-900">
-                                    {row.total_shipment.toLocaleString("id-ID")}{" "}
-                                    Shipment
-                                  </div>
-                                  <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] font-bold text-zinc-500">
-                                    {row.ds_shipment > 0 ? (
-                                      <span>DS: {row.ds_shipment}</span>
-                                    ) : null}
-                                    {row.ds_shipment > 0 &&
-                                    row.reg_shipment > 0 ? (
-                                      <span>&bull;</span>
-                                    ) : null}
-                                    {row.reg_shipment > 0 ? (
-                                      <span>REG: {row.reg_shipment}</span>
-                                    ) : null}
-                                    {row.first_jam || row.last_jam ? (
-                                      <span className="ml-1 inline-flex items-center gap-0.5 rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[10px] text-zinc-700">
-                                        <Clock className="h-2.5 w-2.5 text-[#00529B]" />
-                                        {formatJamRange(
-                                          row.first_jam,
-                                          row.last_jam
-                                        )}
-                                      </span>
-                                    ) : null}
-                                  </div>
-                                </td>
-
-                                <td className="whitespace-nowrap px-4 py-3.5">
-                                  <div className="flex flex-wrap items-center gap-1.5">
-                                    <Badge
-                                      variant={
-                                        row.pending_shipment > 0
-                                          ? "danger"
-                                          : "success"
-                                      }
-                                    >
-                                      {row.pending_shipment} Pending
-                                    </Badge>
-                                    {row.selesai_shipment > 0 ? (
-                                      <Badge variant="success">
-                                        {row.selesai_shipment} Selesai
-                                      </Badge>
-                                    ) : null}
-                                  </div>
-                                </td>
-
-                                <td className="whitespace-nowrap px-4 py-3.5">
-                                  <Badge
-                                    variant={getSlaBadgeVariant(row.max_sla)}
-                                  >
-                                    {row.max_sla ?? "-"}
-                                  </Badge>
-                                </td>
-
-                                <td className="whitespace-nowrap px-4 py-3.5">
-                                  {row.pic && row.pic !== "BELUM DIPETAKAN" ? (
-                                    <span className="text-xs font-extrabold text-zinc-900">
-                                      {row.pic}
-                                    </span>
-                                  ) : (
-                                    <Badge variant="warning">
-                                      Belum Dipetakan
-                                    </Badge>
-                                  )}
-                                </td>
-
-                                <td className="whitespace-nowrap px-4 py-3.5 text-right">
-                                  <div className="inline-flex items-center justify-end gap-1.5">
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setWaChatTanggal(cfg.tanggal);
-                                        setWaChatTarget({
-                                          mode: "store",
-                                          cabang: row.cabang,
-                                          namaAc: row.nama_ac,
-                                          noAc: row.no_ac,
-                                          namaAm: row.nama_am,
-                                          noAm: row.no_am,
-                                          kodeToko: row.kode_toko,
-                                          namaToko: row.nama_toko,
-                                          totalToko: 1,
-                                          totalShipment: row.total_shipment,
-                                          totalPending: row.pending_shipment,
-                                          totalSelesai: row.selesai_shipment,
-                                          jumlahDs: row.ds_shipment,
-                                          jumlahReg: row.reg_shipment,
-                                          slaTerberat: row.max_sla,
-                                          tarikanTerbaru:
-                                            cfg.sectionLatestPullJam,
-                                        });
-                                      }}
-                                      title={`Chat WA ke AC ${row.nama_ac} untuk toko ${row.kode_toko}`}
-                                      className="inline-flex items-center gap-1 rounded-lg border-2 border-zinc-900 bg-[#25D366] px-2.5 py-1 text-xs font-black text-zinc-950 shadow-[2px_2px_0px_#18181B] hover:bg-[#1EBE5D] cursor-pointer"
-                                    >
-                                      <MessageCircle className="h-3.5 w-3.5" />
-                                      Chat AC
-                                    </button>
-                                    <span className="inline-flex items-center gap-1 rounded-lg border-2 border-zinc-900 bg-[#FFD100] px-2.5 py-1 text-xs font-black text-zinc-900 shadow-[2px_2px_0px_#18181B]">
-                                      <Eye className="h-3.5 w-3.5" />
-                                      Buka
-                                    </span>
-                                  </div>
-                                </td>
-                              </tr>
-                            ))
+                            <>
+                              {activeStoreRows.map((row) =>
+                                renderStoreRow(row)
+                              )}
+                              {renderDoneToggleRow(
+                                7,
+                                doneStoreRows.length,
+                                "toko"
+                              )}
+                              {isDoneOpen &&
+                                doneStoreRows.map((row) =>
+                                  renderStoreRow(row, true)
+                                )}
+                            </>
                           )}
                         </tbody>
                       </table>
@@ -1161,241 +1573,20 @@ export function MonitoringDashboard({
                               onReset={handleResetFilters}
                             />
                           ) : (
-                            cfg.sectionTickets.map((row, idx) => {
-                              const isSelected =
-                                drawerQueue !== null &&
-                                drawerQueue.tickets[drawerQueue.index]?.id ===
-                                  row.id;
-                              const updateSource = parseTicketUpdateSource(
-                                row.updated_by
-                              );
-                              const kendalaParsed = parseKendalaTag(
-                                row.kendala
-                              );
-                              return (
-                                <tr
-                                  key={row.id}
-                                  onClick={() =>
-                                    setDrawerQueue({
-                                      tickets: cfg.sectionTickets,
-                                      index: idx,
-                                    })
-                                  }
-                                  className={`cursor-pointer transition-colors ${
-                                    isSelected
-                                      ? "bg-[#FFD100]/40"
-                                      : "hover:bg-[#FFF8D6]"
-                                  }`}
-                                >
-                                  <td
-                                    className="whitespace-nowrap px-3.5 py-3 align-top"
-                                    title={
-                                      row.jam_history &&
-                                      row.jam_history.length > 0
-                                        ? `Muncul di pembaruan jam: ${row.jam_history.map(formatJamColon).join(", ")}`
-                                        : undefined
-                                    }
-                                  >
-                                    <div className="flex items-center gap-1.5">
-                                      <span className="inline-flex items-center gap-1 rounded-md border border-zinc-900 bg-[#FFFDF5] px-2 py-0.5 font-mono text-xs font-black text-zinc-900">
-                                        <Clock className="h-3 w-3 text-[#00529B]" />
-                                        {formatJamRange(
-                                          row.first_jam,
-                                          row.last_jam,
-                                          row.jam
-                                        )}
-                                      </span>
-                                      <Badge
-                                        variant={
-                                          row.tipe === "DS" ? "info" : "neutral"
-                                        }
-                                      >
-                                        {row.tipe}
-                                      </Badge>
-                                    </div>
-                                    <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px] font-bold">
-                                      {row.jam_count && row.jam_count > 1 ? (
-                                        <span className="rounded bg-[#DBEAFE] px-1.5 py-0.5 text-[#00529B]">
-                                          {row.jam_count}x muncul
-                                        </span>
-                                      ) : null}
-                                      {row.is_in_latest_pull === false &&
-                                      row.latest_pull_jam ? (
-                                        <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-900">
-                                          Hilang di{" "}
-                                          {formatJamColon(row.latest_pull_jam)}
-                                        </span>
-                                      ) : null}
-                                    </div>
-                                  </td>
-
-                                  <td className="px-3.5 py-3 align-top">
-                                    <div className="font-black text-zinc-900">
-                                      {row.nama_ac ?? "-"}
-                                    </div>
-                                    {row.no_ac ? (
-                                      <button
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          setWaChatTanggal(cfg.tanggal);
-                                          setWaChatTarget({
-                                            mode: "ticket",
-                                            cabang: row.cabang ?? "-",
-                                            namaAc: row.nama_ac ?? "AC",
-                                            noAc: row.no_ac,
-                                            namaAm: row.nama_am,
-                                            noAm: row.no_am,
-                                            kodeToko: row.kode_toko,
-                                            namaToko: row.nama_toko,
-                                            tarikanTerbaru:
-                                              row.latest_pull_jam ?? row.jam,
-                                            ticket: row,
-                                          });
-                                        }}
-                                        className="mt-1 inline-flex items-center gap-1 rounded-md border border-zinc-900 bg-[#25D366] px-2 py-0.5 text-[10px] font-black text-zinc-950 hover:bg-[#1EBE5D] cursor-pointer"
-                                      >
-                                        <MessageCircle className="h-3 w-3" />
-                                        Chat AC
-                                      </button>
-                                    ) : null}
-                                  </td>
-
-                                  <td className="px-3.5 py-3 align-top">
-                                    <div className="font-extrabold text-zinc-900">
-                                      <span className="font-mono text-[#00529B]">
-                                        {row.kode_toko ?? "-"}
-                                      </span>{" "}
-                                      <span className="font-semibold text-zinc-700">
-                                        {row.nama_toko ?? ""}
-                                      </span>
-                                    </div>
-                                    <div className="text-xs font-semibold text-zinc-500">
-                                      {row.cabang ?? "-"}
-                                    </div>
-                                  </td>
-
-                                  <td className="whitespace-nowrap px-3.5 py-3 align-top">
-                                    <div className="font-mono text-xs font-black text-zinc-900">
-                                      {row.shipment}
-                                    </div>
-                                    <div className="mt-0.5 text-[11px] font-semibold text-zinc-500">
-                                      {row.status_order_pusat ??
-                                        row.nama_konsumen ??
-                                        "-"}
-                                    </div>
-                                  </td>
-
-                                  <td className="whitespace-nowrap px-3.5 py-3 align-top">
-                                    <Badge
-                                      variant={getSlaBadgeVariant(row.sla)}
-                                    >
-                                      {row.sla ?? "-"}
-                                    </Badge>
-                                  </td>
-
-                                  <td className="whitespace-nowrap px-3.5 py-3 align-top">
-                                    <div className="space-y-1">
-                                      <div className="flex flex-wrap items-center gap-1">
-                                        <Badge
-                                          variant={getStatusBadgeVariant(
-                                            row.status
-                                          )}
-                                        >
-                                          {row.status}
-                                        </Badge>
-                                        {updateSource.kind === "TOKO" ? (
-                                          <span
-                                            title={updateSource.raw}
-                                            className="inline-flex items-center rounded-md border border-emerald-700 bg-emerald-100 px-1.5 py-0.5 text-[10px] font-black text-emerald-900"
-                                          >
-                                            Toko
-                                          </span>
-                                        ) : updateSource.kind === "AC" ||
-                                          updateSource.kind === "AM" ? (
-                                          <span
-                                            title={updateSource.raw}
-                                            className="inline-flex items-center rounded-md border border-blue-700 bg-blue-100 px-1.5 py-0.5 text-[10px] font-black text-blue-900"
-                                          >
-                                            {updateSource.kind}
-                                          </span>
-                                        ) : null}
-                                      </div>
-                                      {row.pic ? (
-                                        <span className="block text-[11px] font-extrabold text-zinc-700">
-                                          PIC: {row.pic}
-                                        </span>
-                                      ) : (
-                                        <span className="block text-[11px] font-bold text-amber-700">
-                                          PIC Belum Dipetakan
-                                        </span>
-                                      )}
-                                    </div>
-                                  </td>
-
-                                  <td className="max-w-[240px] px-3.5 py-3 align-top">
-                                    <div className="space-y-0.5">
-                                      {kendalaParsed.tag ||
-                                      row.grouping ||
-                                      row.kondisi_motor ? (
-                                        <div className="flex flex-wrap items-center gap-1">
-                                          {kendalaParsed.tag ? (
-                                            <span
-                                              className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-black ${
-                                                kendalaParsed.tag ===
-                                                "REQ BATAL"
-                                                  ? "bg-[#E31E24] text-white"
-                                                  : kendalaParsed.tag ===
-                                                      "AKAN DIKIRIM"
-                                                    ? "bg-emerald-700 text-white"
-                                                    : "bg-zinc-200 text-zinc-900"
-                                              }`}
-                                            >
-                                              {kendalaParsed.tag}
-                                            </span>
-                                          ) : null}
-                                          {row.grouping ? (
-                                            <span
-                                              title={`Grouping: ${row.grouping}`}
-                                              className="max-w-[160px] truncate rounded border border-zinc-300 bg-zinc-50 px-1.5 py-0.5 text-[10px] font-bold text-zinc-700"
-                                            >
-                                              {row.grouping}
-                                            </span>
-                                          ) : null}
-                                        </div>
-                                      ) : null}
-                                      {kendalaParsed.cleanText ? (
-                                        <p
-                                          className="truncate text-xs font-medium text-zinc-800"
-                                          title={row.kendala ?? ""}
-                                        >
-                                          {kendalaParsed.cleanText}
-                                        </p>
-                                      ) : !kendalaParsed.tag ? (
-                                        <span className="text-xs italic text-zinc-400">
-                                          Klik untuk isi...
-                                        </span>
-                                      ) : null}
-                                      {row.updated_by ? (
-                                        <span
-                                          className={`block truncate text-[10px] font-bold ${
-                                            updateSource.kind === "TOKO"
-                                              ? "text-emerald-700"
-                                              : updateSource.kind === "AC" ||
-                                                  updateSource.kind === "AM"
-                                                ? "text-[#00529B]"
-                                                : "text-zinc-400"
-                                          }`}
-                                          title={row.updated_by}
-                                        >
-                                          Oleh {row.updated_by}
-                                        </span>
-                                      ) : null}
-                                    </div>
-                                  </td>
-                                </tr>
-                              );
-                            })
+                            <>
+                              {activeShipmentRows.map(({ row, idx }) =>
+                                renderShipmentRow(row, idx)
+                              )}
+                              {renderDoneToggleRow(
+                                7,
+                                doneShipmentRows.length,
+                                "shipment"
+                              )}
+                              {isDoneOpen &&
+                                doneShipmentRows.map(({ row, idx }) =>
+                                  renderShipmentRow(row, idx, true)
+                                )}
+                            </>
                           )}
                         </tbody>
                       </table>

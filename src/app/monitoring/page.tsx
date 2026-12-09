@@ -8,7 +8,7 @@ import { PageLoader } from "@/components/ui/page-loader";
 import { getSession } from "@/lib/auth/session";
 import { getInitialDashboardData } from "@/lib/dashboard/queries";
 import { translateErrorToFriendly } from "@/lib/error-messages";
-import { getPicDirectoryAndProfile } from "@/lib/pic/profile";
+import { getMyPicQuickProfile } from "@/lib/pic/profile";
 
 interface MonitoringPageProps {
   searchParams: Promise<{ pic?: string; sla?: string; error?: string }>;
@@ -26,14 +26,14 @@ async function MonitoringPageContent({ searchParams }: MonitoringPageProps) {
   const urlPic = resolvedParams.pic?.trim() || "";
   const initialSla = resolvedParams.sla?.trim() || "ALL";
 
-  let profileData: Awaited<ReturnType<typeof getPicDirectoryAndProfile>>["myProfile"] = null;
+  let profileData: Awaited<ReturnType<typeof getMyPicQuickProfile>> = null;
   try {
-    const res = await getPicDirectoryAndProfile(session.userId);
-    profileData = res.myProfile;
+    profileData = await getMyPicQuickProfile(session.userId);
   } catch {
     // Gunakan default jika profil belum termuat
   }
 
+  const initialViewMode = profileData?.preferensi.default_monitoring_view ?? "ac";
   const initialPic =
     urlPic ||
     (profileData?.preferensi.auto_filter_my_pic ? session.nama : "ALL");
@@ -43,7 +43,7 @@ async function MonitoringPageContent({ searchParams }: MonitoringPageProps) {
   let loadError: ReturnType<typeof translateErrorToFriendly> | null = null;
 
   try {
-    initialData = await getInitialDashboardData(initialPic);
+    initialData = await getInitialDashboardData(initialPic, initialViewMode);
   } catch (err) {
     loadError = translateErrorToFriendly(err, "memuat halaman monitoring");
   }

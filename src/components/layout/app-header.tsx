@@ -132,6 +132,7 @@ export function AppHeader({
                   <Link
                     key={item.key}
                     href={item.href}
+                    prefetch={true}
                     className={cn(
                       "inline-flex items-center gap-1.5 rounded-xl border-2 px-3 py-2 text-sm font-bold transition-all",
                       item.isActive

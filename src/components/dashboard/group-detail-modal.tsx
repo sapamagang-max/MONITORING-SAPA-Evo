@@ -58,11 +58,16 @@ interface GroupDetailModalProps {
   onOpenWaChat?: (waTarget: WaChatTarget) => void;
 }
 
+function isFinishedTicketStatus(status: string | null | undefined): boolean {
+  const s = (status ?? "").trim().toLowerCase();
+  return s === "selesai" || s === "done" || s === "closed";
+}
+
 function getStatusVariant(
   status: string
 ): "danger" | "warning" | "info" | "success" | "neutral" {
   const s = status.toLowerCase();
-  if (s === "selesai" || s === "done" || s === "closed") return "success";
+  if (isFinishedTicketStatus(s)) return "success";
   if (s === "belum") return "danger";
   if (s.includes("eskalasi")) return "warning";
   if (s.includes("proses") || s.includes("menunggu")) return "info";
@@ -122,7 +127,7 @@ function CopyMiniButton({
 export function GroupDetailModal({
   target,
   filters,
-  hideSampaiTujuan = true,
+  hideSampaiTujuan = false,
   refreshTrigger,
   onClose,
   onSelectTicketForEdit,
@@ -186,6 +191,10 @@ function GroupDetailModalInner({
   const [error, setError] = useState<FriendlyError | null>(null);
   const [detailedMode, setDetailedMode] = useState(target.mode === "store");
   const [expandedStores, setExpandedStores] = useState<Set<string>>(new Set());
+  const [showCompletedStores, setShowCompletedStores] = useState(false);
+  const [showCompletedTicketsByStore, setShowCompletedTicketsByStore] = useState<
+    Set<string>
+  >(new Set());
   const [copiedWa, setCopiedWa] = useState(false);
 
   useEffect(() => {
@@ -277,6 +286,15 @@ function GroupDetailModalInner({
 
   function toggleStore(code: string) {
     setExpandedStores((prev) => {
+      const next = new Set(prev);
+      if (next.has(code)) next.delete(code);
+      else next.add(code);
+      return next;
+    });
+  }
+
+  function toggleCompletedTicketsInStore(code: string) {
+    setShowCompletedTicketsByStore((prev) => {
       const next = new Set(prev);
       if (next.has(code)) next.delete(code);
       else next.add(code);
@@ -487,10 +505,34 @@ function GroupDetailModalInner({
               Tidak ada rincian shipment yang ditemukan untuk filter ini.
             </div>
           ) : (
-            stores.map((store) => {
-              const isExpanded = expandedStores.has(store.kode_toko);
+            (() => {
+              const activeStores = stores.filter(
+                (s) => s.pending_shipment > 0
+              );
+              const completedStores = stores.filter(
+                (s) => s.pending_shipment === 0
+              );
 
-              return (
+              const renderStoreCard = (store: StoreGroupDetail) => {
+                const isExpanded = expandedStores.has(store.kode_toko);
+                const activeTickets = store.tickets.filter(
+                  (t) => !isFinishedTicketStatus(t.status)
+                );
+                const finishedTickets = store.tickets.filter((t) =>
+                  isFinishedTicketStatus(t.status)
+                );
+                const hasMixedStatuses =
+                  activeTickets.length > 0 && finishedTickets.length > 0;
+                const showFinishedTickets = showCompletedTicketsByStore.has(
+                  store.kode_toko
+                );
+                const visibleTickets = hasMixedStatuses
+                  ? showFinishedTickets
+                    ? [...activeTickets, ...finishedTickets]
+                    : activeTickets
+                  : store.tickets;
+
+                return (
                 <div
                   key={store.kode_toko}
                   className="overflow-hidden rounded-xl border-2 border-zinc-900 bg-white shadow-[2px_2px_0px_#18181B]"
@@ -567,7 +609,7 @@ function GroupDetailModalInner({
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-zinc-200">
-                            {store.tickets.map((t) => {
+                            {visibleTickets.map((t) => {
                               const updSrc = parseTicketUpdateSource(t.updated_by);
                               const kndTag = parseKendalaTag(t.kendala);
                               return (
@@ -694,6 +736,30 @@ function GroupDetailModalInner({
                               </tr>
                               );
                             })}
+                            {hasMixedStatuses ? (
+                              <tr className="bg-emerald-50/70">
+                                <td colSpan={6} className="px-3 py-2">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      toggleCompletedTicketsInStore(
+                                        store.kode_toko
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1.5 text-xs font-extrabold text-emerald-900 hover:underline cursor-pointer"
+                                  >
+                                    {showFinishedTickets ? (
+                                      <ChevronDown className="h-3.5 w-3.5" />
+                                    ) : (
+                                      <ChevronRight className="h-3.5 w-3.5" />
+                                    )}
+                                    {showFinishedTickets
+                                      ? `Sembunyikan ${finishedTickets.length} shipment selesai`
+                                      : `Tampilkan ${finishedTickets.length} shipment sudah diselesaikan (diminimalkan)`}
+                                  </button>
+                                </td>
+                              </tr>
+                            ) : null}
                           </tbody>
                         </table>
                       </div>
@@ -701,7 +767,44 @@ function GroupDetailModalInner({
                   ) : null}
                 </div>
               );
-            })
+              };
+
+              return (
+                <>
+                  {activeStores.map(renderStoreCard)}
+                  {completedStores.length > 0 ? (
+                    <div className="rounded-xl border-2 border-dashed border-emerald-700 bg-emerald-50/60 p-3 space-y-2.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setShowCompletedStores((prev) => !prev)
+                        }
+                        className="flex w-full items-center justify-between gap-2 text-left text-xs font-black uppercase tracking-wide text-emerald-900 cursor-pointer"
+                      >
+                        <span className="inline-flex items-center gap-1.5">
+                          {showCompletedStores ? (
+                            <ChevronDown className="h-4 w-4" />
+                          ) : (
+                            <ChevronRight className="h-4 w-4" />
+                          )}
+                          Toko Sudah Selesai Semua ({completedStores.length} toko)
+                        </span>
+                        <span className="text-[11px] font-bold normal-case text-emerald-800">
+                          {showCompletedStores
+                            ? "Klik untuk minimize"
+                            : "Klik untuk lihat"}
+                        </span>
+                      </button>
+                      {showCompletedStores ? (
+                        <div className="space-y-2.5">
+                          {completedStores.map(renderStoreCard)}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </>
+              );
+            })()
           )}
         </div>
 

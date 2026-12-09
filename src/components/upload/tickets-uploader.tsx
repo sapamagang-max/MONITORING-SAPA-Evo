@@ -20,6 +20,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { InfoPopup } from "@/components/ui/info-popup";
+import { clearDeviceCacheByPrefix } from "@/lib/device-cache";
 import type { FriendlyError } from "@/lib/error-messages";
 import { HELP_CONTENT } from "@/lib/help-content";
 import {
@@ -303,6 +304,8 @@ export function TicketsUploader({
         if (data.jam) savedJam = data.jam;
       }
 
+      clearDeviceCacheByPrefix("mon:");
+      clearDeviceCacheByPrefix("yest:");
       setSummary({
         totalRawRows: parseResult.totalRawRows,
         uniqueRowsSent: rows.length,

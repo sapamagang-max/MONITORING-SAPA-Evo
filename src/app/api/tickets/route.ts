@@ -67,7 +67,7 @@ export async function GET(request: Request) {
     const pic = searchParams.get("pic")?.trim() || "ALL";
     const source = searchParams.get("source")?.trim() || "ALL";
     const q = searchParams.get("q")?.trim() || "";
-    const hideSampaiTujuan = searchParams.get("hideSampaiTujuan") !== "0";
+    const hideSampaiTujuan = searchParams.get("hideSampaiTujuan") === "1";
 
     const rawPage = Number(searchParams.get("page") ?? "1");
     const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;

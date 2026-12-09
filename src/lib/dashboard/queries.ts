@@ -51,7 +51,8 @@ export interface InitialDashboardData {
 }
 
 export async function getInitialDashboardData(
-  initialPic: string = "ALL"
+  initialPic: string = "ALL",
+  initialViewMode: "ac" | "store" | "shipment" = "ac"
 ): Promise<InitialDashboardData> {
   const tanggal = getTodayDateWIB();
   const pageSize = 25;
@@ -63,8 +64,7 @@ export async function getInitialDashboardData(
       "id, tanggal, jam, tipe, shipment, kode_toko, nama_toko, cabang, region, nama_konsumen, payment, status_order_pusat, order_type, ship_date, ship_hour, sla, nama_ac, no_ac, nama_am, no_am, pod_ac, apv_am, pic, status, kondisi_motor, jumlah_personil, nama_pejabat, kendala, grouping, status_konfirmasi_toko, input_pusat_bantuan, kategori_pusat_bantuan, input_admin_tools, gli, updated_by, updated_at",
       { count: "exact" }
     )
-    .eq("tanggal", tanggal)
-    .or("status_order_pusat.is.null,status_order_pusat.not.ilike.sampai tujuan");
+    .eq("tanggal", tanggal);
 
   if (initialPic && initialPic !== "ALL") {
     if (initialPic === "Belum Dipetakan") {
@@ -75,17 +75,19 @@ export async function getInitialDashboardData(
   }
 
   const [ticketsRes, initialRecapRes, dropdownRes, usersRes] = await Promise.all([
-    ticketsQuery
-      .order("jam", { ascending: false })
-      .order("nama_ac", { ascending: true })
-      .order("kode_toko", { ascending: true })
-      .order("shipment", { ascending: true })
-      .range(0, pageSize - 1),
+    initialViewMode === "shipment"
+      ? ticketsQuery
+          .order("jam", { ascending: false })
+          .order("nama_ac", { ascending: true })
+          .order("kode_toko", { ascending: true })
+          .order("shipment", { ascending: true })
+          .range(0, pageSize - 1)
+      : Promise.resolve({ data: [], count: 0, error: null }),
     supabase.rpc("get_pic_recap", {
       p_tanggal: tanggal,
       p_tipe: null,
       p_jam: null,
-      p_hide_sampai_tujuan: true,
+      p_hide_sampai_tujuan: false,
     }),
     supabase
       .from("dropdown_options")
