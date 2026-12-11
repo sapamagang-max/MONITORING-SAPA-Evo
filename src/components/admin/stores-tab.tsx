@@ -189,7 +189,7 @@ export function StoresTab({ branchNames }: StoresTabProps) {
     <div className="space-y-3.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <InfoPopup content={HELP_CONTENT.adminStores} buttonLabel="Info" />
-        <Link href="/upload">
+        <Link href="/upload/" prefetch={false}>
           <Button variant="yellow" size="sm">
             <Upload className="h-3.5 w-3.5" />
             Import Kontak Bulanan

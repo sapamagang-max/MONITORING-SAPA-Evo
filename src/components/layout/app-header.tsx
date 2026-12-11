@@ -110,7 +110,7 @@ export function AppHeader({
     <header className="sticky top-0 z-30 border-b-2 border-zinc-900 bg-white">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
         <div className="flex flex-wrap items-center gap-4 sm:gap-6">
-          <Link href="/" className="flex items-center gap-2.5">
+          <Link href="/" prefetch={false} className="flex items-center gap-2.5">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/logos/alfamart-logo.png"
@@ -138,7 +138,7 @@ export function AppHeader({
                   <Link
                     key={item.key}
                     href={item.href}
-                    prefetch={true}
+                    prefetch={false}
                     className={cn(
                       "inline-flex items-center gap-1.5 rounded-xl border-2 px-3 py-2 text-sm font-bold transition-all",
                       item.isActive
@@ -157,6 +157,7 @@ export function AppHeader({
         <div className="flex items-center gap-2.5">
           <Link
             href="/profil/"
+            prefetch={false}
             title="Buka Profil & Settingan Pribadi Saya"
             className="flex items-center gap-2 rounded-xl border-2 border-zinc-900 bg-[#FFFDF5] px-3 py-1.5 transition-colors hover:bg-[#FFF8D6]"
           >

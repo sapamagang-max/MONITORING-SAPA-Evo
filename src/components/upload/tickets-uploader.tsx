@@ -566,7 +566,7 @@ export function TicketsUploader({
                   Ubah Jam &amp; Upload Ulang
                 </Button>
               ) : null}
-              <Link href="/monitoring">
+              <Link href="/monitoring/" prefetch={false}>
                 <Button
                   size="sm"
                   variant={

@@ -674,7 +674,7 @@ export function MonitoringDashboard({
             content={HELP_CONTENT.dashboard}
             buttonLabel="Cara Pakai"
           />
-          <Link href="/upload">
+          <Link href="/upload/" prefetch={false}>
             <Button size="sm">
               <Upload className="h-4 w-4" />
               Upload Data Baru
@@ -1822,7 +1822,7 @@ function EmptyTableRow({
           <Button variant="outline" size="sm" onClick={onReset}>
             Reset Filter
           </Button>
-          <Link href="/upload">
+          <Link href="/upload/" prefetch={false}>
             <Button variant="outline" size="sm">
               Upload Data
             </Button>

@@ -107,13 +107,13 @@ export function PicBentoGrid({
             content={HELP_CONTENT.bentoHome}
             buttonLabel="Info Kotak Bento"
           />
-          <Link href="/profil">
+          <Link href="/profil/" prefetch={false}>
             <Button size="sm" variant="outline">
               <UserCheck className="h-4 w-4" />
               Profil &amp; Settingan
             </Button>
           </Link>
-          <Link href="/monitoring">
+          <Link href="/monitoring/" prefetch={false}>
             <Button size="sm">
               <Activity className="h-4 w-4" />
               Buka Monitoring
@@ -172,7 +172,8 @@ export function PicBentoGrid({
           </div>
 
           <Link
-            href={`/monitoring?pic=${encodeURIComponent(summary.picName)}`}
+            href={`/monitoring/?pic=${encodeURIComponent(summary.picName)}`}
+            prefetch={false}
             className="mt-5 inline-flex h-10 items-center justify-center gap-2 rounded-xl border-2 border-zinc-900 bg-[#FFD100] px-4 text-sm font-black text-zinc-900 shadow-[2px_2px_0px_#18181B] transition-all hover:bg-[#F2C600] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none"
           >
             <span>Buka Monitoring Saya</span>
@@ -249,7 +250,7 @@ export function PicBentoGrid({
               const isOver12 = item.sla.startsWith("7.");
               const isOver6 = item.sla.startsWith("6.");
               const isMid = item.sla.startsWith("5.") || item.sla.startsWith("4.");
-              const targetHref = `/monitoring?pic=${encodeURIComponent(
+              const targetHref = `/monitoring/?pic=${encodeURIComponent(
                 summary.picName
               )}&sla=${encodeURIComponent(item.sla)}`;
 
@@ -258,6 +259,7 @@ export function PicBentoGrid({
                   <Link
                     key={item.sla}
                     href={targetHref}
+                    prefetch={false}
                     className={`flex items-center justify-between rounded-xl border-2 border-zinc-900 px-3.5 py-2.5 transition-transform hover:-translate-y-0.5 ${
                       item.pendingCount > 0
                         ? "bg-[#E31E24] text-white shadow-[2px_2px_0px_#18181B]"
@@ -302,6 +304,7 @@ export function PicBentoGrid({
                 <Link
                   key={item.sla}
                   href={targetHref}
+                  prefetch={false}
                   className="flex items-center justify-between rounded-lg border border-zinc-200 bg-[#FFFDF5] px-3 py-1.5 text-xs transition-colors hover:border-zinc-900 hover:bg-[#FFF8D6]"
                 >
                   <span className="font-bold text-zinc-800">{item.sla}</span>
@@ -344,20 +347,20 @@ export function PicBentoGrid({
           </div>
 
           <div className="mt-3 flex flex-wrap gap-2">
-            <Link href="/monitoring">
+            <Link href="/monitoring/" prefetch={false}>
               <Button variant="outline" size="sm">
                 <Activity className="h-3.5 w-3.5" />
                 Semua Monitoring
               </Button>
             </Link>
-            <Link href="/upload">
+            <Link href="/upload/" prefetch={false}>
               <Button variant="outline" size="sm">
                 <Upload className="h-3.5 w-3.5" />
                 Upload Data
               </Button>
             </Link>
             {userRole === "super_admin" ? (
-              <Link href="/admin?tab=branches">
+              <Link href="/admin/?tab=branches" prefetch={false}>
                 <Button variant="outline" size="sm">
                   <GitBranch className="h-3.5 w-3.5" />
                   Pembagian Cabang
