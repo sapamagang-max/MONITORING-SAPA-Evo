@@ -11,6 +11,9 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  ExternalLink,
+  FolderTree,
+  Image as ImageIcon,
   Inbox,
   Loader2,
   PackageCheck,
@@ -18,7 +21,9 @@ import {
   RefreshCw,
   RotateCcw,
   Search,
+  ShieldCheck,
   Truck,
+  X,
 } from "lucide-react";
 import { AlertBanner } from "@/components/ui/alert-banner";
 import { Badge } from "@/components/ui/badge";
@@ -98,6 +103,8 @@ export function SpecialRequestsWorkspace({
 
   const [processingId, setProcessingId] = useState<number | null>(null);
   const [copiedId, setCopiedId] = useState<number | null>(null);
+  const [previewProofItem, setPreviewProofItem] =
+    useState<SpecialRequestItem | null>(null);
   const [toast, setToast] = useState<{
     message: string;
     tone: "success" | "error";
@@ -791,6 +798,42 @@ export function SpecialRequestsWorkspace({
                             </span>
                           )}
                         </p>
+                        {/* Penanda Bukti Gambar Google Drive / Persetujuan Otorisasi */}
+                        {item.proof &&
+                          (item.proof.hasImage ||
+                            item.proof.approvedWithoutImage) && (
+                            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                              {item.proof.hasImage && (
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewProofItem(item)}
+                                  className="inline-flex items-center gap-1 rounded-lg border-2 border-zinc-900 bg-[#DBEAFE] px-2 py-0.5 text-[10px] font-black text-[#00529B] hover:bg-blue-200"
+                                >
+                                  <ImageIcon
+                                    className="h-3 w-3"
+                                    aria-hidden="true"
+                                  />
+                                  <span>Lihat Bukti Foto</span>
+                                </button>
+                              )}
+                              {item.proof.approvedWithoutImage && (
+                                <span
+                                  title={
+                                    item.proof.approvedBy
+                                      ? `Disetujui oleh ${item.proof.approvedBy}`
+                                      : "Disetujui secara digital"
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-700 bg-emerald-50 px-2 py-0.5 text-[10px] font-black text-emerald-800"
+                                >
+                                  <ShieldCheck
+                                    className="h-3 w-3"
+                                    aria-hidden="true"
+                                  />
+                                  <span>Disetujui AC/AM</span>
+                                </span>
+                              )}
+                            </div>
+                          )}
                       </td>
 
                       {/* Kolom 6: Update Terakhir */}
@@ -890,6 +933,97 @@ export function SpecialRequestsWorkspace({
           </div>
         )}
       </div>
+
+      {/* Modal Pratinjau Bukti Foto Google Drive */}
+      {previewProofItem?.proof && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Bukti foto ${previewProofItem.shipment}`}
+          onClick={() => setPreviewProofItem(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 p-4 backdrop-blur-[2px]"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border-2 border-zinc-900 bg-white shadow-[6px_6px_0px_#18181B]"
+          >
+            <div className="flex items-start justify-between gap-3 border-b-2 border-zinc-900 bg-[#FFFDF5] px-4 py-3">
+              <div className="min-w-0">
+                <p className="font-mono text-xs font-black text-[#00529B]">
+                  {previewProofItem.kode_toko} • {previewProofItem.shipment}
+                </p>
+                <h2 className="truncate text-sm font-black text-zinc-900">
+                  Bukti Pengajuan — {previewProofItem.nama_toko || "-"}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewProofItem(null)}
+                aria-label="Tutup pratinjau bukti"
+                className="flex h-8 w-8 items-center justify-center rounded-lg border-2 border-zinc-900 bg-white text-zinc-800 hover:bg-zinc-100"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-3 overflow-y-auto p-4">
+              {previewProofItem.proof.imageProxyUrl && (
+                <div className="flex items-center justify-center rounded-xl border-2 border-zinc-900 bg-zinc-100 p-2">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={previewProofItem.proof.imageProxyUrl}
+                    alt={`Bukti ${previewProofItem.shipment}`}
+                    className="max-h-[52vh] w-auto rounded-lg object-contain"
+                  />
+                </div>
+              )}
+
+              <div className="rounded-xl border border-zinc-300 bg-zinc-50 p-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 font-black text-zinc-900">
+                    <FolderTree className="h-4 w-4 text-[#00529B]" />
+                    Lokasi Google Drive
+                  </span>
+                  {previewProofItem.proof.driveWebViewLink && (
+                    <a
+                      href={previewProofItem.proof.driveWebViewLink}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 rounded-lg border-2 border-zinc-900 bg-[#FFD100] px-2.5 py-1 text-[11px] font-black text-zinc-900 hover:bg-[#F2C600]"
+                    >
+                      <span>Buka di Google Drive</span>
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  )}
+                </div>
+
+                {previewProofItem.proof.drivePrimaryPath && (
+                  <p className="mt-2 font-mono text-[11px] text-zinc-700">
+                    <strong>File Asli:</strong>{" "}
+                    {previewProofItem.proof.drivePrimaryPath}
+                  </p>
+                )}
+
+                {previewProofItem.proof.driveShortcutPaths.length > 0 && (
+                  <div className="mt-2 space-y-1">
+                    <p className="text-[11px] font-black text-zinc-700">
+                      Pintasan Aktif (
+                      {previewProofItem.proof.driveShortcutPaths.length}):
+                    </p>
+                    <ul className="space-y-0.5 font-mono text-[10px] text-zinc-600">
+                      {previewProofItem.proof.driveShortcutPaths.map((sp) => (
+                        <li key={sp} className="truncate" title={sp}>
+                          • {sp}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

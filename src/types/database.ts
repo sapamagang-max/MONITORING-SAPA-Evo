@@ -179,6 +179,20 @@ export interface SpecialRequestSummary {
   totalAll: number;
 }
 
+export interface TicketProofMeta {
+  hasImage: boolean;
+  approvedWithoutImage: boolean;
+  approvedBy: string | null;
+  driveFileId: string | null;
+  driveFileName: string | null;
+  driveWebViewLink: string | null;
+  imageProxyUrl: string | null;
+  drivePrimaryPath: string | null;
+  driveShortcutPaths: string[];
+  imageSizeBytes: number | null;
+  updatedAt: string | null;
+}
+
 export interface SpecialRequestItem {
   id: number;
   tanggal: string;
@@ -204,6 +218,7 @@ export interface SpecialRequestItem {
   is_processed: boolean;
   expected_done_status: "Sudah Batal" | "Sudah Dikirim";
   source_kind: "TOKO" | "AC" | "AM" | "HO" | "NONE";
+  proof?: TicketProofMeta | null;
 }
 
 export interface PicBentoSummary {
