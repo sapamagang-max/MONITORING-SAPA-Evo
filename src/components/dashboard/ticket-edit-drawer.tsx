@@ -572,7 +572,13 @@ function TicketEditDrawerInner({
                 "Status Penanganan PIC",
                 status,
                 setStatus,
-                dropdowns.status ?? ["Belum", "Proses", "Selesai"],
+                Array.from(
+                  new Set([
+                    ...(dropdowns.status ?? ["Belum", "Proses", "Selesai"]),
+                    "Sudah Batal",
+                    "Sudah Dikirim",
+                  ])
+                ),
                 false
               )}
 

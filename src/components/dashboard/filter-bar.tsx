@@ -246,6 +246,7 @@ export function FilterBar({
               <option value="TOKO">Diisi Anak Toko Saja</option>
               <option value="AC_AM">Diisi AC / AM Saja</option>
               <option value="REQ_BATAL">Pengajuan REQ BATAL</option>
+              <option value="TIDAK_BISA_POD">Barang Diterima Tidak Bisa POD</option>
               <option value="HO">Sudah Diproses PIC HO</option>
               <option value="BELUM_LAPOR">Belum Ada Laporan</option>
             </select>

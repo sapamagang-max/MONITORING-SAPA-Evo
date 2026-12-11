@@ -3,11 +3,14 @@ import {
   Activity,
   AlertTriangle,
   ArrowRight,
+  Ban,
   CheckCircle2,
   Clock,
   GitBranch,
+  Inbox,
   Layers,
   MapPin,
+  PackageCheck,
   Phone,
   PlusSquare,
   Upload,
@@ -370,18 +373,100 @@ export function PicBentoGrid({
           </div>
         </div>
 
-        {/* #06 — Slot Kosong A */}
-        <div className="flex min-h-[145px] flex-col justify-between rounded-2xl border-2 border-dashed border-zinc-900 bg-white/80 p-5 md:col-span-3 lg:col-span-4">
-          <BentoTag
-            number="06"
-            title="Slot Kosong A"
-            tagBg="bg-zinc-200 text-zinc-900"
-          />
-          <div className="flex flex-1 flex-col items-center justify-center py-4 text-center text-zinc-400">
-            <PlusSquare className="h-6 w-6" />
-            <p className="mt-1.5 text-xs font-bold">Kotak #06 masih kosong</p>
-          </div>
-        </div>
+        {/* #06 — Pengajuan AC/AM Real-Time (REQ BATAL & Tidak Bisa POD) */}
+        {(() => {
+          const sr = summary.specialRequests ?? {
+            reqBatalPending: 0,
+            reqBatalDone: 0,
+            reqBatalTotal: 0,
+            tidakPodPending: 0,
+            tidakPodDone: 0,
+            tidakPodTotal: 0,
+            totalPending: 0,
+            totalAll: 0,
+          };
+          return (
+            <div className="flex min-h-[165px] flex-col justify-between rounded-2xl border-2 border-zinc-900 bg-white p-5 shadow-[3px_3px_0px_#18181B] md:col-span-3 lg:col-span-4">
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <BentoTag
+                    number="06"
+                    title="Pengajuan AC/AM"
+                    tagBg="bg-[#E31E24] text-white"
+                  />
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-700 bg-emerald-50 px-2 py-0.5 text-[10px] font-black text-emerald-800">
+                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-600" />
+                    LIVE
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <Link
+                    href="/pengajuan/?kind=REQ_BATAL"
+                    prefetch={false}
+                    className="group rounded-xl border-2 border-zinc-900 bg-[#FFF5F5] p-3 transition-transform hover:-translate-y-0.5 hover:bg-[#FFE4E6]"
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase text-[#B91C1C]">
+                        <Ban className="h-3.5 w-3.5 shrink-0" />
+                        REQ BATAL
+                      </span>
+                      {sr.reqBatalPending > 0 ? (
+                        <span className="rounded bg-[#E31E24] px-1.5 py-0.5 font-mono text-[10px] font-black text-white">
+                          {sr.reqBatalPending} baru
+                        </span>
+                      ) : null}
+                    </div>
+                    <p className="mt-1.5 text-2xl font-black leading-none text-zinc-900">
+                      {sr.reqBatalTotal.toLocaleString("id-ID")}
+                    </p>
+                    <p className="mt-1 text-[10px] font-bold text-zinc-600">
+                      Sudah Batal:{" "}
+                      <span className="text-purple-800">{sr.reqBatalDone}</span>
+                    </p>
+                  </Link>
+
+                  <Link
+                    href="/pengajuan/?kind=TIDAK_BISA_POD"
+                    prefetch={false}
+                    className="group rounded-xl border-2 border-zinc-900 bg-[#FFFBEB] p-3 transition-transform hover:-translate-y-0.5 hover:bg-[#FEF3C7]"
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase text-amber-900">
+                        <PackageCheck className="h-3.5 w-3.5 shrink-0" />
+                        Tdk Bisa POD
+                      </span>
+                      {sr.tidakPodPending > 0 ? (
+                        <span className="rounded bg-amber-600 px-1.5 py-0.5 font-mono text-[10px] font-black text-white">
+                          {sr.tidakPodPending} baru
+                        </span>
+                      ) : null}
+                    </div>
+                    <p className="mt-1.5 text-2xl font-black leading-none text-zinc-900">
+                      {sr.tidakPodTotal.toLocaleString("id-ID")}
+                    </p>
+                    <p className="mt-1 text-[10px] font-bold text-zinc-600">
+                      Sudah Dikirim:{" "}
+                      <span className="text-emerald-800">{sr.tidakPodDone}</span>
+                    </p>
+                  </Link>
+                </div>
+              </div>
+
+              <Link
+                href="/pengajuan/"
+                prefetch={false}
+                className="mt-3.5 inline-flex h-9 items-center justify-between rounded-xl border-2 border-zinc-900 bg-[#FFF8D6] px-3.5 text-xs font-black text-zinc-900 transition-colors hover:bg-[#FFD100]"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Inbox className="h-3.5 w-3.5 text-[#00529B]" />
+                  Buka Menu Pengajuan ({sr.totalPending} menunggu)
+                </span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+          );
+        })()}
 
         {/* #07 — Slot Kosong B */}
         <div className="flex min-h-[145px] flex-col justify-between rounded-2xl border-2 border-dashed border-zinc-900 bg-white/80 p-5 md:col-span-3 lg:col-span-3">

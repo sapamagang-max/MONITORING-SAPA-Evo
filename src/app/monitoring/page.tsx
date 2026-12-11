@@ -29,6 +29,7 @@ function MonitoringPageContent() {
 
   const urlPic = searchParams.get("pic")?.trim() || "";
   const initialSla = searchParams.get("sla")?.trim() || "ALL";
+  const initialQuery = searchParams.get("q")?.trim() || "";
   const forbiddenNotice = searchParams.get("error") === "forbidden";
 
   const [initPayload, setInitPayload] = useState<MonitoringInitPayload | null>(
@@ -122,11 +123,14 @@ function MonitoringPageContent() {
   if (!initPayload) return null;
 
   const profileData = initPayload.profile;
-  const initialViewMode = profileData?.preferensi?.default_monitoring_view ?? "ac";
+  const initialViewMode = initialQuery
+    ? "shipment"
+    : (profileData?.preferensi?.default_monitoring_view ?? "ac");
   const initialPageSize = profileData?.preferensi?.default_page_size ?? 25;
-  const initialPic =
-    urlPic ||
-    (profileData?.preferensi?.auto_filter_my_pic ? user.nama : "ALL");
+  const initialPic = initialQuery
+    ? "ALL"
+    : urlPic ||
+      (profileData?.preferensi?.auto_filter_my_pic ? user.nama : "ALL");
 
   const initialData: InitialDashboardData = {
     tanggal: initPayload.tanggal,
@@ -142,10 +146,11 @@ function MonitoringPageContent() {
   return (
     <main className="mx-auto w-full max-w-7xl px-4 py-5 sm:px-6">
       <MonitoringDashboard
-        key={`${urlPic}:${initialSla}:${initPayload.tanggal}`}
+        key={`${urlPic}:${initialSla}:${initialQuery}:${initPayload.tanggal}`}
         initialData={initialData}
         initialPicFilter={initialPic}
         initialSlaFilter={initialSla}
+        initialSearchQuery={initialQuery}
         initialViewMode={initialViewMode}
         initialPageSize={initialPageSize}
         picDisplayName={profileData?.nama_panggilan || undefined}

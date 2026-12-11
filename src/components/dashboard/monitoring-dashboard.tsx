@@ -67,6 +67,7 @@ interface MonitoringDashboardProps {
   initialData: InitialDashboardData;
   initialPicFilter?: string;
   initialSlaFilter?: string;
+  initialSearchQuery?: string;
   initialViewMode?: MonitoringViewMode;
   initialPageSize?: number;
   picDisplayName?: string;
@@ -79,8 +80,16 @@ interface MonitoringDashboardProps {
 function getStatusBadgeVariant(
   status: string
 ): "danger" | "warning" | "info" | "success" | "neutral" {
-  const s = status.toLowerCase();
-  if (s === "selesai" || s === "done" || s === "closed") return "success";
+  const s = status.trim().toLowerCase();
+  if (
+    s === "selesai" ||
+    s === "done" ||
+    s === "closed" ||
+    s === "sudah batal" ||
+    s === "sudah dikirim"
+  ) {
+    return "success";
+  }
   if (s === "belum") return "danger";
   if (s.includes("eskalasi")) return "warning";
   if (s.includes("proses") || s.includes("menunggu")) return "info";
@@ -89,7 +98,13 @@ function getStatusBadgeVariant(
 
 function isTicketFinishedStatus(status: string | null | undefined): boolean {
   const s = (status ?? "").trim().toLowerCase();
-  return s === "selesai" || s === "done" || s === "closed";
+  return (
+    s === "selesai" ||
+    s === "done" ||
+    s === "closed" ||
+    s === "sudah batal" ||
+    s === "sudah dikirim"
+  );
 }
 
 function getSlaBadgeVariant(
@@ -105,6 +120,7 @@ export function MonitoringDashboard({
   initialData,
   initialPicFilter = "ALL",
   initialSlaFilter = "ALL",
+  initialSearchQuery = "",
   initialViewMode = "ac",
   initialPageSize,
   picDisplayName,
@@ -123,7 +139,7 @@ export function MonitoringDashboard({
     status: "ALL",
     pic: initialPicFilter || "ALL",
     source: "ALL",
-    q: "",
+    q: initialSearchQuery,
   });
 
   const [page, setPage] = useState(1);
@@ -770,13 +786,23 @@ export function MonitoringDashboard({
       <FilterBar
         filters={filters}
         statusOptions={
-          initialData.dropdowns.status ?? [
-            "Belum",
-            "Proses",
-            "Menunggu Konfirmasi Toko",
-            "Eskalasi Pusat Bantuan",
-            "Selesai",
-          ]
+          initialData.dropdowns.status
+            ? Array.from(
+                new Set([
+                  ...initialData.dropdowns.status,
+                  "Sudah Batal",
+                  "Sudah Dikirim",
+                ])
+              )
+            : [
+                "Belum",
+                "Proses",
+                "Menunggu Konfirmasi Toko",
+                "Eskalasi Pusat Bantuan",
+                "Sudah Batal",
+                "Sudah Dikirim",
+                "Selesai",
+              ]
         }
         picOptions={picOptions}
         extraHours={extraHours}
@@ -1305,9 +1331,11 @@ export function MonitoringDashboard({
                             className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-black ${
                               kendalaParsed.tag === "REQ BATAL"
                                 ? "bg-[#E31E24] text-white"
-                                : kendalaParsed.tag === "AKAN DIKIRIM"
-                                  ? "bg-emerald-700 text-white"
-                                  : "bg-zinc-200 text-zinc-900"
+                                : kendalaParsed.tag === "TIDAK BISA POD"
+                                  ? "bg-amber-600 text-white"
+                                  : kendalaParsed.tag === "AKAN DIKIRIM"
+                                    ? "bg-emerald-700 text-white"
+                                    : "bg-zinc-200 text-zinc-900"
                             }`}
                           >
                             {kendalaParsed.tag}

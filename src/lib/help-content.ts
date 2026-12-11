@@ -8,12 +8,12 @@ export const HELP_CONTENT = {
       "Halaman ini menampilkan ringkasan pesanan dan cabang khusus untuk akun Anda. Setiap kotak diberi nomor dan nama (#01 s/d #09) agar mudah disesuaikan di masa depan.",
     items: [
       {
-        title: "Kotak Berisi Data Aktif (#01 – #05)",
+        title: "Kotak Berisi Data Aktif (#01 – #06)",
         description:
-          "Menampilkan jumlah pesanan Anda hari ini, rincian DS vs REG, daftar lengkap 7 kategori SLA (dengan 7. > 12 Jam di paling atas berwarna merah sebagai prioritas utama), daftar cabang yang Anda pegang, serta tombol cepat menuju menu Monitoring.",
+          "Menampilkan jumlah pesanan Anda hari ini, rincian DS vs REG, daftar lengkap 7 kategori SLA (dengan 7. > 12 Jam di paling atas berwarna merah sebagai prioritas utama), daftar cabang yang Anda pegang, tombol cepat Monitoring, serta ringkasan live pengajuan REQ BATAL dan Barang Diterima Tidak Bisa POD dari AC/AM pada Kotak #06.",
       },
       {
-        title: "Kotak Slot Kosong (#06 – #09)",
+        title: "Kotak Slot Kosong (#07 – #09)",
         description:
           "Sengaja disiapkan sebagai slot kosong bernomor. Anda bisa meminta kapan saja untuk mengisi kotak nomor tertentu dengan grafik, target shift, atau daftar prioritas baru.",
       },

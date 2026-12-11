@@ -166,6 +166,46 @@ export interface PicSlaBreakdownItem {
   pendingCount: number;
 }
 
+export type SpecialRequestKind = "REQ_BATAL" | "TIDAK_BISA_POD";
+
+export interface SpecialRequestSummary {
+  reqBatalPending: number;
+  reqBatalDone: number;
+  reqBatalTotal: number;
+  tidakPodPending: number;
+  tidakPodDone: number;
+  tidakPodTotal: number;
+  totalPending: number;
+  totalAll: number;
+}
+
+export interface SpecialRequestItem {
+  id: number;
+  tanggal: string;
+  is_yesterday: boolean;
+  jam: string;
+  tipe: TicketTipe;
+  shipment: string;
+  kode_toko: string | null;
+  nama_toko: string | null;
+  cabang: string | null;
+  nama_konsumen: string | null;
+  sla: string | null;
+  nama_ac: string | null;
+  nama_am: string | null;
+  pic: string | null;
+  status: string;
+  grouping: string | null;
+  kendala: string | null;
+  clean_kendala: string;
+  updated_by: string | null;
+  updated_at: string;
+  request_kind: SpecialRequestKind;
+  is_processed: boolean;
+  expected_done_status: "Sudah Batal" | "Sudah Dikirim";
+  source_kind: "TOKO" | "AC" | "AM" | "HO" | "NONE";
+}
+
 export interface PicBentoSummary {
   tanggal: string;
   picName: string;
@@ -180,6 +220,7 @@ export interface PicBentoSummary {
   nationalPendingTickets: number;
   myBranches: PicBranchItem[];
   myTotalStores: number;
+  specialRequests?: SpecialRequestSummary;
 }
 
 export type GroupedDropdownOptions = Record<string, string[]>;

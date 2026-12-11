@@ -31,6 +31,7 @@ function HomeContent() {
     if (!user) return;
     let cancelled = false;
     const cacheKey = `ho:bento:${user.userId}`;
+    let pollCleanup: (() => void) | null = null;
 
     void Promise.resolve().then(() => {
       if (cancelled) return;
@@ -44,52 +45,63 @@ function HomeContent() {
         setLoading(false);
       }
 
-      fetch("/api/home/bento", { cache: "no-store" })
-        .then(async (res) => {
-          if (res.status === 401) {
-            await refreshAuth();
-            return null;
-          }
-          return res.json();
-        })
-        .then((data) => {
-          if (cancelled || !data) return;
-          if (!data.ok || !data.summary) {
-            setError(
-              data.error ?? {
-                title: "Gagal Memuat Ringkasan Bento",
-                reason: "Server belum mengembalikan data ringkasan.",
-                action: "Muat ulang halaman.",
-              }
-            );
-            return;
-          }
-          const nextSummary = data.summary as PicBentoSummary;
-          const nextProfile = (data.profile ?? null) as PicProfileDetail | null;
-          setSummary(nextSummary);
-          setMyProfile(nextProfile);
-          setError(null);
-          writeDeviceCache<CachedBentoPayload>(cacheKey, {
-            summary: nextSummary,
-            profile: nextProfile,
-          });
-        })
-        .catch(() => {
-          if (!cancelled && !cached?.summary) {
-            setError({
-              title: "Koneksi Terputus",
-              reason: "Gagal menghubungi server untuk memuat menu utama.",
-              action: "Cek koneksi lalu muat ulang halaman.",
+      const fetchFresh = () => {
+        fetch("/api/home/bento", { cache: "no-store" })
+          .then(async (res) => {
+            if (res.status === 401) {
+              await refreshAuth();
+              return null;
+            }
+            return res.json();
+          })
+          .then((data) => {
+            if (cancelled || !data) return;
+            if (!data.ok || !data.summary) {
+              setError(
+                data.error ?? {
+                  title: "Gagal Memuat Ringkasan Bento",
+                  reason: "Server belum mengembalikan data ringkasan.",
+                  action: "Muat ulang halaman.",
+                }
+              );
+              return;
+            }
+            const nextSummary = data.summary as PicBentoSummary;
+            const nextProfile = (data.profile ?? null) as PicProfileDetail | null;
+            setSummary(nextSummary);
+            setMyProfile(nextProfile);
+            setError(null);
+            writeDeviceCache<CachedBentoPayload>(cacheKey, {
+              summary: nextSummary,
+              profile: nextProfile,
             });
-          }
-        })
-        .finally(() => {
-          if (!cancelled) setLoading(false);
-        });
+          })
+          .catch(() => {
+            if (!cancelled && !cached?.summary) {
+              setError({
+                title: "Koneksi Terputus",
+                reason: "Gagal menghubungi server untuk memuat menu utama.",
+                action: "Cek koneksi lalu muat ulang halaman.",
+              });
+            }
+          })
+          .finally(() => {
+            if (!cancelled) setLoading(false);
+          });
+      };
+
+      fetchFresh();
+      const pollId = window.setInterval(() => {
+        if (document.visibilityState === "visible") {
+          fetchFresh();
+        }
+      }, 20_000);
+      pollCleanup = () => window.clearInterval(pollId);
     });
 
     return () => {
       cancelled = true;
+      pollCleanup?.();
     };
   }, [user, refreshAuth]);
 

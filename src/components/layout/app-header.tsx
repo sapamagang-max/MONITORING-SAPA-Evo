@@ -6,6 +6,7 @@ import { useState } from "react";
 import {
   Activity,
   GitBranch,
+  Inbox,
   LayoutGrid,
   LogOut,
   ShieldCheck,
@@ -18,7 +19,13 @@ import { Button } from "@/components/ui/button";
 import type { SessionUser } from "@/types/database";
 import { cn } from "@/lib/utils";
 
-export type AppActivePath = "/" | "/monitoring" | "/upload" | "/profil" | "/admin";
+export type AppActivePath =
+  | "/"
+  | "/monitoring"
+  | "/pengajuan"
+  | "/upload"
+  | "/profil"
+  | "/admin";
 
 interface AppHeaderProps {
   user: SessionUser;
@@ -73,6 +80,13 @@ export function AppHeader({
       label: "Monitoring",
       icon: Activity,
       isActive: activePath === "/monitoring",
+    },
+    {
+      key: "pengajuan",
+      href: "/pengajuan/",
+      label: "Pengajuan AC/AM",
+      icon: Inbox,
+      isActive: activePath === "/pengajuan",
     },
     {
       key: "upload",

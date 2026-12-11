@@ -57,6 +57,7 @@ function normalizePath(rawPath: string | null): string {
 
 function toActivePath(path: string): AppActivePath {
   if (path.startsWith("/monitoring")) return "/monitoring";
+  if (path.startsWith("/pengajuan")) return "/pengajuan";
   if (path.startsWith("/upload")) return "/upload";
   if (path.startsWith("/profil")) return "/profil";
   if (path.startsWith("/admin")) return "/admin";
@@ -64,7 +65,7 @@ function toActivePath(path: string): AppActivePath {
 }
 
 function getLoaderVariant(path: string): "home" | "monitoring" | "upload" | "profil" | "admin" {
-  if (path.startsWith("/monitoring")) return "monitoring";
+  if (path.startsWith("/monitoring") || path.startsWith("/pengajuan")) return "monitoring";
   if (path.startsWith("/upload")) return "upload";
   if (path.startsWith("/profil")) return "profil";
   if (path.startsWith("/admin")) return "admin";

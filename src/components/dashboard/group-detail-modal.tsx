@@ -60,7 +60,13 @@ interface GroupDetailModalProps {
 
 function isFinishedTicketStatus(status: string | null | undefined): boolean {
   const s = (status ?? "").trim().toLowerCase();
-  return s === "selesai" || s === "done" || s === "closed";
+  return (
+    s === "selesai" ||
+    s === "done" ||
+    s === "closed" ||
+    s === "sudah batal" ||
+    s === "sudah dikirim"
+  );
 }
 
 function getStatusVariant(
@@ -705,7 +711,9 @@ function GroupDetailModalInner({
                                       className={`mr-1 inline-block rounded px-1 py-0 text-[9px] font-black ${
                                         kndTag.tag === "REQ BATAL"
                                           ? "bg-[#E31E24] text-white"
-                                          : "bg-zinc-200 text-zinc-900"
+                                          : kndTag.tag === "TIDAK BISA POD"
+                                            ? "bg-amber-600 text-white"
+                                            : "bg-zinc-200 text-zinc-900"
                                       }`}
                                     >
                                       {kndTag.tag}
