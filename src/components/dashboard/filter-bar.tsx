@@ -11,19 +11,16 @@ import {
   Search,
   WrapText,
 } from "lucide-react";
+import {
+  LookerFacetFilter,
+  toFacetOptionRows,
+  type FacetOptionRow,
+} from "@/components/dashboard/looker-facet-filter";
 import { SLA_OPTIONS, STANDARD_HOURS } from "@/lib/dashboard/constants";
 import { getTodayDateWIB, shiftDateWIB } from "@/lib/utils";
 import type { MonitoringFacets } from "@/types/database";
 
-export type TicketSourceFilter =
-  | "ALL"
-  | "TEMPAD"
-  | "TOKO"
-  | "AC_AM"
-  | "REQ_BATAL"
-  | "TIDAK_BISA_POD"
-  | "HO"
-  | "BELUM_LAPOR";
+export type TicketSourceFilter = string;
 
 export type DateScopeMode = "SINGLE" | "RANGE";
 
@@ -33,7 +30,7 @@ export interface DashboardFilters {
   dateMode: DateScopeMode;
   dateFrom: string;
   dateTo: string;
-  tipe: "ALL" | "DS" | "REG";
+  tipe: string;
   jam: string;
   sla: string;
   status: string;
@@ -99,11 +96,30 @@ export function FilterBar({
   const todayWib = getTodayDateWIB();
   const yesterdayWib = shiftDateWIB(todayWib, -1);
 
-  const mergedHours = Array.from(
-    new Set([...STANDARD_HOURS, ...facets.jams, ...extraHours])
-  ).sort((a, b) => a.replace(".", ":").localeCompare(b.replace(".", ":")));
+  const regionOptions = toFacetOptionRows(facets.regionCounts, facets.regions);
+  const branchOptions = toFacetOptionRows(facets.branchCounts, facets.branches);
+  const amOptions = toFacetOptionRows(facets.amCounts, facets.ams);
+  const acOptions = toFacetOptionRows(facets.acCounts, facets.acs);
+  const shipDateOptions = toFacetOptionRows(
+    facets.shipDateCounts,
+    facets.shipDates
+  );
+  const orderTypeOptions = toFacetOptionRows(
+    facets.orderTypeCounts,
+    facets.orderTypes
+  );
+  const statusPusatOptions = toFacetOptionRows(
+    facets.statusPusatCounts,
+    facets.statusOrderPusat
+  );
 
-  const mergedStatuses = Array.from(
+  const tipeOptions: FacetOptionRow[] = toFacetOptionRows(
+    facets.tipeCounts,
+    ["DS", "REG"],
+    { DS: "DS (Dark Store)", REG: "REG (Reguler)" }
+  );
+
+  const mergedStatusStrings = Array.from(
     new Set([
       ...statusOptions,
       ...facets.statuses,
@@ -111,9 +127,60 @@ export function FilterBar({
       "Sudah Dikirim",
     ])
   );
+  const statusFacetOptions = toFacetOptionRows(
+    facets.statusCounts,
+    mergedStatusStrings
+  );
 
-  const mergedPics = Array.from(new Set([...picOptions, ...facets.pics])).sort(
-    (a, b) => a.localeCompare(b, "id")
+  const slaFacetOptions = toFacetOptionRows(
+    facets.slaCounts,
+    [...SLA_OPTIONS]
+  );
+
+  const sourceLabelMap: Record<string, string> = {
+    TEMPAD: "Semua Update TemPad",
+    TOKO: "Update Anak Toko",
+    AC_AM: "Update AC / AM",
+    REQ_BATAL: "Pengajuan REQ BATAL",
+    TIDAK_BISA_POD: "Barang Diterima Tidak Bisa POD",
+    HO: "Update PIC HO",
+    BELUM_LAPOR: "Belum Diisi",
+  };
+  const sourceOrder = [
+    "TEMPAD",
+    "TOKO",
+    "AC_AM",
+    "REQ_BATAL",
+    "TIDAK_BISA_POD",
+    "HO",
+    "BELUM_LAPOR",
+  ];
+  const sourceCountMap = new Map(
+    (facets.sourceCounts ?? []).map((item) => [item.value, item.count])
+  );
+  const sourceFacetOptions: FacetOptionRow[] = sourceOrder.map((key) => ({
+    value: key,
+    label: sourceLabelMap[key] ?? key,
+    count: sourceCountMap.get(key) ?? 0,
+  }));
+
+  const mergedPics = Array.from(
+    new Set(["Belum Dipetakan", ...picOptions, ...facets.pics])
+  ).sort((a, b) => a.localeCompare(b, "id"));
+  const picFacetOptions = toFacetOptionRows(facets.picCounts, mergedPics, {
+    [userName]: `${userName} (Saya)`,
+  });
+
+  const mergedHours = Array.from(
+    new Set([...STANDARD_HOURS, ...facets.jams, ...extraHours])
+  ).sort((a, b) => a.replace(".", ":").localeCompare(b.replace(".", ":")));
+  const jamLabelMap = Object.fromEntries(
+    mergedHours.map((j) => [j, `${j.replace(".", ":")} WIB`])
+  );
+  const jamFacetOptions = toFacetOptionRows(
+    facets.jamCounts,
+    mergedHours,
+    jamLabelMap
   );
 
   const activeFilterCount = [
@@ -142,130 +209,75 @@ export function FilterBar({
     !filters.includeYesterday &&
     filters.tanggal === todayWib;
 
-  const pillSelectClass =
-    "h-8 max-w-[175px] rounded-full border border-zinc-300 bg-white px-3 text-xs font-bold text-zinc-900 shadow-2xs transition focus:border-[#FFD100] focus:outline-none";
-
-  const redBarSelectClass =
-    "h-8 w-full rounded-full border border-red-950/30 bg-white px-3 text-xs font-bold text-zinc-900 shadow-2xs transition focus:border-[#FFD100] focus:outline-none";
-
   return (
     <search
       aria-label="Filter Monitoring Spreadsheet SAPA"
-      className="overflow-hidden rounded-2xl border-2 border-zinc-900 bg-white shadow-[3px_3px_0px_#18181B]"
+      className="overflow-visible rounded-2xl border-2 border-zinc-900 bg-white shadow-[3px_3px_0px_#18181B]"
     >
-      {/* BARIS 1 — Bar Pill Filter Utama (Gaya Looker / Spreadsheet Slicer) */}
-      <div className="flex flex-wrap items-center gap-2 bg-zinc-950 px-3.5 py-2.5">
-        <select
+      {/* BARIS 1 — Bar Pill Filter Utama (Gaya Looker Studio Multi-Select + Total Data) */}
+      <div className="flex flex-wrap items-center gap-2 rounded-t-[14px] bg-zinc-950 px-3.5 py-2.5">
+        <LookerFacetFilter
+          fieldTitle="Regional"
+          allLabel={`Regional (${regionOptions.length})`}
           value={filters.region}
-          onChange={(e) =>
+          options={regionOptions}
+          onChange={(val) =>
             onChange({
-              region: e.target.value,
+              region: val,
               cabang: "ALL",
               namaAm: "ALL",
               namaAc: "ALL",
             })
           }
-          aria-label="Filter Regional"
-          className={pillSelectClass}
-        >
-          <option value="ALL">Regional (Semua)</option>
-          {facets.regions.map((r) => (
-            <option key={r} value={r}>
-              {r}
-            </option>
-          ))}
-        </select>
+        />
 
-        <select
+        <LookerFacetFilter
+          fieldTitle="Tipe Toko"
+          allLabel="Tipe Toko (DS & REG)"
           value={filters.tipe}
-          onChange={(e) =>
-            onChange({ tipe: e.target.value as DashboardFilters["tipe"] })
-          }
-          aria-label="Filter Tipe Toko"
-          className={pillSelectClass}
-        >
-          <option value="ALL">Tipe Toko (DS &amp; REG)</option>
-          <option value="DS">DS (Dark Store)</option>
-          <option value="REG">REG (Reguler)</option>
-        </select>
+          options={tipeOptions}
+          onChange={(val) => onChange({ tipe: val })}
+        />
 
-        <select
+        <LookerFacetFilter
+          fieldTitle="Status"
+          allLabel="Status (Semua)"
           value={filters.status}
-          onChange={(e) => onChange({ status: e.target.value })}
-          aria-label="Filter Status Penanganan"
-          className={pillSelectClass}
-        >
-          <option value="ALL">Status (Semua)</option>
-          {mergedStatuses.map((s) => (
-            <option key={s} value={s}>
-              {s}
-            </option>
-          ))}
-        </select>
+          options={statusFacetOptions}
+          onChange={(val) => onChange({ status: val })}
+        />
 
-        <select
+        <LookerFacetFilter
+          fieldTitle="SLA Category"
+          allLabel="SLA Category (Semua)"
           value={filters.sla}
-          onChange={(e) => onChange({ sla: e.target.value })}
-          aria-label="Filter SLA"
-          className={pillSelectClass}
-        >
-          <option value="ALL">SLA Category (Semua)</option>
-          {SLA_OPTIONS.map((sla) => (
-            <option key={sla} value={sla}>
-              {sla}
-            </option>
-          ))}
-        </select>
+          options={slaFacetOptions}
+          onChange={(val) => onChange({ sla: val })}
+        />
 
-        <select
+        <LookerFacetFilter
+          fieldTitle="Sumber Update"
+          allLabel="Sumber Update (Semua)"
           value={filters.source}
-          onChange={(e) =>
-            onChange({ source: e.target.value as TicketSourceFilter })
-          }
-          aria-label="Filter Sumber Update"
-          className={pillSelectClass}
-        >
-          <option value="ALL">Sumber Update (Semua)</option>
-          <option value="TEMPAD">Semua Update TemPad</option>
-          <option value="TOKO">Update Anak Toko</option>
-          <option value="AC_AM">Update AC / AM</option>
-          <option value="REQ_BATAL">Pengajuan REQ BATAL</option>
-          <option value="TIDAK_BISA_POD">Barang Diterima Tidak Bisa POD</option>
-          <option value="HO">Update PIC HO</option>
-          <option value="BELUM_LAPOR">Belum Diisi</option>
-        </select>
+          options={sourceFacetOptions}
+          onChange={(val) => onChange({ source: val })}
+        />
 
-        <select
+        <LookerFacetFilter
+          fieldTitle="Status Pusat"
+          allLabel="Status Pusat (Semua)"
           value={filters.statusPusat}
-          onChange={(e) => onChange({ statusPusat: e.target.value })}
-          aria-label="Filter Status Pusat"
-          className={pillSelectClass}
-        >
-          <option value="ALL">Status Pusat (Semua)</option>
-          {facets.statusOrderPusat.map((sp) => (
-            <option key={sp} value={sp}>
-              {sp}
-            </option>
-          ))}
-        </select>
+          options={statusPusatOptions}
+          onChange={(val) => onChange({ statusPusat: val })}
+        />
 
-        <select
+        <LookerFacetFilter
+          fieldTitle="PIC HO"
+          allLabel="PIC HO (Semua)"
           value={filters.pic}
-          onChange={(e) => onChange({ pic: e.target.value })}
-          aria-label="Filter PIC"
-          className={pillSelectClass}
-        >
-          <option value="ALL">PIC HO (Semua)</option>
-          <option value={userName}>PIC Saya ({userName})</option>
-          <option value="Belum Dipetakan">Belum Dipetakan</option>
-          {mergedPics
-            .filter((p) => p.toUpperCase() !== userName.toUpperCase())
-            .map((p) => (
-              <option key={p} value={p}>
-                {p}
-              </option>
-            ))}
-        </select>
+          options={picFacetOptions}
+          onChange={(val) => onChange({ pic: val })}
+        />
       </div>
 
       {/* BARIS 2 — Bar Filter Operasional Cascading (Merah Alfamart) + Last Update */}
@@ -275,125 +287,95 @@ export function FilterBar({
             <span className="mb-1 block text-[10px] font-black uppercase tracking-wide text-red-100">
               Filter Branch
             </span>
-            <select
+            <LookerFacetFilter
+              fieldTitle="Branch"
+              allLabel={`Semua Branch (${branchOptions.length})`}
               value={filters.cabang}
-              onChange={(e) =>
+              options={branchOptions}
+              variant="redBar"
+              onChange={(val) =>
                 onChange({
-                  cabang: e.target.value,
+                  cabang: val,
                   namaAm: "ALL",
                   namaAc: "ALL",
                 })
               }
-              aria-label="Filter Branch / Cabang"
-              className={redBarSelectClass}
-            >
-              <option value="ALL">Semua Branch ({facets.branches.length})</option>
-              {facets.branches.map((b) => (
-                <option key={b} value={b}>
-                  {b}
-                </option>
-              ))}
-            </select>
+            />
           </div>
 
           <div>
             <span className="mb-1 block text-[10px] font-black uppercase tracking-wide text-red-100">
               Filter AM
             </span>
-            <select
+            <LookerFacetFilter
+              fieldTitle="AM"
+              allLabel={`Semua AM (${amOptions.length})`}
               value={filters.namaAm}
-              onChange={(e) =>
+              options={amOptions}
+              variant="redBar"
+              onChange={(val) =>
                 onChange({
-                  namaAm: e.target.value,
+                  namaAm: val,
                   namaAc: "ALL",
                 })
               }
-              aria-label="Filter Nama AM"
-              className={redBarSelectClass}
-            >
-              <option value="ALL">Semua AM ({facets.ams.length})</option>
-              {facets.ams.map((am) => (
-                <option key={am} value={am}>
-                  {am}
-                </option>
-              ))}
-            </select>
+            />
           </div>
 
           <div>
             <span className="mb-1 block text-[10px] font-black uppercase tracking-wide text-red-100">
               Filter AC
             </span>
-            <select
+            <LookerFacetFilter
+              fieldTitle="AC"
+              allLabel={`Semua AC (${acOptions.length})`}
               value={filters.namaAc}
-              onChange={(e) => onChange({ namaAc: e.target.value })}
-              aria-label="Filter Nama AC"
-              className={redBarSelectClass}
-            >
-              <option value="ALL">Semua AC ({facets.acs.length})</option>
-              {facets.acs.map((ac) => (
-                <option key={ac} value={ac}>
-                  {ac}
-                </option>
-              ))}
-            </select>
+              options={acOptions}
+              variant="redBar"
+              onChange={(val) => onChange({ namaAc: val })}
+            />
           </div>
 
           <div>
             <span className="mb-1 block text-[10px] font-black uppercase tracking-wide text-red-100">
               Filter Jadwal Kirim
             </span>
-            <select
+            <LookerFacetFilter
+              fieldTitle="Ship Date"
+              allLabel="Semua Ship Date"
               value={filters.shipDate}
-              onChange={(e) => onChange({ shipDate: e.target.value })}
-              aria-label="Filter Jadwal Kirim"
-              className={redBarSelectClass}
-            >
-              <option value="ALL">Semua Ship Date</option>
-              {facets.shipDates.map((sd) => (
-                <option key={sd} value={sd}>
-                  {sd}
-                </option>
-              ))}
-            </select>
+              options={shipDateOptions}
+              variant="redBar"
+              onChange={(val) => onChange({ shipDate: val })}
+            />
           </div>
 
           <div>
             <span className="mb-1 block text-[10px] font-black uppercase tracking-wide text-red-100">
               Filter Order Type
             </span>
-            <select
+            <LookerFacetFilter
+              fieldTitle="Order Type"
+              allLabel="Semua Order Type"
               value={filters.orderType}
-              onChange={(e) => onChange({ orderType: e.target.value })}
-              aria-label="Filter Order Type"
-              className={redBarSelectClass}
-            >
-              <option value="ALL">Semua Order Type</option>
-              {facets.orderTypes.map((ot) => (
-                <option key={ot} value={ot}>
-                  {ot}
-                </option>
-              ))}
-            </select>
+              options={orderTypeOptions}
+              variant="redBar"
+              onChange={(val) => onChange({ orderType: val })}
+            />
           </div>
 
           <div>
             <span className="mb-1 block text-[10px] font-black uppercase tracking-wide text-red-100">
               Filter Jam Tarikan
             </span>
-            <select
+            <LookerFacetFilter
+              fieldTitle="Jam Tarikan"
+              allLabel="Semua Jam"
               value={filters.jam}
-              onChange={(e) => onChange({ jam: e.target.value })}
-              aria-label="Filter Jam Tarikan"
-              className={redBarSelectClass}
-            >
-              <option value="ALL">Semua Jam</option>
-              {mergedHours.map((jam) => (
-                <option key={jam} value={jam}>
-                  {jam.replace(".", ":")} WIB
-                </option>
-              ))}
-            </select>
+              options={jamFacetOptions}
+              variant="redBar"
+              onChange={(val) => onChange({ jam: val })}
+            />
           </div>
 
           {/* Box Last Update Real-Time */}
@@ -431,7 +413,7 @@ export function FilterBar({
       </div>
 
       {/* BARIS 3 — Kontrol Tanggal (Hari Ini / + Kemarin / Kemarin Saja / Lama / Rentang) + Cari + Atur Kolom */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200 bg-[#FFFDF5] px-3.5 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-b-[14px] border-t border-zinc-200 bg-[#FFFDF5] px-3.5 py-2.5">
         {/* Kiri: Kontrol Tanggal & Pencarian */}
         <div className="flex flex-wrap items-center gap-1.5">
           {/* Tombol cepat tanggal */}

@@ -57,6 +57,7 @@ interface MonitoringSpreadsheetProps {
   referenceToday: string;
   sortBy: string;
   sortDir: "asc" | "desc";
+  isFullMode?: boolean;
   onSortChange: (colId: HoSheetColumnId) => void;
   onChangeLayoutPrefs: (
     updater: (prev: HoSheetLayoutPrefs) => HoSheetLayoutPrefs
@@ -120,6 +121,7 @@ export function MonitoringSpreadsheet({
   referenceToday,
   sortBy,
   sortDir,
+  isFullMode = false,
   onSortChange,
   onChangeLayoutPrefs,
   onSaveInlineTicket,
@@ -955,9 +957,9 @@ export function MonitoringSpreadsheet({
   }
 
   return (
-    <div className="flex flex-col">
+    <div className={isFullMode ? "flex min-h-0 flex-1 flex-col" : "flex flex-col"}>
       {/* Formula Bar ala Excel / Google Sheets */}
-      <div className="flex items-center gap-2 border-b border-zinc-300 bg-white px-2.5 py-1.5 text-xs">
+      <div className="flex shrink-0 items-center gap-2 border-b border-zinc-300 bg-white px-2.5 py-1.5 text-xs">
         <div
           title="Koordinat sel aktif"
           className="flex h-7 w-14 shrink-0 items-center justify-center rounded border border-zinc-300 bg-zinc-100 font-mono text-xs font-black text-zinc-800"
@@ -1001,7 +1003,7 @@ export function MonitoringSpreadsheet({
 
       {/* Bar Simpan Semua saat ada cell diedit */}
       {dirtyTickets.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-400 bg-[#FFF8D6] px-3.5 py-2">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-amber-400 bg-[#FFF8D6] px-3.5 py-2">
           <p className="text-xs font-extrabold text-amber-950">
             <strong>{dirtyTickets.length} baris</strong> telah diedit dan belum disimpan ke database.
           </p>
@@ -1026,7 +1028,9 @@ export function MonitoringSpreadsheet({
         tabIndex={0}
         role="region"
         aria-label="Tabel Spreadsheet Monitoring SAPA"
-        className="sheet-grid-container max-h-[66vh] overflow-auto bg-white focus:outline-none"
+        className={`sheet-grid-container overflow-auto bg-white focus:outline-none ${
+          isFullMode ? "min-h-0 flex-1" : "max-h-[calc(100dvh-160px)]"
+        }`}
       >
         <table
           style={{ width: totalTableWidth, tableLayout: "fixed" }}

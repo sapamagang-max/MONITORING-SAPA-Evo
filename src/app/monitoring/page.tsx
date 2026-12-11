@@ -142,7 +142,7 @@ function MonitoringPageContent() {
   };
 
   return (
-    <main className="w-full px-3 py-4 sm:px-5 lg:px-6">
+    <main className="w-full px-3 py-3 sm:px-5 lg:px-6">
       <MonitoringDashboard
         key={`${urlPic}:${initialSla}:${initialQuery}:${initPayload.tanggal}`}
         initialData={initialData}

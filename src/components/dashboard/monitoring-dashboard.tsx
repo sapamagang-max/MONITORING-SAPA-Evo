@@ -6,8 +6,11 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Columns3,
   Loader2,
+  Maximize2,
   MessageCircle,
+  Minimize2,
   Store,
   Table2,
   Users,
@@ -166,6 +169,11 @@ export function MonitoringDashboard({
     initialPageSize === 100 ? 100 : initialPageSize === 25 ? 25 : 50
   );
   const [hideSampaiTujuan, setHideSampaiTujuan] = useState(false);
+  const [isFullMode, setIsFullMode] = useState(false);
+  const [fullWorkbookHeight, setFullWorkbookHeight] = useState<number | null>(
+    null
+  );
+  const workbookRef = useRef<HTMLDivElement | null>(null);
 
   // Tata letak kolom spreadsheet per PIC (tersimpan di localStorage + profil database)
   const [layoutPrefs, setLayoutPrefs] = useState<HoSheetLayoutPrefs>(() =>
@@ -402,6 +410,47 @@ export function MonitoringDashboard({
     };
   }, [fetchData]);
 
+  // Hitung tinggi pas layar saat Mode Full aktif + Escape untuk keluar
+  useEffect(() => {
+    if (!isFullMode) return;
+
+    function measureHeight() {
+      const el = workbookRef.current;
+      if (!el) return;
+      const top = el.getBoundingClientRect().top;
+      const available = Math.max(380, Math.floor(window.innerHeight - top - 14));
+      setFullWorkbookHeight(available);
+    }
+
+    const rafId = window.requestAnimationFrame(measureHeight);
+    window.addEventListener("resize", measureHeight);
+
+    function handleEsc(e: KeyboardEvent) {
+      if (
+        e.key === "Escape" &&
+        !showColumnDrawer &&
+        !selectedGroup &&
+        !drawerQueue &&
+        !waChatTarget
+      ) {
+        setIsFullMode(false);
+      }
+    }
+    window.addEventListener("keydown", handleEsc);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener("resize", measureHeight);
+      window.removeEventListener("keydown", handleEsc);
+    };
+  }, [
+    isFullMode,
+    showColumnDrawer,
+    selectedGroup,
+    drawerQueue,
+    waChatTarget,
+  ]);
+
   function handleFiltersChange(patch: Partial<DashboardFilters>) {
     setPage(1);
     setFilters((prev) => ({ ...prev, ...patch }));
@@ -599,7 +648,7 @@ export function MonitoringDashboard({
   }, [filters.dateMode, filters.dateFrom, filters.dateTo, filters.tanggal, filters.includeYesterday]);
 
   return (
-    <div className="space-y-4">
+    <div className={isFullMode ? "space-y-0" : "space-y-4"}>
       {toastMsg && (
         <div
           role="status"
@@ -610,80 +659,96 @@ export function MonitoringDashboard({
         </div>
       )}
 
-      {forbiddenNotice && (
-        <AlertBanner
-          variant="warning"
-          title="Menu Panel Admin Khusus Super Admin"
-          actionHint="Gunakan spreadsheet monitoring ini untuk memproses antrean pesanan Anda."
-        />
-      )}
+      {!isFullMode && (
+        <>
+          {forbiddenNotice && (
+            <AlertBanner
+              variant="warning"
+              title="Menu Panel Admin Khusus Super Admin"
+              actionHint="Gunakan spreadsheet monitoring ini untuk memproses antrean pesanan Anda."
+            />
+          )}
 
-      {/* Header Ringkas */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-lg font-black uppercase tracking-tight text-zinc-900 sm:text-xl">
-            Monitoring Spreadsheet SAPA
-          </h1>
-          <Badge variant="neutral">{dateSummaryLabel}</Badge>
-          <Badge variant="info">
-            {totalCount.toLocaleString("id-ID")}{" "}
-            {viewMode === "shipment"
-              ? "shipment"
-              : viewMode === "ac"
-                ? "AC"
-                : "toko"}
-          </Badge>
-        </div>
+          {/* Header Ringkas */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-lg font-black uppercase tracking-tight text-zinc-900 sm:text-xl">
+                Monitoring Spreadsheet SAPA
+              </h1>
+              <Badge variant="neutral">{dateSummaryLabel}</Badge>
+              <Badge variant="info">
+                {totalCount.toLocaleString("id-ID")}{" "}
+                {viewMode === "shipment"
+                  ? "shipment"
+                  : viewMode === "ac"
+                    ? "AC"
+                    : "toko"}
+              </Badge>
+            </div>
 
-        <div className="flex items-center gap-2">
-          <InfoPopup
-            content={HELP_CONTENT.dashboard}
-            buttonLabel="Panduan Monitoring"
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setIsFullMode(true)}
+                title="Mode Full: tampilkan Navbar + Sheet saja memenuhi layar"
+                className="inline-flex h-8 items-center gap-1.5 rounded-xl border-2 border-zinc-900 bg-[#00529B] px-3 text-xs font-black text-white shadow-[2px_2px_0px_#18181B] transition hover:bg-blue-800"
+              >
+                <Maximize2 className="h-3.5 w-3.5" />
+                <span>Mode Full</span>
+              </button>
+              <InfoPopup
+                content={HELP_CONTENT.dashboard}
+                buttonLabel="Panduan Monitoring"
+              />
+            </div>
+          </div>
+
+          {/* Kartu Rekap PIC */}
+          <PicRecapBar
+            recap={recap}
+            selectedPic={filters.pic}
+            loading={loading && recap.length === 0}
+            onSelectPic={(nextPic) =>
+              handleFiltersChange({
+                pic: filters.pic === nextPic ? "ALL" : nextPic,
+              })
+            }
           />
-        </div>
-      </div>
 
-      {/* Kartu Rekap PIC */}
-      <PicRecapBar
-        recap={recap}
-        selectedPic={filters.pic}
-        loading={loading && recap.length === 0}
-        onSelectPic={(nextPic) =>
-          handleFiltersChange({
-            pic: filters.pic === nextPic ? "ALL" : nextPic,
-          })
-        }
-      />
-
-      {/* Bar Filter 2-Lapis Gaya Looker/Alfamart + Tanggal Fleksibel */}
-      <FilterBar
-        filters={filters}
-        facets={facets}
-        availableDates={availableDates}
-        statusOptions={initialData.dropdowns.status ?? []}
-        picOptions={initialData.activePics}
-        extraHours={facets.jams}
-        userName={userName}
-        lastUpdatedLabel={lastUpdatedLabel}
-        sseConnected={sseConnected}
-        hideSampaiTujuan={hideSampaiTujuan}
-        wrapText={layoutPrefs.wrapText}
-        visibleColCount={visibleColCount}
-        refreshing={refreshing || loading}
-        showSpreadsheetControls={viewMode === "shipment"}
-        onChange={handleFiltersChange}
-        onToggleHideSampaiTujuan={() => {
-          setPage(1);
-          setHideSampaiTujuan((v) => !v);
-        }}
-        onToggleWrapText={() =>
-          updateLayoutPrefs((prev) => ({ ...prev, wrapText: !prev.wrapText }))
-        }
-        onOpenColumnDrawer={() => setShowColumnDrawer(true)}
-        onExportCsv={handleExportCsv}
-        onManualRefresh={() => void fetchData({ silent: true, fresh: true })}
-        onReset={handleResetFilters}
-      />
+          {/* Bar Filter 2-Lapis Gaya Looker/Alfamart + Tanggal Fleksibel */}
+          <FilterBar
+            filters={filters}
+            facets={facets}
+            availableDates={availableDates}
+            statusOptions={initialData.dropdowns.status ?? []}
+            picOptions={initialData.activePics}
+            extraHours={facets.jams}
+            userName={userName}
+            lastUpdatedLabel={lastUpdatedLabel}
+            sseConnected={sseConnected}
+            hideSampaiTujuan={hideSampaiTujuan}
+            wrapText={layoutPrefs.wrapText}
+            visibleColCount={visibleColCount}
+            refreshing={refreshing || loading}
+            showSpreadsheetControls={viewMode === "shipment"}
+            onChange={handleFiltersChange}
+            onToggleHideSampaiTujuan={() => {
+              setPage(1);
+              setHideSampaiTujuan((v) => !v);
+            }}
+            onToggleWrapText={() =>
+              updateLayoutPrefs((prev) => ({
+                ...prev,
+                wrapText: !prev.wrapText,
+              }))
+            }
+            onOpenColumnDrawer={() => setShowColumnDrawer(true)}
+            onExportCsv={handleExportCsv}
+            onManualRefresh={() => void fetchData({ silent: true, fresh: true })}
+            onReset={handleResetFilters}
+          />
+        </>
+      )}
 
       {error && (
         <AlertBanner
@@ -695,9 +760,21 @@ export function MonitoringDashboard({
       )}
 
       {/* Workbook Utama (Top Excel Sheet Tabs + Spreadsheet / Rekap AC / Rekap Toko + Pagination) */}
-      <div className="overflow-hidden rounded-2xl border-2 border-zinc-900 bg-white shadow-[4px_4px_0px_#18181B]">
+      <div
+        ref={workbookRef}
+        style={
+          isFullMode
+            ? {
+                height: fullWorkbookHeight ?? "calc(100dvh - 92px)",
+              }
+            : undefined
+        }
+        className={`flex flex-col overflow-hidden rounded-2xl border-2 border-zinc-900 bg-white shadow-[4px_4px_0px_#18181B] ${
+          isFullMode ? "min-h-[380px]" : ""
+        }`}
+      >
         {/* Top Sheet Mode Switcher */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-zinc-900 bg-zinc-100 px-3 py-2">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b-2 border-zinc-900 bg-zinc-100 px-3 py-2">
           <div className="flex flex-wrap items-center gap-1.5">
             {(
               [
@@ -733,8 +810,53 @@ export function MonitoringDashboard({
             })}
           </div>
 
-          <div className="text-[11px] font-extrabold text-zinc-600">
-            Total: <span className="text-zinc-900">{totalCount.toLocaleString("id-ID")}</span> data
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-extrabold text-zinc-600">
+              Total:{" "}
+              <span className="text-zinc-900">
+                {totalCount.toLocaleString("id-ID")}
+              </span>{" "}
+              data
+            </span>
+
+            {isFullMode && viewMode === "shipment" && (
+              <button
+                type="button"
+                onClick={() => setShowColumnDrawer(true)}
+                className="inline-flex h-7 items-center gap-1 rounded-lg border border-zinc-900 bg-emerald-600 px-2.5 text-[11px] font-black text-white hover:bg-emerald-700"
+              >
+                <Columns3 className="h-3 w-3" />
+                <span>Atur Kolom ({visibleColCount})</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setIsFullMode((v) => !v)}
+              aria-pressed={isFullMode}
+              title={
+                isFullMode
+                  ? "Kembali tampilkan filter & kartu PIC (atau tekan Esc)"
+                  : "Mode Full: hanya tampil Navbar & Sheet penuh layar"
+              }
+              className={`inline-flex h-7 items-center gap-1 rounded-lg border-2 border-zinc-900 px-2.5 text-[11px] font-black transition ${
+                isFullMode
+                  ? "bg-[#FFD100] text-zinc-950 hover:bg-amber-300"
+                  : "bg-white text-zinc-900 hover:bg-zinc-200"
+              }`}
+            >
+              {isFullMode ? (
+                <>
+                  <Minimize2 className="h-3 w-3" />
+                  <span>Keluar Mode Full</span>
+                </>
+              ) : (
+                <>
+                  <Maximize2 className="h-3 w-3" />
+                  <span>Mode Full</span>
+                </>
+              )}
+            </button>
           </div>
         </div>
 
@@ -783,6 +905,7 @@ export function MonitoringDashboard({
               referenceToday={todayWib}
               sortBy={sortBy}
               sortDir={sortDir}
+              isFullMode={isFullMode}
               onSortChange={handleSortChange}
               onChangeLayoutPrefs={updateLayoutPrefs}
               onSaveInlineTicket={handleSaveInlineTicket}
@@ -806,9 +929,13 @@ export function MonitoringDashboard({
             />
           )
         ) : viewMode === "ac" ? (
-          <div className="overflow-x-auto">
+          <div
+            className={`overflow-auto ${
+              isFullMode ? "min-h-0 flex-1" : "max-h-[calc(100dvh-160px)]"
+            }`}
+          >
             <table className="w-full min-w-[820px] border-collapse text-left text-xs">
-              <thead>
+              <thead className="sticky top-0 z-10">
                 <tr className="border-b-2 border-zinc-900 bg-zinc-900 text-[11px] font-black uppercase text-white">
                   <th className="px-4 py-3">Nama AC</th>
                   <th className="px-4 py-3">Branch / PIC</th>
@@ -898,9 +1025,13 @@ export function MonitoringDashboard({
             </table>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div
+            className={`overflow-auto ${
+              isFullMode ? "min-h-0 flex-1" : "max-h-[calc(100dvh-160px)]"
+            }`}
+          >
             <table className="w-full min-w-[840px] border-collapse text-left text-xs">
-              <thead>
+              <thead className="sticky top-0 z-10">
                 <tr className="border-b-2 border-zinc-900 bg-zinc-900 text-[11px] font-black uppercase text-white">
                   <th className="px-4 py-3">Toko</th>
                   <th className="px-4 py-3">Branch / AC</th>
@@ -996,10 +1127,10 @@ export function MonitoringDashboard({
         )}
 
         {/* Footer Pagination */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t-2 border-zinc-900 bg-zinc-100 px-3 py-2">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t-2 border-zinc-900 bg-zinc-100 px-3 py-2">
           <div className="text-xs font-bold text-zinc-600">
             {viewMode === "shipment"
-              ? "Urutan default: Shipment → Kode Toko → Nama AC → PIC (A–Z)"
+              ? "Urutan default A–Z: PIC → Nama AC → Kode Toko → Shipment"
               : viewMode === "ac"
                 ? "Rekapitulasi per AC"
                 : "Rekapitulasi per Toko"}

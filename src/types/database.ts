@@ -16,6 +16,11 @@ export interface PicPreferences {
   monitoring_sheet_layout?: Record<string, unknown> | null;
 }
 
+export interface FacetCountItem {
+  value: string;
+  count: number;
+}
+
 export interface MonitoringFacets {
   regions: string[];
   branches: string[];
@@ -27,6 +32,21 @@ export interface MonitoringFacets {
   jams: string[];
   statuses: string[];
   pics: string[];
+  regionCounts?: FacetCountItem[];
+  branchCounts?: FacetCountItem[];
+  amCounts?: FacetCountItem[];
+  acCounts?: FacetCountItem[];
+  shipDateCounts?: FacetCountItem[];
+  orderTypeCounts?: FacetCountItem[];
+  statusPusatCounts?: FacetCountItem[];
+  jamCounts?: FacetCountItem[];
+  slaCounts?: FacetCountItem[];
+  statusCounts?: FacetCountItem[];
+  picCounts?: FacetCountItem[];
+  tipeCounts?: FacetCountItem[];
+  sourceCounts?: FacetCountItem[];
+  totalUnfilteredRows?: number;
+  totalFilteredRows?: number;
 }
 
 export interface UserPic {
