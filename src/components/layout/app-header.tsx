@@ -69,28 +69,28 @@ export function AppHeader({
     },
     {
       key: "monitoring",
-      href: "/monitoring",
+      href: "/monitoring/",
       label: "Monitoring",
       icon: Activity,
       isActive: activePath === "/monitoring",
     },
     {
       key: "upload",
-      href: "/upload",
+      href: "/upload/",
       label: "Upload Data",
       icon: Upload,
       isActive: activePath === "/upload",
     },
     {
       key: "profil",
-      href: "/profil",
+      href: "/profil/",
       label: "Profil PIC",
       icon: UserCheck,
       isActive: activePath === "/profil",
     },
     {
       key: "branches",
-      href: "/admin?tab=branches",
+      href: "/admin/?tab=branches",
       label: "Pembagian Cabang",
       icon: GitBranch,
       adminOnly: true,
@@ -98,7 +98,7 @@ export function AppHeader({
     },
     {
       key: "admin",
-      href: "/admin",
+      href: "/admin/",
       label: "Panel Admin",
       icon: ShieldCheck,
       adminOnly: true,
@@ -156,7 +156,7 @@ export function AppHeader({
 
         <div className="flex items-center gap-2.5">
           <Link
-            href="/profil"
+            href="/profil/"
             title="Buka Profil & Settingan Pribadi Saya"
             className="flex items-center gap-2 rounded-xl border-2 border-zinc-900 bg-[#FFFDF5] px-3 py-1.5 transition-colors hover:bg-[#FFF8D6]"
           >

@@ -13,13 +13,18 @@ const ROUTE_LABELS: Record<string, string> = {
   "/login": "Membuka Halaman Login...",
 };
 
+function normalizePathname(raw: string): string {
+  const trimmed = raw.replace(/\/+$/, "");
+  return trimmed === "" ? "/" : trimmed;
+}
+
 export function NavigationProgress() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [navigatingLabel, setNavigatingLabel] = useState<string | null>(null);
   const timeoutRef = useRef<number | null>(null);
 
-  const currentKey = `${pathname}?${searchParams.toString()}`;
+  const currentKey = `${normalizePathname(pathname)}?${searchParams.toString()}`;
   const prevKeyRef = useRef(currentKey);
 
   // Matikan indikator begitu route/searchParams selesai berubah
@@ -59,13 +64,15 @@ export function NavigationProgress() {
         const destUrl = new URL(anchor.href, window.location.href);
         if (destUrl.origin !== window.location.origin) return;
 
-        const destKey = `${destUrl.pathname}?${destUrl.searchParams.toString()}`;
-        if (destKey === `${window.location.pathname}?${window.location.search.replace(/^\?/, "")}`) {
+        const destPath = normalizePathname(destUrl.pathname);
+        const curPath = normalizePathname(window.location.pathname);
+        const destKey = `${destPath}?${destUrl.searchParams.toString()}`;
+        const curKey = `${curPath}?${window.location.search.replace(/^\?/, "")}`;
+        if (destKey === curKey) {
           return;
         }
 
-        const label =
-          ROUTE_LABELS[destUrl.pathname] || "Memuat halaman...";
+        const label = ROUTE_LABELS[destPath] || "Memuat halaman...";
         setNavigatingLabel(label);
 
         if (timeoutRef.current) window.clearTimeout(timeoutRef.current);

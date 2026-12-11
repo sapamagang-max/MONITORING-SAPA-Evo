@@ -125,7 +125,7 @@ function LoginContent() {
 
 export default function LoginPage() {
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-[#FFFDF5] px-4 py-10">
+    <div className="flex min-h-screen w-full flex-1 flex-col items-center justify-center bg-[#FFFDF5] px-4 py-10">
       <div className="w-full max-w-md space-y-5">
         <div className="rounded-2xl border-2 border-zinc-900 bg-white p-5 text-center shadow-[4px_4px_0px_#18181B]">
           <div className="flex items-center justify-center gap-4">
