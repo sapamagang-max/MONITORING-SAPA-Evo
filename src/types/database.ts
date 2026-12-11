@@ -200,7 +200,49 @@ export interface PicSlaBreakdownItem {
   pendingCount: number;
 }
 
-export type SpecialRequestKind = "REQ_BATAL" | "TIDAK_BISA_POD";
+export type SpecialRequestKind =
+  | "REQ_BATAL"
+  | "TIDAK_BISA_POD"
+  | "AKAN_DIKIRIM"
+  | "SELESAI_KIRIM"
+  | "DC_BELUM"
+  | "LAINNYA";
+
+export type WorkflowTriggerKey = SpecialRequestKind;
+export type WorkflowBadgeTone = "purple" | "emerald" | "red" | "blue" | "amber" | "zinc";
+
+export interface WorkflowNode {
+  id: string;
+  triggerKey: WorkflowTriggerKey;
+  actionLabel: string;
+  nextStatus: string;
+  nextGrouping: string | null;
+  badgeTone: WorkflowBadgeTone;
+  marksProcessed: boolean;
+  urutan: number;
+  posX: number;
+  posY: number;
+  isActive: boolean;
+}
+
+export interface TempadActivityEvent {
+  type: "tempad_activity";
+  id: string;
+  actorRole: "TOKO" | "AC" | "AM" | string;
+  actorName: string;
+  kodeToko: string | null;
+  namaToko: string | null;
+  namaAc: string | null;
+  namaAm: string | null;
+  cabang: string | null;
+  tanggal: string;
+  updatedCount: number;
+  shipments: string[];
+  grouping: string | null;
+  requestKind: "REQ_BATAL" | "TIDAK_BISA_POD" | null;
+  isSpecialRequest: boolean;
+  ts: string;
+}
 
 export interface SpecialRequestSummary {
   reqBatalPending: number;
@@ -209,6 +251,9 @@ export interface SpecialRequestSummary {
   tidakPodPending: number;
   tidakPodDone: number;
   tidakPodTotal: number;
+  otherAcPending?: number;
+  otherAcDone?: number;
+  otherAcTotal?: number;
   totalPending: number;
   totalAll: number;
 }
@@ -246,11 +291,12 @@ export interface SpecialRequestItem {
   grouping: string | null;
   kendala: string | null;
   clean_kendala: string;
+  ac_sub_category?: string | null;
   updated_by: string | null;
   updated_at: string;
   request_kind: SpecialRequestKind;
   is_processed: boolean;
-  expected_done_status: "Sudah Batal" | "Sudah Dikirim";
+  expected_done_status: string;
   source_kind: "TOKO" | "AC" | "AM" | "HO" | "NONE";
   proof?: TicketProofMeta | null;
 }

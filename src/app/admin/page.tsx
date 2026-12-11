@@ -14,6 +14,7 @@ import type {
   MasterCabangPic,
   UserPic,
   UserRole,
+  WorkflowNode,
 } from "@/types/database";
 
 type AdminTab = "users" | "branches" | "stores" | "dropdowns" | "cleanup";
@@ -31,9 +32,10 @@ interface AdminInitPayload {
   branches: MasterCabangPic[];
   storeStats: BranchStoreStat[];
   dropdowns: DropdownOption[];
+  workflowNodes: WorkflowNode[];
 }
 
-const ADMIN_CACHE_KEY = "ho:admin_init_v1";
+const ADMIN_CACHE_KEY = "ho:admin_init_v2";
 const ADMIN_CACHE_TTL_MS = 3 * 60 * 1000;
 
 function AdminPageContent() {
@@ -102,6 +104,7 @@ function AdminPageContent() {
             branches: (resData.branches ?? []) as MasterCabangPic[],
             storeStats: (resData.storeStats ?? []) as BranchStoreStat[],
             dropdowns: (resData.dropdowns ?? []) as DropdownOption[],
+            workflowNodes: (resData.workflowNodes ?? []) as WorkflowNode[],
           };
           setData(payload);
           setError(null);
@@ -152,6 +155,7 @@ function AdminPageContent() {
           initialBranches={data.branches}
           initialStoreStats={data.storeStats}
           initialDropdowns={data.dropdowns}
+          initialWorkflowNodes={data.workflowNodes ?? []}
         />
       ) : null}
     </main>

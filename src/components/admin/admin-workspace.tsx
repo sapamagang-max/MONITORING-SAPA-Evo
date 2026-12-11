@@ -20,6 +20,7 @@ import type {
   DropdownOption,
   MasterCabangPic,
   UserPic,
+  WorkflowNode,
 } from "@/types/database";
 
 type AdminTabKey = "users" | "branches" | "stores" | "dropdowns" | "cleanup";
@@ -31,6 +32,7 @@ interface AdminWorkspaceProps {
   initialBranches: MasterCabangPic[];
   initialStoreStats: BranchStoreStat[];
   initialDropdowns: DropdownOption[];
+  initialWorkflowNodes: WorkflowNode[];
 }
 
 export function AdminWorkspace({
@@ -40,6 +42,7 @@ export function AdminWorkspace({
   initialBranches,
   initialStoreStats,
   initialDropdowns,
+  initialWorkflowNodes,
 }: AdminWorkspaceProps) {
   const [activeTab, setActiveTab] = useState<AdminTabKey>(initialTab);
   const [users, setUsers] = useState<UserPic[]>(initialUsers);
@@ -109,7 +112,10 @@ export function AdminWorkspace({
       {activeTab === "stores" ? <StoresTab branchNames={branchNames} /> : null}
 
       {activeTab === "dropdowns" ? (
-        <DropdownsTab initialOptions={initialDropdowns} />
+        <DropdownsTab
+          initialOptions={initialDropdowns}
+          initialWorkflowNodes={initialWorkflowNodes}
+        />
       ) : null}
 
       {activeTab === "cleanup" ? <CleanupTab /> : null}

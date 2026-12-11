@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
@@ -11,7 +12,7 @@ import {
   Loader2,
   MessageCircle,
   Pencil,
-  Save,
+  RotateCcw,
 } from "lucide-react";
 import {
   columnIndexToLetter,
@@ -90,9 +91,15 @@ function ticketToDraft(t: MonitoringTicket): HoInlineTicketDraft {
 
 function getStatusPillClass(status: string): string {
   const s = status.trim().toLowerCase();
-  if (s === "sudah batal")
+  if (s === "sudah batal" || s === "pembatalan selesai")
     return "bg-purple-700 text-white border-purple-900";
-  if (s === "sudah dikirim")
+  if (s === "pembatalan ditolak" || s === "pod ditolak")
+    return "bg-[#E31E24] text-white border-red-900";
+  if (
+    s === "sudah dikirim" ||
+    s === "titik sudah disesuaikan" ||
+    s === "status pesanan sudah selesai"
+  )
     return "bg-emerald-700 text-white border-emerald-900";
   if (s === "selesai" || s === "done" || s === "closed")
     return "bg-emerald-600 text-white border-emerald-800";
@@ -131,8 +138,21 @@ export function MonitoringSpreadsheet({
   const [drafts, setDrafts] = useState<Record<number, HoInlineTicketDraft>>({});
   const [savingIds, setSavingIds] = useState<Record<number, boolean>>({});
   const [savedIds, setSavedIds] = useState<Record<number, boolean>>({});
-  const [savingAll, setSavingAll] = useState(false);
+  const [errorIds, setErrorIds] = useState<Record<number, string>>({});
   const [copiedId, setCopiedId] = useState<number | null>(null);
+
+  const latestDraftsRef = useRef<Record<number, HoInlineTicketDraft>>({});
+  const debounceTimersRef = useRef<Record<number, number>>({});
+  const savedFadeTimersRef = useRef<Record<number, number>>({});
+
+  useEffect(() => {
+    const debounceMap = debounceTimersRef.current;
+    const savedFadeMap = savedFadeTimersRef.current;
+    return () => {
+      Object.values(debounceMap).forEach((timerId) => window.clearTimeout(timerId));
+      Object.values(savedFadeMap).forEach((timerId) => window.clearTimeout(timerId));
+    };
+  }, []);
 
   const [activeCell, setActiveCell] = useState<ActiveCellState | null>(null);
   const [draggingCol, setDraggingCol] = useState<HoSheetColumnId | null>(null);
@@ -151,7 +171,12 @@ export function MonitoringSpreadsheet({
             "Selesai",
           ]),
           "Sudah Batal",
+          "Pembatalan Selesai",
+          "Pembatalan Ditolak",
           "Sudah Dikirim",
+          "Titik Sudah Disesuaikan",
+          "POD Ditolak",
+          "Status Pesanan Sudah Selesai",
         ])
       ),
     [dropdowns.status]
@@ -202,54 +227,100 @@ export function MonitoringSpreadsheet({
     return drafts[t.id] ?? ticketToDraft(t);
   }
 
-  function updateRowDraft(
-    t: MonitoringTicket,
-    patch: Partial<HoInlineTicketDraft>
-  ) {
-    setDrafts((prev) => {
-      const cur = prev[t.id] ?? ticketToDraft(t);
-      return { ...prev, [t.id]: { ...cur, ...patch } };
+  async function persistRow(t: MonitoringTicket, draftToSave: HoInlineTicketDraft) {
+    setSavingIds((prev) => ({ ...prev, [t.id]: true }));
+    setErrorIds((prev) => {
+      if (!prev[t.id]) return prev;
+      const next = { ...prev };
+      delete next[t.id];
+      return next;
     });
+    try {
+      await onSaveInlineTicket(t, draftToSave);
+      if (latestDraftsRef.current[t.id] === draftToSave) {
+        delete latestDraftsRef.current[t.id];
+        setDrafts((prev) => {
+          if (!prev[t.id]) return prev;
+          const next = { ...prev };
+          delete next[t.id];
+          return next;
+        });
+      }
+      setSavedIds((prev) => ({ ...prev, [t.id]: true }));
+      if (savedFadeTimersRef.current[t.id]) {
+        window.clearTimeout(savedFadeTimersRef.current[t.id]);
+      }
+      savedFadeTimersRef.current[t.id] = window.setTimeout(() => {
+        setSavedIds((prev) => {
+          if (!prev[t.id]) return prev;
+          const next = { ...prev };
+          delete next[t.id];
+          return next;
+        });
+      }, 2400);
+    } catch (err) {
+      setErrorIds((prev) => ({
+        ...prev,
+        [t.id]: err instanceof Error ? err.message : "Gagal auto-save",
+      }));
+    } finally {
+      setSavingIds((prev) => ({ ...prev, [t.id]: false }));
+    }
+  }
+
+  function updateRowAutoSave(
+    t: MonitoringTicket,
+    patch: Partial<HoInlineTicketDraft>,
+    mode: "instant" | "debounced" = "instant"
+  ) {
+    const base = latestDraftsRef.current[t.id] ?? drafts[t.id] ?? ticketToDraft(t);
+    const nextDraft: HoInlineTicketDraft = { ...base, ...patch };
+    latestDraftsRef.current[t.id] = nextDraft;
+
+    setDrafts((prev) => ({ ...prev, [t.id]: nextDraft }));
     setSavedIds((prev) => {
       if (!prev[t.id]) return prev;
       const next = { ...prev };
       delete next[t.id];
       return next;
     });
-  }
 
-  async function saveSingleRow(t: MonitoringTicket) {
-    const draft = getRowDraft(t);
-    setSavingIds((prev) => ({ ...prev, [t.id]: true }));
-    try {
-      await onSaveInlineTicket(t, draft);
-      setDrafts((prev) => {
-        const next = { ...prev };
-        delete next[t.id];
-        return next;
-      });
-      setSavedIds((prev) => ({ ...prev, [t.id]: true }));
-    } finally {
-      setSavingIds((prev) => ({ ...prev, [t.id]: false }));
+    if (debounceTimersRef.current[t.id]) {
+      window.clearTimeout(debounceTimersRef.current[t.id]);
+      delete debounceTimersRef.current[t.id];
+    }
+
+    if (mode === "instant") {
+      void persistRow(t, nextDraft);
+    } else {
+      debounceTimersRef.current[t.id] = window.setTimeout(() => {
+        delete debounceTimersRef.current[t.id];
+        const latest = latestDraftsRef.current[t.id];
+        if (latest) {
+          void persistRow(t, latest);
+        }
+      }, 650);
     }
   }
 
-  const dirtyTickets = useMemo(
-    () => tickets.filter((t) => Boolean(drafts[t.id])),
-    [tickets, drafts]
+  function flushRowAutoSave(t: MonitoringTicket) {
+    if (debounceTimersRef.current[t.id]) {
+      window.clearTimeout(debounceTimersRef.current[t.id]);
+      delete debounceTimersRef.current[t.id];
+    }
+    const pending = latestDraftsRef.current[t.id];
+    if (pending) {
+      void persistRow(t, pending);
+    }
+  }
+
+  const errorEntries = useMemo(
+    () =>
+      tickets
+        .filter((t) => Boolean(errorIds[t.id]))
+        .map((t) => ({ ticket: t, message: errorIds[t.id] })),
+    [tickets, errorIds]
   );
-
-  async function saveAllDirtyRows() {
-    if (dirtyTickets.length === 0) return;
-    setSavingAll(true);
-    try {
-      for (const t of dirtyTickets) {
-        await saveSingleRow(t);
-      }
-    } finally {
-      setSavingAll(false);
-    }
-  }
 
   function startColumnResize(
     e: React.PointerEvent<HTMLDivElement>,
@@ -598,7 +669,9 @@ export function MonitoringSpreadsheet({
           <div className="p-1">
             <select
               value={draft.status}
-              onChange={(e) => updateRowDraft(t, { status: e.target.value })}
+              onChange={(e) =>
+                updateRowAutoSave(t, { status: e.target.value }, "instant")
+              }
               aria-label={`Status ${t.shipment}`}
               className={`h-7 w-full rounded-full border px-2 text-[11px] font-black focus:outline-none ${getStatusPillClass(draft.status)}`}
             >
@@ -624,7 +697,9 @@ export function MonitoringSpreadsheet({
           <div className="p-1">
             <select
               value={draft.grouping}
-              onChange={(e) => updateRowDraft(t, { grouping: e.target.value })}
+              onChange={(e) =>
+                updateRowAutoSave(t, { grouping: e.target.value }, "instant")
+              }
               aria-label={`Grouping ${t.shipment}`}
               className={inlineSelectClass}
             >
@@ -662,11 +737,14 @@ export function MonitoringSpreadsheet({
               type="text"
               data-ho-kendala-row={rowNumber}
               value={draft.kendala}
-              onChange={(e) => updateRowDraft(t, { kendala: e.target.value })}
+              onChange={(e) =>
+                updateRowAutoSave(t, { kendala: e.target.value }, "debounced")
+              }
+              onBlur={() => flushRowAutoSave(t)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                   e.preventDefault();
-                  void saveSingleRow(t);
+                  flushRowAutoSave(t);
                 } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                   const target =
                     e.key === "ArrowDown" ? rowNumber + 1 : rowNumber - 1;
@@ -693,7 +771,11 @@ export function MonitoringSpreadsheet({
             <select
               value={draft.kondisi_motor}
               onChange={(e) =>
-                updateRowDraft(t, { kondisi_motor: e.target.value })
+                updateRowAutoSave(
+                  t,
+                  { kondisi_motor: e.target.value },
+                  "instant"
+                )
               }
               aria-label={`Kondisi Motor ${t.shipment}`}
               className={inlineSelectClass}
@@ -722,10 +804,23 @@ export function MonitoringSpreadsheet({
               inputMode="numeric"
               value={draft.jumlah_personil}
               onChange={(e) =>
-                updateRowDraft(t, {
-                  jumlah_personil: e.target.value.replace(/\D/g, "").slice(0, 3),
-                })
+                updateRowAutoSave(
+                  t,
+                  {
+                    jumlah_personil: e.target.value
+                      .replace(/\D/g, "")
+                      .slice(0, 3),
+                  },
+                  "debounced"
+                )
               }
+              onBlur={() => flushRowAutoSave(t)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  flushRowAutoSave(t);
+                }
+              }}
               aria-label={`Jumlah Personil ${t.shipment}`}
               placeholder="0"
               className="h-7 w-full rounded border border-zinc-300 bg-white px-1.5 text-center font-mono text-xs font-bold text-zinc-900 focus:border-[#00529B] focus:outline-none"
@@ -740,7 +835,11 @@ export function MonitoringSpreadsheet({
             <select
               value={draft.status_konfirmasi_toko}
               onChange={(e) =>
-                updateRowDraft(t, { status_konfirmasi_toko: e.target.value })
+                updateRowAutoSave(
+                  t,
+                  { status_konfirmasi_toko: e.target.value },
+                  "instant"
+                )
               }
               aria-label={`Konfirmasi Toko ${t.shipment}`}
               className={inlineSelectClass}
@@ -769,7 +868,11 @@ export function MonitoringSpreadsheet({
             <select
               value={draft.input_pusat_bantuan}
               onChange={(e) =>
-                updateRowDraft(t, { input_pusat_bantuan: e.target.value })
+                updateRowAutoSave(
+                  t,
+                  { input_pusat_bantuan: e.target.value },
+                  "instant"
+                )
               }
               aria-label={`Input Pusat Bantuan ${t.shipment}`}
               className={inlineSelectClass}
@@ -798,7 +901,11 @@ export function MonitoringSpreadsheet({
             <select
               value={draft.kategori_pusat_bantuan}
               onChange={(e) =>
-                updateRowDraft(t, { kategori_pusat_bantuan: e.target.value })
+                updateRowAutoSave(
+                  t,
+                  { kategori_pusat_bantuan: e.target.value },
+                  "instant"
+                )
               }
               aria-label={`Kategori Pusat Bantuan ${t.shipment}`}
               className={inlineSelectClass}
@@ -827,7 +934,11 @@ export function MonitoringSpreadsheet({
             <select
               value={draft.input_admin_tools}
               onChange={(e) =>
-                updateRowDraft(t, { input_admin_tools: e.target.value })
+                updateRowAutoSave(
+                  t,
+                  { input_admin_tools: e.target.value },
+                  "instant"
+                )
               }
               aria-label={`Admin Tools ${t.shipment}`}
               className={inlineSelectClass}
@@ -855,7 +966,9 @@ export function MonitoringSpreadsheet({
             <input
               type="checkbox"
               checked={draft.gli}
-              onChange={(e) => updateRowDraft(t, { gli: e.target.checked })}
+              onChange={(e) =>
+                updateRowAutoSave(t, { gli: e.target.checked }, "instant")
+              }
               aria-label={`GLI ${t.shipment}`}
               className="h-4 w-4 cursor-pointer accent-[#00529B]"
             />
@@ -893,38 +1006,40 @@ export function MonitoringSpreadsheet({
           </div>
         );
 
-      case "aksi":
+      case "aksi": {
+        const errText = errorIds[t.id];
         return (
           <div className="flex items-center justify-center gap-1 p-1">
-            <button
-              type="button"
-              disabled={isSaving || !isDirty}
-              onClick={(e) => {
-                e.stopPropagation();
-                void saveSingleRow(t);
-              }}
-              title={
-                isDirty
-                  ? "Simpan perubahan baris ini"
-                  : "Ubah cell untuk mengaktifkan simpan"
-              }
-              className={`inline-flex h-7 items-center gap-1 rounded px-2 text-[11px] font-black transition disabled:opacity-35 ${
-                isDirty
-                  ? "bg-emerald-600 text-white hover:bg-emerald-700"
-                  : isSaved
-                    ? "bg-emerald-100 text-emerald-800"
-                    : "border border-zinc-300 bg-zinc-50 text-zinc-600"
-              }`}
-            >
-              {isSaving ? (
+            {isSaving ? (
+              <span
+                title="Menyimpan otomatis ke database..."
+                className="inline-flex h-7 items-center gap-1 rounded border border-blue-200 bg-blue-50 px-2 text-[10px] font-black text-[#00529B]"
+              >
                 <Loader2 className="h-3 w-3 animate-spin" />
-              ) : isSaved && !isDirty ? (
+                <span>Simpan</span>
+              </span>
+            ) : errText ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void persistRow(t, draft);
+                }}
+                title={`${errText} — Klik untuk coba lagi`}
+                className="inline-flex h-7 items-center gap-1 rounded border border-red-400 bg-red-50 px-2 text-[10px] font-black text-red-700 hover:bg-red-100"
+              >
+                <RotateCcw className="h-3 w-3" />
+                <span>Ulangi</span>
+              </button>
+            ) : isSaved ? (
+              <span
+                title="Perubahan tersimpan otomatis"
+                className="inline-flex h-7 items-center gap-1 rounded border border-emerald-300 bg-emerald-50 px-2 text-[10px] font-black text-emerald-700"
+              >
                 <Check className="h-3 w-3" />
-              ) : (
-                <Save className="h-3 w-3" />
-              )}
-              <span>{isSaved && !isDirty ? "Oke" : "Simpan"}</span>
-            </button>
+                <span>Oke</span>
+              </span>
+            ) : null}
 
             <button
               type="button"
@@ -953,6 +1068,7 @@ export function MonitoringSpreadsheet({
             </button>
           </div>
         );
+      }
     }
   }
 
@@ -974,15 +1090,20 @@ export function MonitoringSpreadsheet({
             type="text"
             value={formulaBarValue}
             onChange={(e) =>
-              updateRowDraft(activeTicket, { kendala: e.target.value })
+              updateRowAutoSave(
+                activeTicket,
+                { kendala: e.target.value },
+                "debounced"
+              )
             }
+            onBlur={() => flushRowAutoSave(activeTicket)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                 e.preventDefault();
-                void saveSingleRow(activeTicket);
+                flushRowAutoSave(activeTicket);
               }
             }}
-            placeholder="Edit kendala langsung di formula bar..."
+            placeholder="Edit kendala (auto-save)..."
             aria-label="Formula bar edit kendala"
             className="h-7 min-w-0 flex-1 rounded border border-zinc-200 bg-zinc-50 px-2 font-semibold text-zinc-900 focus:border-[#00529B] focus:bg-white focus:outline-none"
           />
@@ -994,31 +1115,33 @@ export function MonitoringSpreadsheet({
               </span>
             ) : (
               <span className="truncate text-zinc-400">
-                Klik judul kolom untuk urutkan A–Z / Z–A • Seret huruf A, B, C untuk pindah kolom • Tarik tepi kolom untuk atur lebar
+                Auto-Save Aktif: setiap perubahan cell langsung tersimpan otomatis • Seret A, B, C untuk pindah kolom • Tarik tepi kolom untuk atur lebar
               </span>
             )}
           </div>
         )}
       </div>
 
-      {/* Bar Simpan Semua saat ada cell diedit */}
-      {dirtyTickets.length > 0 && (
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-amber-400 bg-[#FFF8D6] px-3.5 py-2">
-          <p className="text-xs font-extrabold text-amber-950">
-            <strong>{dirtyTickets.length} baris</strong> telah diedit dan belum disimpan ke database.
-          </p>
+      {/* Peringatan Auto-Save gagal (jika jaringan terputus) */}
+      {errorEntries.length > 0 && (
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-red-300 bg-red-50 px-3.5 py-2 text-xs font-bold text-red-800">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>
+              {errorEntries.length} baris gagal auto-save: {errorEntries[0].message}
+            </span>
+          </div>
           <button
             type="button"
-            disabled={savingAll}
-            onClick={() => void saveAllDirtyRows()}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border-2 border-zinc-900 bg-emerald-600 px-3.5 text-xs font-black text-white shadow-[2px_2px_0px_#18181B] hover:bg-emerald-700 disabled:opacity-60"
+            onClick={() => {
+              for (const item of errorEntries) {
+                flushRowAutoSave(item.ticket);
+              }
+            }}
+            className="inline-flex h-7 items-center gap-1 rounded border border-red-700 bg-white px-2.5 text-[11px] font-black text-red-700 hover:bg-red-100"
           >
-            {savingAll ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Save className="h-3.5 w-3.5" />
-            )}
-            <span>Simpan Semua ({dirtyTickets.length})</span>
+            <RotateCcw className="h-3 w-3" />
+            <span>Coba Simpan Ulang</span>
           </button>
         </div>
       )}

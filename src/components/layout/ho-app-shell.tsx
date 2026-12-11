@@ -11,6 +11,7 @@ import {
 } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AppHeader, type AppActivePath } from "@/components/layout/app-header";
+import { TempadLiveNotifier } from "@/components/layout/tempad-live-notifier";
 import { PageLoader } from "@/components/ui/page-loader";
 import {
   clearDeviceCacheByPrefix,
@@ -56,7 +57,7 @@ function normalizePath(rawPath: string | null): string {
 }
 
 function toActivePath(path: string): AppActivePath {
-  if (path.startsWith("/monitoring")) return "/monitoring";
+  if (path.startsWith("/monitoring") || path.startsWith("/fokus")) return "/monitoring";
   if (path.startsWith("/pengajuan")) return "/pengajuan";
   if (path.startsWith("/upload")) return "/upload";
   if (path.startsWith("/profil")) return "/profil";
@@ -172,6 +173,40 @@ export function HoAppShell({ children }: { children: React.ReactNode }) {
     }
   }, [authStatus, isLoginRoute, normalizedPath, router, searchParams]);
 
+  useEffect(() => {
+    if (!user) return;
+    let es: EventSource | null = null;
+    try {
+      es = new EventSource("/api/events/stream");
+      es.onopen = () => {
+        window.dispatchEvent(new CustomEvent("sapa:sse-status", { detail: true }));
+      };
+      es.onerror = () => {
+        window.dispatchEvent(new CustomEvent("sapa:sse-status", { detail: false }));
+      };
+      es.addEventListener("update", (ev) => {
+        window.dispatchEvent(new CustomEvent("sapa:sse-status", { detail: true }));
+        let parsed: Record<string, unknown> | undefined;
+        try {
+          parsed = JSON.parse((ev as MessageEvent<string>).data) as Record<
+            string,
+            unknown
+          >;
+        } catch {
+          parsed = undefined;
+        }
+        window.dispatchEvent(
+          new CustomEvent("sapa:sse-update", { detail: parsed })
+        );
+      });
+    } catch {
+      // Browser tidak mendukung EventSource
+    }
+    return () => {
+      es?.close();
+    };
+  }, [user]);
+
   const contextValue = useMemo<HoAuthContextValue>(
     () => ({
       user,
@@ -207,6 +242,7 @@ export function HoAppShell({ children }: { children: React.ReactNode }) {
               onLogout={logout}
             />
             {children}
+            <TempadLiveNotifier />
           </>
         ) : (
           <PageLoader variant={getLoaderVariant(normalizedPath)} />

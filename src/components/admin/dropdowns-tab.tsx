@@ -1,7 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { CheckSquare, ListChecks, Loader2, Plus, Square, Trash2, X } from "lucide-react";
+import { CheckSquare, GitBranch, ListChecks, Loader2, Plus, Square, Trash2, X } from "lucide-react";
+import { WorkflowNodeBuilder } from "@/components/admin/workflow-node-builder";
 import { AlertBanner } from "@/components/ui/alert-banner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -9,7 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { InfoPopup } from "@/components/ui/info-popup";
 import { HELP_CONTENT } from "@/lib/help-content";
 import type { FriendlyError } from "@/lib/error-messages";
-import type { DropdownOption } from "@/types/database";
+import type { DropdownOption, WorkflowNode } from "@/types/database";
 
 const CATEGORY_LABELS: Array<{ key: string; label: string }> = [
   { key: "status", label: "Status Penanganan" },
@@ -25,6 +26,7 @@ const CATEGORY_LABELS: Array<{ key: string; label: string }> = [
 
 interface DropdownsTabProps {
   initialOptions: DropdownOption[];
+  initialWorkflowNodes?: WorkflowNode[];
 }
 
 function splitInputLines(raw: string): string[] {
@@ -34,7 +36,11 @@ function splitInputLines(raw: string): string[] {
     .filter(Boolean);
 }
 
-export function DropdownsTab({ initialOptions }: DropdownsTabProps) {
+export function DropdownsTab({
+  initialOptions,
+  initialWorkflowNodes = [],
+}: DropdownsTabProps) {
+  const [subMode, setSubMode] = useState<"nodes" | "flat">("nodes");
   const [options, setOptions] = useState<DropdownOption[]>(initialOptions);
   const [selectedKategori, setSelectedKategori] = useState<string>("status");
   const [draftItems, setDraftItems] = useState<string[]>([]);
@@ -290,13 +296,53 @@ export function DropdownsTab({ initialOptions }: DropdownsTabProps) {
   }
 
   return (
-    <div className="space-y-3.5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs font-bold text-zinc-600">
-          {filtered.length} Opsi Aktif/Nonaktif
-        </span>
+    <div className="space-y-4">
+      {/* Sub-Navigasi di dalam Menu Opsi Dropdown: Flow Node Aksi PIC vs Daftar Opsi Standar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-zinc-900 bg-white p-2 shadow-[2px_2px_0px_#18181B]">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setSubMode("nodes")}
+            className={`inline-flex h-9 items-center gap-1.5 rounded-xl border-2 px-3 text-xs font-black transition cursor-pointer ${
+              subMode === "nodes"
+                ? "border-zinc-900 bg-[#00529B] text-white shadow-[2px_2px_0px_#18181B]"
+                : "border-transparent text-zinc-700 hover:bg-zinc-100"
+            }`}
+          >
+            <GitBranch className="h-3.5 w-3.5" />
+            <span>Flow Node Aksi PIC (Pengajuan AC/AM)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubMode("flat")}
+            className={`inline-flex h-9 items-center gap-1.5 rounded-xl border-2 px-3 text-xs font-black transition cursor-pointer ${
+              subMode === "flat"
+                ? "border-zinc-900 bg-[#FFD100] text-zinc-900 shadow-[2px_2px_0px_#18181B]"
+                : "border-transparent text-zinc-700 hover:bg-zinc-100"
+            }`}
+          >
+            <ListChecks className="h-3.5 w-3.5" />
+            <span>Daftar Opsi Dropdown Standar ({options.length})</span>
+          </button>
+        </div>
+
         <InfoPopup content={HELP_CONTENT.adminDropdowns} buttonLabel="Info" />
       </div>
+
+      {subMode === "nodes" ? (
+        <WorkflowNodeBuilder
+          key={initialWorkflowNodes.length > 0 ? "wf-ready" : "wf-init"}
+          initialNodes={initialWorkflowNodes}
+          dropdownOptions={options}
+        />
+      ) : (
+        <div className="space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-bold text-zinc-600">
+              {filtered.length} Opsi Aktif/Nonaktif di kategori{" "}
+              <strong>{selectedKategori}</strong>
+            </span>
+          </div>
 
       {error ? (
         <AlertBanner
@@ -554,6 +600,8 @@ export function DropdownsTab({ initialOptions }: DropdownsTabProps) {
           )}
         </CardContent>
       </Card>
+        </div>
+      )}
     </div>
   );
 }

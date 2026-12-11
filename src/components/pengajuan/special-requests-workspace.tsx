@@ -11,11 +11,15 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  Download,
   ExternalLink,
   FolderTree,
-  Image as ImageIcon,
+  GripHorizontal,
+  GripVertical,
   Inbox,
   Loader2,
+  Maximize2,
+  Minimize2,
   PackageCheck,
   Radio,
   RefreshCw,
@@ -25,19 +29,81 @@ import {
   Truck,
   X,
 } from "lucide-react";
+import {
+  buildProofDownloadFilename,
+  ProofPhotoCell,
+  startProofImageDrag,
+} from "@/components/pengajuan/proof-photo-cell";
 import { AlertBanner } from "@/components/ui/alert-banner";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { parseTicketUpdateSource } from "@/lib/ticket-source";
 import { formatJamColon, formatTanggalIndo, getTodayDateWIB } from "@/lib/utils";
 import type {
+  GroupedDropdownOptions,
   SessionUser,
   SpecialRequestItem,
+  SpecialRequestKind,
   SpecialRequestSummary,
+  WorkflowNode,
 } from "@/types/database";
 
-type KindFilter = "ALL" | "REQ_BATAL" | "TIDAK_BISA_POD";
+type KindFilter =
+  | "ALL"
+  | "REQ_BATAL"
+  | "TIDAK_BISA_POD"
+  | "OTHER_AC"
+  | "AKAN_DIKIRIM"
+  | "SELESAI_KIRIM"
+  | "DC_BELUM";
 type StateFilter = "ALL" | "PENDING" | "PROCESSED";
+
+type PengajuanColId =
+  | "jenis"
+  | "shipment"
+  | "toko"
+  | "ac_am"
+  | "kendala"
+  | "bukti"
+  | "aksi_node"
+  | "status"
+  | "grouping"
+  | "update"
+  | "kontrol";
+
+interface ColDef {
+  id: PengajuanColId;
+  label: string;
+  width: number;
+  minWidth: number;
+}
+
+const DEFAULT_COLUMNS: ColDef[] = [
+  { id: "jenis", label: "JENIS & PENANDA", width: 175, minWidth: 140 },
+  { id: "shipment", label: "NO. SHIPMENT & KONSUMEN", width: 220, minWidth: 170 },
+  { id: "toko", label: "TOKO & CABANG", width: 190, minWidth: 150 },
+  { id: "ac_am", label: "AC / AM & PIC HO", width: 175, minWidth: 140 },
+  { id: "bukti", label: "BUKTI FOTO / DRAG & UNDUH", width: 175, minWidth: 140 },
+  { id: "aksi_node", label: "AKSI PROSES PIC", width: 230, minWidth: 185 },
+  { id: "status", label: "STATUS MONITORING", width: 185, minWidth: 145 },
+  { id: "grouping", label: "GRUPING / ALASAN", width: 225, minWidth: 170 },
+  { id: "kendala", label: "KETERANGAN / KENDALA", width: 250, minWidth: 180 },
+  { id: "update", label: "UPDATE TERAKHIR", width: 165, minWidth: 135 },
+  { id: "kontrol", label: "FOKUS & SINKRON", width: 130, minWidth: 110 },
+];
+
+const COL_MAP: Record<PengajuanColId, ColDef> = Object.fromEntries(
+  DEFAULT_COLUMNS.map((c) => [c.id, c])
+) as Record<PengajuanColId, ColDef>;
+
+function colLetter(idx: number): string {
+  let n = idx;
+  let s = "";
+  while (n >= 0) {
+    s = String.fromCharCode((n % 26) + 65) + s;
+    n = Math.floor(n / 26) - 1;
+  }
+  return s;
+}
 
 interface SpecialRequestsWorkspaceProps {
   user: SessionUser;
@@ -50,6 +116,9 @@ const EMPTY_SUMMARY: SpecialRequestSummary = {
   tidakPodPending: 0,
   tidakPodDone: 0,
   tidakPodTotal: 0,
+  otherAcPending: 0,
+  otherAcDone: 0,
+  otherAcTotal: 0,
   totalPending: 0,
   totalAll: 0,
 };
@@ -75,49 +144,154 @@ function getCurrentWibClock(): string {
   }).format(new Date());
 }
 
+function kindBadgeInfo(kind: SpecialRequestKind) {
+  switch (kind) {
+    case "REQ_BATAL":
+      return {
+        label: "REQ BATAL",
+        cls: "border-red-900 bg-[#E31E24] text-white",
+        icon: Ban,
+      };
+    case "TIDAK_BISA_POD":
+      return {
+        label: "TIDAK BISA POD",
+        cls: "border-amber-900 bg-amber-600 text-white",
+        icon: PackageCheck,
+      };
+    case "AKAN_DIKIRIM":
+      return {
+        label: "AKAN DIKIRIM",
+        cls: "border-sky-900 bg-[#00529B] text-white",
+        icon: Truck,
+      };
+    case "SELESAI_KIRIM":
+      return {
+        label: "SELESAI KIRIM",
+        cls: "border-emerald-900 bg-emerald-700 text-white",
+        icon: CheckCircle2,
+      };
+    case "DC_BELUM":
+      return {
+        label: "DC BELUM KIRIM",
+        cls: "border-zinc-900 bg-zinc-800 text-white",
+        icon: Clock,
+      };
+    default:
+      return {
+        label: "INPUT AC/AM",
+        cls: "border-zinc-900 bg-zinc-600 text-white",
+        icon: Inbox,
+      };
+  }
+}
+
+function statusPillClasses(status: string, isProcessed: boolean): string {
+  const s = status.trim().toLowerCase();
+  if (s === "sudah batal" || s === "pembatalan selesai") {
+    return "border-purple-900 bg-purple-700 text-white";
+  }
+  if (s === "pembatalan ditolak" || s === "pod ditolak") {
+    return "border-red-900 bg-[#E31E24] text-white";
+  }
+  if (
+    s === "sudah dikirim" ||
+    s === "titik sudah disesuaikan" ||
+    s === "status pesanan sudah selesai" ||
+    (isProcessed && s === "selesai")
+  ) {
+    return "border-emerald-900 bg-emerald-700 text-white";
+  }
+  if (!isProcessed) {
+    return "border-amber-600 bg-amber-100 text-amber-950";
+  }
+  return "border-blue-800 bg-blue-100 text-blue-900";
+}
+
 export function SpecialRequestsWorkspace({
   user,
 }: SpecialRequestsWorkspaceProps) {
   const searchParams = useSearchParams();
   const initialKindParam = (searchParams.get("kind") ?? "").toUpperCase();
   const initialKind: KindFilter =
-    initialKindParam === "REQ_BATAL" || initialKindParam === "TIDAK_BISA_POD"
-      ? initialKindParam
+    initialKindParam === "REQ_BATAL" ||
+    initialKindParam === "TIDAK_BISA_POD" ||
+    initialKindParam === "OTHER_AC"
+      ? (initialKindParam as KindFilter)
       : "ALL";
+  const initialSearch = searchParams.get("q") ?? "";
 
   const [tanggal, setTanggal] = useState<string>(() => getTodayDateWIB());
   const [includeYesterday, setIncludeYesterday] = useState(true);
   const [kindFilter, setKindFilter] = useState<KindFilter>(initialKind);
   const [stateFilter, setStateFilter] = useState<StateFilter>("ALL");
   const [picFilter, setPicFilter] = useState<string>("ALL");
-  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [searchQuery, setSearchQuery] = useState<string>(initialSearch);
 
   const [summary, setSummary] = useState<SpecialRequestSummary>(EMPTY_SUMMARY);
   const [items, setItems] = useState<SpecialRequestItem[]>([]);
   const [activePics, setActivePics] = useState<string[]>([]);
+  const [workflowNodes, setWorkflowNodes] = useState<WorkflowNode[]>([]);
+  const [dropdowns, setDropdowns] = useState<GroupedDropdownOptions>({});
+
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lastSyncLabel, setLastSyncLabel] = useState<string>("");
   const [autoRefresh, setAutoRefresh] = useState(true);
+  const [isFullMode, setIsFullMode] = useState(false);
+  const [fullHeight, setFullHeight] = useState<number | null>(null);
 
-  const [processingId, setProcessingId] = useState<number | null>(null);
+  const [savingRowIds, setSavingRowIds] = useState<Record<number, boolean>>({});
+  const [savedRowIds, setSavedRowIds] = useState<Record<number, boolean>>({});
+  const [rowErrors, setRowErrors] = useState<Record<number, string>>({});
+  const [kendalaDrafts, setKendalaDrafts] = useState<Record<number, string>>(
+    {}
+  );
   const [copiedId, setCopiedId] = useState<number | null>(null);
   const [previewProofItem, setPreviewProofItem] =
     useState<SpecialRequestItem | null>(null);
+  const [activeCell, setActiveCell] = useState<{
+    rowId: number;
+    colId: PengajuanColId;
+    coord: string;
+    value: string;
+  } | null>(null);
+
+  // Column order & width state (spreadsheet feel)
+  const [colOrder, setColOrder] = useState<PengajuanColId[]>(() =>
+    DEFAULT_COLUMNS.map((c) => c.id)
+  );
+  const [colWidths, setColWidths] = useState<Partial<Record<PengajuanColId, number>>>(
+    {}
+  );
+  const [draggingCol, setDraggingCol] = useState<PengajuanColId | null>(null);
+  const [dragOverCol, setDragOverCol] = useState<PengajuanColId | null>(null);
+
   const [toast, setToast] = useState<{
     message: string;
     tone: "success" | "error";
   } | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
+  const workbookRef = useRef<HTMLDivElement | null>(null);
+  const kendalaTimersRef = useRef<Record<number, number>>({});
+  const savedFadeTimersRef = useRef<Record<number, number>>({});
+
+  useEffect(() => {
+    const kMap = kendalaTimersRef.current;
+    const sMap = savedFadeTimersRef.current;
+    return () => {
+      Object.values(kMap).forEach((id) => window.clearTimeout(id));
+      Object.values(sMap).forEach((id) => window.clearTimeout(id));
+    };
+  }, []);
 
   const showToast = useCallback(
     (message: string, tone: "success" | "error" = "success") => {
       setToast({ message, tone });
       window.setTimeout(() => {
         setToast((cur) => (cur?.message === message ? null : cur));
-      }, 3500);
+      }, 3200);
     },
     []
   );
@@ -160,9 +334,11 @@ export function SpecialRequestsWorkspace({
         }
         setSummary(data.summary ?? EMPTY_SUMMARY);
         setItems(Array.isArray(data.items) ? data.items : []);
-        if (Array.isArray(data.activePics)) {
-          setActivePics(data.activePics);
+        if (Array.isArray(data.activePics)) setActivePics(data.activePics);
+        if (Array.isArray(data.workflowNodes)) {
+          setWorkflowNodes(data.workflowNodes);
         }
+        if (data.dropdowns) setDropdowns(data.dropdowns);
         setErrorMsg(null);
         setLastSyncLabel(getCurrentWibClock());
       } catch (err) {
@@ -180,72 +356,138 @@ export function SpecialRequestsWorkspace({
     [tanggal, includeYesterday, kindFilter, stateFilter, picFilter, searchQuery]
   );
 
-  // Initial + filter change fetch
   useEffect(() => {
     const timer = window.setTimeout(() => {
       void fetchData({ silent: items.length > 0 });
-    }, 120);
+    }, 100);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fetchData]);
 
-  // Real-time SSE push dari Rust Railway (plus fallback polling 25 detik jika SSE terputus)
+  // Dengarkan SSE global (dari HoAppShell) + fallback interval
   useEffect(() => {
     if (!autoRefresh) return;
-    let es: EventSource | null = null;
-    try {
-      es = new EventSource("/api/events/stream");
-      es.addEventListener("update", () => {
-        if (document.visibilityState === "visible") {
-          void fetchData({ silent: true, fresh: false });
-        }
-      });
-    } catch {
-      // Abaikan jika browser tidak mendukung EventSource
+    function onSseUpdate() {
+      if (document.visibilityState === "visible") {
+        void fetchData({ silent: true, fresh: false });
+      }
     }
+    window.addEventListener("sapa:sse-update", onSseUpdate);
+
     const interval = window.setInterval(() => {
       if (document.visibilityState === "visible") {
         void fetchData({ silent: true, fresh: true });
       }
-    }, 25_000);
+    }, 30_000);
     return () => {
-      es?.close();
+      window.removeEventListener("sapa:sse-update", onSseUpdate);
       window.clearInterval(interval);
     };
   }, [autoRefresh, fetchData]);
 
-  async function handleProcess(
-    item: SpecialRequestItem,
-    action: "MARK_SUDAH_BATAL" | "MARK_SUDAH_DIKIRIM" | "REOPEN"
-  ) {
-    setProcessingId(item.id);
-    try {
-      const res = await fetch(`/api/special-requests/${item.id}/process`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.ok) {
-        throw new Error(
-          data?.error?.reason ||
-            data?.error?.title ||
-            "Gagal memproses status pengajuan."
-        );
+  // Tinggi pas layar saat Mode Full aktif + Esc untuk keluar
+  useEffect(() => {
+    if (!isFullMode) return;
+    function measure() {
+      const el = workbookRef.current;
+      if (!el) return;
+      const top = el.getBoundingClientRect().top;
+      setFullHeight(Math.max(380, Math.floor(window.innerHeight - top - 14)));
+    }
+    const raf = window.requestAnimationFrame(measure);
+    window.addEventListener("resize", measure);
+    function onEsc(e: KeyboardEvent) {
+      if (e.key === "Escape" && !previewProofItem) {
+        setIsFullMode(false);
       }
+    }
+    window.addEventListener("keydown", onEsc);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener("resize", measure);
+      window.removeEventListener("keydown", onEsc);
+    };
+  }, [isFullMode, previewProofItem]);
 
-      const nextStatus: string = data.status;
-      showToast(
-        `${item.shipment} diperbarui menjadi "${nextStatus}" oleh ${user.nama}.`
-      );
-      await fetchData({ silent: true, fresh: false });
-    } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : "Gagal memproses pesanan.",
-        "error"
-      );
-    } finally {
-      setProcessingId(null);
+  const submitRowUpdate = useCallback(
+    async (
+      item: SpecialRequestItem,
+      payload: {
+        action?: string;
+        nodeId?: string;
+        status?: string;
+        grouping?: string;
+        clearGrouping?: boolean;
+        kendala?: string;
+      }
+    ) => {
+      setSavingRowIds((prev) => ({ ...prev, [item.id]: true }));
+      setRowErrors((prev) => {
+        if (!prev[item.id]) return prev;
+        const next = { ...prev };
+        delete next[item.id];
+        return next;
+      });
+      try {
+        const res = await fetch(`/api/special-requests/${item.id}/process`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          throw new Error(
+            data?.error?.reason ||
+              data?.error?.title ||
+              "Gagal menyimpan proses PIC."
+          );
+        }
+
+        setSavedRowIds((prev) => ({ ...prev, [item.id]: true }));
+        if (savedFadeTimersRef.current[item.id]) {
+          window.clearTimeout(savedFadeTimersRef.current[item.id]);
+        }
+        savedFadeTimersRef.current[item.id] = window.setTimeout(() => {
+          setSavedRowIds((prev) => {
+            if (!prev[item.id]) return prev;
+            const next = { ...prev };
+            delete next[item.id];
+            return next;
+          });
+        }, 2500);
+
+        await fetchData({ silent: true, fresh: false });
+      } catch (err) {
+        const msg =
+          err instanceof Error ? err.message : "Gagal menyimpan baris.";
+        setRowErrors((prev) => ({ ...prev, [item.id]: msg }));
+        showToast(msg, "error");
+      } finally {
+        setSavingRowIds((prev) => ({ ...prev, [item.id]: false }));
+      }
+    },
+    [fetchData, showToast]
+  );
+
+  function handleKendalaChange(item: SpecialRequestItem, nextVal: string) {
+    setKendalaDrafts((prev) => ({ ...prev, [item.id]: nextVal }));
+    if (kendalaTimersRef.current[item.id]) {
+      window.clearTimeout(kendalaTimersRef.current[item.id]);
+    }
+    kendalaTimersRef.current[item.id] = window.setTimeout(() => {
+      delete kendalaTimersRef.current[item.id];
+      void submitRowUpdate(item, { action: "INLINE_EDIT", kendala: nextVal });
+    }, 650);
+  }
+
+  function flushKendalaSave(item: SpecialRequestItem) {
+    if (kendalaTimersRef.current[item.id]) {
+      window.clearTimeout(kendalaTimersRef.current[item.id]);
+      delete kendalaTimersRef.current[item.id];
+    }
+    const val = kendalaDrafts[item.id];
+    if (val !== undefined && val !== (item.kendala ?? "")) {
+      void submitRowUpdate(item, { action: "INLINE_EDIT", kendala: val });
     }
   }
 
@@ -257,7 +499,45 @@ export function SpecialRequestsWorkspace({
     }, 1200);
   }
 
-  const totalDone = summary.reqBatalDone + summary.tidakPodDone;
+  function startColResize(
+    e: React.PointerEvent<HTMLDivElement>,
+    colId: PengajuanColId
+  ) {
+    e.preventDefault();
+    e.stopPropagation();
+    const startX = e.clientX;
+    const def = COL_MAP[colId];
+    const startW = colWidths[colId] ?? def.width;
+    const onMove = (ev: PointerEvent) => {
+      const next = Math.max(def.minWidth, Math.min(460, Math.round(startW + ev.clientX - startX)));
+      setColWidths((prev) => ({ ...prev, [colId]: next }));
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }
+
+  function handleColDrop(targetCol: PengajuanColId) {
+    if (!draggingCol || draggingCol === targetCol) {
+      setDraggingCol(null);
+      setDragOverCol(null);
+      return;
+    }
+    setColOrder((prev) => {
+      const next = [...prev];
+      const from = next.indexOf(draggingCol);
+      const to = next.indexOf(targetCol);
+      if (from < 0 || to < 0) return prev;
+      next.splice(from, 1);
+      next.splice(to, 0, draggingCol);
+      return next;
+    });
+    setDraggingCol(null);
+    setDragOverCol(null);
+  }
 
   const picOptions = useMemo(() => {
     const set = new Set<string>(activePics);
@@ -267,8 +547,47 @@ export function SpecialRequestsWorkspace({
     return Array.from(set).sort((a, b) => a.localeCompare(b, "id"));
   }, [activePics, items]);
 
+  const statusDropdownChoices = useMemo(
+    () =>
+      Array.from(
+        new Set([
+          ...(dropdowns.status ?? [
+            "Selesai",
+            "Proses",
+            "Eskalasi Pusat Bantuan",
+            "Menunggu Konfirmasi Toko",
+            "Belum",
+          ]),
+          "Sudah Batal",
+          "Pembatalan Selesai",
+          "Pembatalan Ditolak",
+          "Sudah Dikirim",
+          "Titik Sudah Disesuaikan",
+          "POD Ditolak",
+          "Status Pesanan Sudah Selesai",
+        ])
+      ),
+    [dropdowns.status]
+  );
+
+  const groupingChoices = useMemo(
+    () => dropdowns.grouping ?? [],
+    [dropdowns.grouping]
+  );
+
+  const totalTableWidth = useMemo(
+    () =>
+      44 +
+      colOrder.reduce((sum, id) => sum + (colWidths[id] ?? COL_MAP[id].width), 0),
+    [colOrder, colWidths]
+  );
+
   return (
-    <main className="mx-auto w-full max-w-7xl space-y-5 px-4 py-5 sm:px-6">
+    <main
+      className={`w-full px-3 sm:px-5 lg:px-6 ${
+        isFullMode ? "space-y-0 py-3" : "space-y-4 py-4"
+      }`}
+    >
       {toast && (
         <div
           role="status"
@@ -283,662 +602,958 @@ export function SpecialRequestsWorkspace({
         </div>
       )}
 
-      {/* Header Halaman */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-lg border-2 border-zinc-900 bg-[#E31E24] px-2.5 py-0.5 text-xs font-black uppercase text-white">
-              <Inbox className="h-3.5 w-3.5" aria-hidden="true" />
-              Semua PIC
-            </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-700 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-black text-emerald-800">
-              <span
-                className={`h-2 w-2 rounded-full bg-emerald-600 ${
-                  autoRefresh ? "animate-pulse" : ""
-                }`}
-              />
-              {autoRefresh ? "Real-Time Live (10 dtk)" : "Auto-Refresh Dijeda"}
-            </span>
-            {lastSyncLabel && (
-              <span className="text-xs font-bold text-zinc-500">
-                Sync {lastSyncLabel} WIB
-              </span>
-            )}
-          </div>
-          <h1 className="mt-1.5 text-xl font-black uppercase tracking-tight text-zinc-900 sm:text-2xl">
-            Pengajuan AC / AM — REQ BATAL &amp; Tidak Bisa POD
-          </h1>
-          <p className="mt-0.5 text-xs font-semibold text-zinc-600 sm:text-sm">
-            Pantau &amp; proses pengajuan dari TemPad-SAPA AC/AM secara real-time.
-            Status otomatis berubah ke <strong>Sudah Batal</strong> atau{" "}
-            <strong>Sudah Dikirim</strong> saat diproses.
-          </p>
-        </div>
+      {!isFullMode && (
+        <>
+          {/* Header Halaman */}
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-lg border-2 border-zinc-900 bg-[#E31E24] px-2.5 py-0.5 text-xs font-black uppercase text-white">
+                  <Inbox className="h-3.5 w-3.5" aria-hidden="true" />
+                  Validasi &amp; Proses Semua PIC
+                </span>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-700 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-black text-emerald-800">
+                  <span
+                    className={`h-2 w-2 rounded-full bg-emerald-600 ${
+                      autoRefresh ? "animate-pulse" : ""
+                    }`}
+                  />
+                  {autoRefresh ? "LIVE SSE" : "Auto-Refresh Dijeda"}
+                </span>
+                {lastSyncLabel && (
+                  <span className="font-mono text-[11px] font-bold text-zinc-500">
+                    Sync: {lastSyncLabel} WIB
+                  </span>
+                )}
+              </div>
+              <h1 className="mt-1.5 text-xl font-black uppercase tracking-tight text-zinc-900 sm:text-2xl">
+                Spreadsheet Pengajuan &amp; Validasi AC / AM
+              </h1>
+              <p className="text-xs font-medium text-zinc-600">
+                Menampung semua input <strong>AC/AM</strong> (REQ BATAL, Tidak Bisa POD, dan Kirim) yang otomatis berstatus Selesai di Monitoring agar PIC mengatur <strong>Aksi Proses PIC</strong> &amp; <strong>Grouping / Alasan</strong> secara langsung (auto-save).
+              </p>
+            </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setAutoRefresh((v) => !v)}
-            aria-pressed={autoRefresh}
-            className={`inline-flex h-9 items-center gap-1.5 rounded-xl border-2 border-zinc-900 px-3 text-xs font-black transition ${
-              autoRefresh
-                ? "bg-emerald-50 text-emerald-900 hover:bg-emerald-100"
-                : "bg-white text-zinc-700 hover:bg-zinc-100"
-            }`}
-          >
-            <Radio className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{autoRefresh ? "Live ON" : "Live OFF"}</span>
-          </button>
-
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => void fetchData({ silent: true, fresh: true })}
-            disabled={refreshing}
-          >
-            <RefreshCw
-              className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
-            />
-            <span>Segarkan</span>
-          </Button>
-
-          <Link href="/monitoring/" prefetch={false}>
-            <Button size="sm">
-              <Activity className="h-3.5 w-3.5" />
-              <span>Monitoring Utama</span>
-            </Button>
-          </Link>
-        </div>
-      </div>
-
-      {/* 4 Kartu Ringkasan KPI */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <button
-          type="button"
-          onClick={() => {
-            setKindFilter("ALL");
-            setStateFilter("PENDING");
-          }}
-          className={`flex flex-col justify-between rounded-2xl border-2 border-zinc-900 p-4 text-left shadow-[3px_3px_0px_#18181B] transition hover:-translate-y-0.5 ${
-            kindFilter === "ALL" && stateFilter === "PENDING"
-              ? "bg-[#FFD100] text-zinc-900"
-              : "bg-white text-zinc-900"
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-black uppercase tracking-wide text-zinc-700">
-              Menunggu Proses
-            </span>
-            <Clock className="h-4 w-4 text-[#E31E24]" aria-hidden="true" />
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-3xl font-black">
-              {summary.totalPending.toLocaleString("id-ID")}
-            </span>
-            <span className="text-xs font-bold text-zinc-600">
-              dari {summary.totalAll.toLocaleString("id-ID")} pengajuan
-            </span>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setKindFilter("REQ_BATAL");
-            setStateFilter("ALL");
-          }}
-          className={`flex flex-col justify-between rounded-2xl border-2 border-zinc-900 p-4 text-left shadow-[3px_3px_0px_#18181B] transition hover:-translate-y-0.5 ${
-            kindFilter === "REQ_BATAL"
-              ? "bg-[#FFE4E6] text-zinc-900"
-              : "bg-white text-zinc-900"
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="inline-flex items-center gap-1 text-[11px] font-black uppercase tracking-wide text-[#B91C1C]">
-              <Ban className="h-3.5 w-3.5" aria-hidden="true" />
-              REQ BATAL
-            </span>
-            <span className="rounded-md bg-[#E31E24] px-2 py-0.5 font-mono text-[11px] font-black text-white">
-              {summary.reqBatalPending} pending
-            </span>
-          </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-3xl font-black">
-              {summary.reqBatalTotal.toLocaleString("id-ID")}
-            </span>
-            <span className="text-xs font-extrabold text-purple-800">
-              Sudah Batal: {summary.reqBatalDone}
-            </span>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setKindFilter("TIDAK_BISA_POD");
-            setStateFilter("ALL");
-          }}
-          className={`flex flex-col justify-between rounded-2xl border-2 border-zinc-900 p-4 text-left shadow-[3px_3px_0px_#18181B] transition hover:-translate-y-0.5 ${
-            kindFilter === "TIDAK_BISA_POD"
-              ? "bg-[#FEF3C7] text-zinc-900"
-              : "bg-white text-zinc-900"
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="inline-flex items-center gap-1 text-[11px] font-black uppercase tracking-wide text-amber-900">
-              <PackageCheck className="h-3.5 w-3.5" aria-hidden="true" />
-              Tidak Bisa POD
-            </span>
-            <span className="rounded-md bg-amber-600 px-2 py-0.5 font-mono text-[11px] font-black text-white">
-              {summary.tidakPodPending} pending
-            </span>
-          </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-3xl font-black">
-              {summary.tidakPodTotal.toLocaleString("id-ID")}
-            </span>
-            <span className="text-xs font-extrabold text-emerald-800">
-              Sudah Dikirim: {summary.tidakPodDone}
-            </span>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setKindFilter("ALL");
-            setStateFilter("PROCESSED");
-          }}
-          className={`flex flex-col justify-between rounded-2xl border-2 border-zinc-900 p-4 text-left shadow-[3px_3px_0px_#18181B] transition hover:-translate-y-0.5 ${
-            stateFilter === "PROCESSED"
-              ? "bg-emerald-100 text-zinc-900"
-              : "bg-white text-zinc-900"
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-black uppercase tracking-wide text-emerald-800">
-              Sudah Diproses
-            </span>
-            <CheckCircle2
-              className="h-4 w-4 text-emerald-700"
-              aria-hidden="true"
-            />
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-3xl font-black text-emerald-900">
-              {totalDone.toLocaleString("id-ID")}
-            </span>
-            <span className="text-xs font-bold text-zinc-600">
-              ({summary.reqBatalDone} Batal • {summary.tidakPodDone} Kirim)
-            </span>
-          </div>
-        </button>
-      </div>
-
-      {/* Bar Filter */}
-      <search className="rounded-2xl border-2 border-zinc-900 bg-white p-3.5 shadow-[3px_3px_0px_#18181B]">
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          {/* Tab Jenis & Status */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(
-              [
-                { id: "ALL", label: `Semua (${summary.totalAll})` },
-                { id: "REQ_BATAL", label: `REQ BATAL (${summary.reqBatalTotal})` },
-                {
-                  id: "TIDAK_BISA_POD",
-                  label: `Tidak Bisa POD (${summary.tidakPodTotal})`,
-                },
-              ] as const
-            ).map((tab) => (
+            <div className="flex flex-wrap items-center gap-2">
               <button
-                key={tab.id}
                 type="button"
-                onClick={() => setKindFilter(tab.id)}
-                className={`h-9 rounded-xl border-2 px-3 text-xs font-black transition ${
-                  kindFilter === tab.id
-                    ? "border-zinc-900 bg-[#00529B] text-white shadow-[2px_2px_0px_#18181B]"
-                    : "border-zinc-300 bg-zinc-50 text-zinc-700 hover:border-zinc-900 hover:bg-[#FFF8D6]"
+                onClick={() => setIsFullMode(true)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border-2 border-zinc-900 bg-[#00529B] px-3 text-xs font-black text-white shadow-[2px_2px_0px_#18181B] hover:bg-blue-800"
+              >
+                <Maximize2 className="h-3.5 w-3.5" />
+                <span>Mode Full</span>
+              </button>
+
+              {user.role === "super_admin" && (
+                <Link
+                  href="/admin/?tab=dropdowns"
+                  prefetch={false}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border-2 border-zinc-900 bg-[#FFF8D6] px-3 text-xs font-black text-zinc-900 hover:bg-amber-200"
+                >
+                  <FolderTree className="h-3.5 w-3.5 text-[#00529B]" />
+                  <span>Atur Flow Node Aksi</span>
+                </Link>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setAutoRefresh((v) => !v)}
+                className={`inline-flex h-9 items-center gap-1.5 rounded-xl border-2 border-zinc-900 px-3 text-xs font-extrabold transition ${
+                  autoRefresh
+                    ? "bg-emerald-50 text-emerald-900"
+                    : "bg-zinc-100 text-zinc-700"
                 }`}
               >
-                {tab.label}
+                <Radio className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{autoRefresh ? "Live Aktif" : "Jeda"}</span>
               </button>
-            ))}
 
-            <div className="mx-1 hidden h-6 w-px bg-zinc-300 sm:block" />
-
-            {(
-              [
-                { id: "ALL", label: "Semua Status" },
-                { id: "PENDING", label: "Menunggu Proses" },
-                { id: "PROCESSED", label: "Sudah Diproses" },
-              ] as const
-            ).map((st) => (
               <button
-                key={st.id}
                 type="button"
-                onClick={() => setStateFilter(st.id)}
-                className={`h-9 rounded-xl border-2 px-3 text-xs font-bold transition ${
-                  stateFilter === st.id
-                    ? "border-zinc-900 bg-[#FFD100] text-zinc-900"
-                    : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-900"
-                }`}
+                onClick={() => void fetchData({ silent: true, fresh: true })}
+                disabled={refreshing}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border-2 border-zinc-900 bg-white px-3 text-xs font-extrabold text-zinc-900 shadow-[2px_2px_0px_#18181B] hover:bg-[#FFF8D6] disabled:opacity-60"
               >
-                {st.label}
+                <RefreshCw
+                  className={`h-3.5 w-3.5 text-[#00529B] ${
+                    refreshing ? "animate-spin" : ""
+                  }`}
+                />
+                <span>Segarkan</span>
               </button>
-            ))}
-          </div>
-
-          {/* Kanan: Tanggal, Kemarin, PIC, Cari */}
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="inline-flex h-9 items-center gap-1.5 rounded-xl border-2 border-zinc-900 bg-[#FFFDF5] px-2.5 text-xs font-bold text-zinc-900">
-              <Calendar className="h-3.5 w-3.5 text-[#00529B]" aria-hidden="true" />
-              <input
-                type="date"
-                value={tanggal}
-                onChange={(e) => setTanggal(e.target.value)}
-                aria-label="Pilih tanggal pengajuan"
-                className="bg-transparent font-bold focus:outline-none"
-              />
-            </label>
-
-            <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border-2 border-zinc-300 bg-white px-2.5 text-xs font-bold text-zinc-800 hover:border-zinc-900">
-              <input
-                type="checkbox"
-                checked={includeYesterday}
-                onChange={(e) => setIncludeYesterday(e.target.checked)}
-                className="h-4 w-4 accent-[#00529B]"
-              />
-              <span>+ Kemarin</span>
-            </label>
-
-            <select
-              value={picFilter}
-              onChange={(e) => setPicFilter(e.target.value)}
-              aria-label="Filter PIC"
-              className="h-9 rounded-xl border-2 border-zinc-900 bg-white px-2.5 text-xs font-bold text-zinc-900 focus:outline-none"
-            >
-              <option value="ALL">Semua PIC</option>
-              <option value={user.nama}>PIC Saya ({user.nama})</option>
-              {picOptions
-                .filter((p) => p.toUpperCase() !== user.nama.toUpperCase())
-                .map((p) => (
-                  <option key={p} value={p}>
-                    {p}
-                  </option>
-                ))}
-            </select>
-
-            <div className="relative w-52 sm:w-60">
-              <Search
-                className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400"
-                aria-hidden="true"
-              />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Cari shipment / toko / AC..."
-                aria-label="Cari shipment, kode toko, atau nama AC/AM"
-                className="h-9 w-full rounded-xl border-2 border-zinc-900 bg-white pl-8 pr-2.5 text-xs font-bold text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
-              />
             </div>
           </div>
-        </div>
-      </search>
+
+          {/* Kartu Ringkas */}
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <button
+              type="button"
+              onClick={() => {
+                setKindFilter("ALL");
+                setStateFilter("PENDING");
+              }}
+              className={`rounded-2xl border-2 border-zinc-900 p-3.5 text-left shadow-[3px_3px_0px_#18181B] transition hover:-translate-y-0.5 ${
+                stateFilter === "PENDING" ? "bg-[#FFD100]" : "bg-white"
+              }`}
+            >
+              <span className="text-[11px] font-black uppercase text-zinc-600">
+                Menunggu Validasi / Proses
+              </span>
+              <p className="mt-1 text-2xl font-black text-zinc-900">
+                {summary.totalPending.toLocaleString("id-ID")}
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setKindFilter("REQ_BATAL");
+                setStateFilter("ALL");
+              }}
+              className={`rounded-2xl border-2 border-zinc-900 p-3.5 text-left shadow-[3px_3px_0px_#18181B] transition hover:-translate-y-0.5 ${
+                kindFilter === "REQ_BATAL" ? "bg-red-50" : "bg-white"
+              }`}
+            >
+              <span className="text-[11px] font-black uppercase text-[#B91C1C]">
+                REQ BATAL
+              </span>
+              <p className="mt-1 text-2xl font-black text-[#E31E24]">
+                {summary.reqBatalTotal.toLocaleString("id-ID")}{" "}
+                <span className="text-xs font-bold text-zinc-600">
+                  ({summary.reqBatalPending} tunggu)
+                </span>
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setKindFilter("TIDAK_BISA_POD");
+                setStateFilter("ALL");
+              }}
+              className={`rounded-2xl border-2 border-zinc-900 p-3.5 text-left shadow-[3px_3px_0px_#18181B] transition hover:-translate-y-0.5 ${
+                kindFilter === "TIDAK_BISA_POD" ? "bg-amber-50" : "bg-white"
+              }`}
+            >
+              <span className="text-[11px] font-black uppercase text-amber-800">
+                Tidak Bisa POD
+              </span>
+              <p className="mt-1 text-2xl font-black text-amber-900">
+                {summary.tidakPodTotal.toLocaleString("id-ID")}{" "}
+                <span className="text-xs font-bold text-zinc-600">
+                  ({summary.tidakPodPending} tunggu)
+                </span>
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setKindFilter("OTHER_AC");
+                setStateFilter("ALL");
+              }}
+              className={`rounded-2xl border-2 border-zinc-900 p-3.5 text-left shadow-[3px_3px_0px_#18181B] transition hover:-translate-y-0.5 ${
+                kindFilter === "OTHER_AC" ? "bg-blue-50" : "bg-white"
+              }`}
+            >
+              <span className="text-[11px] font-black uppercase text-[#00529B]">
+                Input Kirim / AC-AM Lain
+              </span>
+              <p className="mt-1 text-2xl font-black text-[#00529B]">
+                {(summary.otherAcTotal ?? 0).toLocaleString("id-ID")}{" "}
+                <span className="text-xs font-bold text-zinc-600">
+                  ({summary.otherAcPending ?? 0} validasi)
+                </span>
+              </p>
+            </button>
+          </div>
+
+          {/* Bar Filter */}
+          <search className="rounded-2xl border-2 border-zinc-900 bg-white p-3 shadow-[3px_3px_0px_#18181B]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: "ALL", label: `Semua (${summary.totalAll})` },
+                    { id: "REQ_BATAL", label: `REQ BATAL (${summary.reqBatalTotal})` },
+                    {
+                      id: "TIDAK_BISA_POD",
+                      label: `Tidak Bisa POD (${summary.tidakPodTotal})`,
+                    },
+                    {
+                      id: "OTHER_AC",
+                      label: `Input AC/AM (${summary.otherAcTotal ?? 0})`,
+                    },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setKindFilter(tab.id)}
+                    className={`h-8 rounded-xl border-2 px-3 text-xs font-black transition ${
+                      kindFilter === tab.id
+                        ? "border-zinc-900 bg-[#00529B] text-white"
+                        : "border-zinc-300 bg-zinc-50 text-zinc-700 hover:border-zinc-900"
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+
+                <div className="mx-1 hidden h-6 w-px bg-zinc-300 sm:block" />
+
+                {(
+                  [
+                    { id: "ALL", label: "Semua Status" },
+                    { id: "PENDING", label: "Menunggu Proses" },
+                    { id: "PROCESSED", label: "Sudah Diproses" },
+                  ] as const
+                ).map((st) => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => setStateFilter(st.id)}
+                    className={`h-8 rounded-xl border-2 px-2.5 text-xs font-bold transition ${
+                      stateFilter === st.id
+                        ? "border-zinc-900 bg-[#FFD100] text-zinc-900"
+                        : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-900"
+                    }`}
+                  >
+                    {st.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex h-8 items-center gap-1.5 rounded-xl border-2 border-zinc-900 bg-[#FFFDF5] px-2 text-xs font-bold">
+                  <Calendar className="h-3.5 w-3.5 text-[#00529B]" />
+                  <input
+                    type="date"
+                    value={tanggal}
+                    onChange={(e) => setTanggal(e.target.value)}
+                    aria-label="Pilih tanggal pengajuan"
+                    className="bg-transparent font-bold focus:outline-none"
+                  />
+                </label>
+
+                <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-xl border border-zinc-300 bg-white px-2.5 text-xs font-bold">
+                  <input
+                    type="checkbox"
+                    checked={includeYesterday}
+                    onChange={(e) => setIncludeYesterday(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-[#00529B]"
+                  />
+                  <span>+ Kemarin</span>
+                </label>
+
+                <select
+                  value={picFilter}
+                  onChange={(e) => setPicFilter(e.target.value)}
+                  aria-label="Filter PIC"
+                  className="h-8 rounded-xl border border-zinc-900 bg-white px-2 text-xs font-bold"
+                >
+                  <option value="ALL">Semua PIC</option>
+                  <option value={user.nama}>PIC Saya ({user.nama})</option>
+                  {picOptions
+                    .filter((p) => p.toUpperCase() !== user.nama.toUpperCase())
+                    .map((p) => (
+                      <option key={p} value={p}>
+                        {p}
+                      </option>
+                    ))}
+                </select>
+
+                <div className="relative w-52">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
+                  <input
+                    type="search"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Cari shipment / toko / AC..."
+                    className="h-8 w-full rounded-xl border-2 border-zinc-900 bg-white pl-8 pr-2 text-xs font-bold placeholder:text-zinc-400 focus:outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+          </search>
+        </>
+      )}
 
       {errorMsg && (
         <AlertBanner
           variant="error"
           title="Gagal Memuat Data Pengajuan"
           description={errorMsg}
-          actionHint="Tekan tombol Segarkan untuk mencoba ulang."
+          actionHint="Tekan Segarkan untuk mencoba ulang."
         />
       )}
 
-      {/* Tabel Data Pengajuan Real-Time */}
-      <div className="overflow-hidden rounded-2xl border-2 border-zinc-900 bg-white shadow-[4px_4px_0px_#18181B]">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-zinc-900 bg-[#FFFDF5] px-4 py-2.5">
-          <div className="flex items-center gap-2 text-xs font-black text-zinc-900">
+      {/* Workbook Spreadsheet Pengajuan AC/AM */}
+      <div
+        ref={workbookRef}
+        style={
+          isFullMode
+            ? { height: fullHeight ?? "calc(100dvh - 92px)" }
+            : undefined
+        }
+        className="flex flex-col overflow-hidden rounded-2xl border-2 border-zinc-900 bg-white shadow-[4px_4px_0px_#18181B]"
+      >
+        {/* Toolbar Top Workbook */}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b-2 border-zinc-900 bg-zinc-100 px-3 py-2">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-black text-zinc-900">
             <span>
-              Daftar Pengajuan ({items.length.toLocaleString("id-ID")} pesanan)
+              Spreadsheet Pengajuan AC/AM ({items.length.toLocaleString("id-ID")} baris)
             </span>
             <span className="font-bold text-zinc-500">
               • {formatTanggalIndo(tanggal)}
               {includeYesterday ? " + Kemarin" : ""}
             </span>
+            {refreshing && (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#00529B]" />
+            )}
           </div>
-          {refreshing && (
-            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#00529B]">
-              <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-              Memperbarui...
-            </span>
-          )}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/monitoring/"
+              prefetch={false}
+              className="inline-flex h-7 items-center gap-1 rounded-lg border border-zinc-900 bg-white px-2.5 text-[11px] font-black text-zinc-900 hover:bg-[#FFF8D6]"
+            >
+              <Activity className="h-3 w-3 text-[#00529B]" />
+              <span>Monitoring Utama</span>
+            </Link>
+
+            <button
+              type="button"
+              onClick={() => setIsFullMode((v) => !v)}
+              className={`inline-flex h-7 items-center gap-1 rounded-lg border-2 border-zinc-900 px-2.5 text-[11px] font-black ${
+                isFullMode
+                  ? "bg-[#FFD100] text-zinc-950"
+                  : "bg-white text-zinc-900 hover:bg-zinc-200"
+              }`}
+            >
+              {isFullMode ? (
+                <>
+                  <Minimize2 className="h-3 w-3" />
+                  <span>Keluar Mode Full</span>
+                </>
+              ) : (
+                <>
+                  <Maximize2 className="h-3 w-3" />
+                  <span>Mode Full</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* Formula Bar */}
+        <div className="flex shrink-0 items-center gap-2 border-b border-zinc-300 bg-white px-2.5 py-1.5 text-xs">
+          <div className="flex h-7 w-12 shrink-0 items-center justify-center rounded border border-zinc-300 bg-zinc-100 font-mono text-xs font-black text-zinc-800">
+            {activeCell ? activeCell.coord : "A1"}
+          </div>
+          <span className="shrink-0 font-serif text-sm font-bold italic text-zinc-400">
+            fx
+          </span>
+          <div className="flex h-7 min-w-0 flex-1 items-center truncate rounded bg-zinc-50 px-2 text-zinc-600">
+            {activeCell ? (
+              <span className="truncate font-semibold text-zinc-900">
+                {activeCell.value || "—"}
+              </span>
+            ) : (
+              <span className="truncate text-zinc-400">
+                Auto-Save Aktif • Foto bukti bisa langsung di-Drag ke Desktop / Klik Unduh • Pilihan &ldquo;Aksi Proses PIC&rdquo; diatur di Panel Admin → Opsi Dropdown
+              </span>
+            )}
+          </div>
         </div>
 
         {loading && items.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-2 p-12 text-center">
             <Loader2 className="h-6 w-6 animate-spin text-[#00529B]" />
             <p className="text-sm font-bold text-zinc-600">
-              Memuat pengajuan REQ BATAL &amp; Tidak Bisa POD...
+              Memuat spreadsheet pengajuan AC/AM...
             </p>
           </div>
         ) : items.length === 0 ? (
           <div className="p-12 text-center">
-            <Inbox
-              className="mx-auto h-10 w-10 text-zinc-300"
-              aria-hidden="true"
-            />
+            <Inbox className="mx-auto h-10 w-10 text-zinc-300" />
             <p className="mt-2 text-base font-black text-zinc-900">
-              Belum ada pengajuan yang cocok dengan filter ini
+              Belum ada pengajuan atau input AC/AM pada filter ini
             </p>
             <p className="mt-1 text-xs font-semibold text-zinc-500">
-              Setiap pengajuan <strong>REQ BATAL</strong> atau{" "}
-              <strong>BARANG SUDAH DITERIMA TIDAK BISA POD</strong> dari
-              TemPad-SAPA AC/AM akan langsung tampil di sini secara real-time.
+              Setiap input dari TemPad-SAPA AC/AM otomatis masuk ke spreadsheet ini secara real-time.
             </p>
           </div>
         ) : (
           <div
-            tabIndex={0}
-            role="region"
-            aria-label="Tabel pengajuan REQ BATAL dan Barang Diterima Tidak Bisa POD"
-            className="overflow-x-auto"
+            className={`sheet-grid-container overflow-auto bg-white ${
+              isFullMode ? "min-h-0 flex-1" : "max-h-[calc(100dvh-180px)]"
+            }`}
           >
-            <table className="w-full min-w-[980px] border-collapse text-left text-xs">
-              <thead>
-                <tr className="border-b-2 border-zinc-900 bg-zinc-900 text-[11px] font-black uppercase tracking-wide text-white">
-                  <th className="px-3.5 py-3">Jenis &amp; Status</th>
-                  <th className="px-3.5 py-3">Shipment &amp; Konsumen</th>
-                  <th className="px-3.5 py-3">Toko &amp; Cabang</th>
-                  <th className="px-3.5 py-3">AC / AM &amp; PIC</th>
-                  <th className="px-3.5 py-3">Kategori &amp; Kendala</th>
-                  <th className="px-3.5 py-3">Update Terakhir</th>
-                  <th className="px-3.5 py-3 text-right">Aksi Proses PIC</th>
+            <table
+              style={{ width: totalTableWidth, tableLayout: "fixed" }}
+              className="border-separate border-spacing-0 text-left text-xs"
+            >
+              <colgroup>
+                <col style={{ width: 44 }} />
+                {colOrder.map((id) => (
+                  <col
+                    key={id}
+                    style={{ width: colWidths[id] ?? COL_MAP[id].width }}
+                  />
+                ))}
+              </colgroup>
+
+              <thead className="sticky top-0 z-20">
+                {/* Baris Huruf Kolom A, B, C... */}
+                <tr className="bg-zinc-100 text-center text-[11px] font-bold text-zinc-500 select-none">
+                  <th className="sticky left-0 z-30 border-b border-r border-zinc-300 bg-zinc-200 py-1 text-[10px] font-black text-zinc-700">
+                    #
+                  </th>
+                  {colOrder.map((colId, idx) => (
+                    <th
+                      key={`let-${colId}`}
+                      draggable
+                      onDragStart={() => setDraggingCol(colId)}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        if (draggingCol && draggingCol !== colId) {
+                          setDragOverCol(colId);
+                        }
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        handleColDrop(colId);
+                      }}
+                      onDragEnd={() => {
+                        setDraggingCol(null);
+                        setDragOverCol(null);
+                      }}
+                      className={`relative border-b border-r border-zinc-300 py-1 cursor-grab active:cursor-grabbing ${
+                        dragOverCol === colId
+                          ? "bg-[#FFD100] text-zinc-950"
+                          : "bg-zinc-100 hover:bg-zinc-200"
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-0.5">
+                        <GripVertical className="h-3 w-3 opacity-40" />
+                        {colLetter(idx)}
+                      </span>
+                      <div
+                        role="separator"
+                        onPointerDown={(e) => startColResize(e, colId)}
+                        className="sheet-resizer"
+                      />
+                    </th>
+                  ))}
+                </tr>
+
+                {/* Header Nama Kolom */}
+                <tr className="bg-zinc-900 text-left text-[11px] font-black uppercase tracking-wide text-white">
+                  <th className="sticky left-0 z-30 border-b-2 border-r border-zinc-700 bg-zinc-950 py-2 text-center">
+                    1
+                  </th>
+                  {colOrder.map((colId) => (
+                    <th
+                      key={`hdr-${colId}`}
+                      className={`relative border-b-2 border-r border-zinc-700 px-2.5 py-2 ${
+                        colId === "aksi_node" ||
+                        colId === "status" ||
+                        colId === "grouping"
+                          ? "bg-[#0F172A] text-[#FFD100]"
+                          : "bg-zinc-900 text-white"
+                      }`}
+                    >
+                      <span className="block truncate">
+                        {COL_MAP[colId].label}
+                      </span>
+                      <div
+                        role="separator"
+                        onPointerDown={(e) => startColResize(e, colId)}
+                        className="sheet-resizer"
+                      />
+                    </th>
+                  ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-200">
-                {items.map((item) => {
-                  const isReqBatal = item.request_kind === "REQ_BATAL";
-                  const isBusy = processingId === item.id;
+
+              <tbody>
+                {items.map((item, rowIdx) => {
+                  const rowNum = rowIdx + 2;
+                  const kindMeta = kindBadgeInfo(item.request_kind);
+                  const KindIcon = kindMeta.icon;
                   const updSrc = parseTicketUpdateSource(item.updated_by);
+                  const isBusy = Boolean(savingRowIds[item.id]);
+                  const isSaved = Boolean(savedRowIds[item.id]);
+                  const rowErr = rowErrors[item.id];
+                  const kendalaVal =
+                    kendalaDrafts[item.id] ?? item.kendala ?? "";
+
+                  const nodeOptions = workflowNodes.filter(
+                    (n) =>
+                      n.isActive &&
+                      (n.triggerKey === item.request_kind ||
+                        n.triggerKey === "LAINNYA")
+                  );
+                  const exactNodes = workflowNodes.filter(
+                    (n) => n.isActive && n.triggerKey === item.request_kind
+                  );
+                  const dropdownNodes =
+                    exactNodes.length > 0 ? exactNodes : nodeOptions;
+
+                  const matchedSelectedNode =
+                    dropdownNodes.find(
+                      (n) =>
+                        n.nextStatus.trim().toLowerCase() ===
+                        item.status.trim().toLowerCase()
+                    ) ?? null;
+
+                  const needsGroupingHighlight =
+                    !item.grouping?.trim() && !item.is_processed;
+
+                  const rowBg = item.is_processed
+                    ? "bg-emerald-50/30"
+                    : item.is_yesterday
+                      ? "bg-amber-50/40"
+                      : rowIdx % 2 === 1
+                        ? "bg-zinc-50/60"
+                        : "bg-white";
 
                   return (
                     <tr
                       key={`${item.tanggal}-${item.id}`}
-                      className={`transition-colors hover:bg-[#FFFDF5] ${
-                        item.is_processed
-                          ? "bg-emerald-50/35"
-                          : item.is_yesterday
-                            ? "bg-amber-50/35"
-                            : "bg-white"
-                      }`}
+                      className={`${rowBg} hover:bg-blue-50/40`}
                     >
-                      {/* Kolom 1: Jenis Pengajuan & Badge Status Proses */}
-                      <td className="px-3.5 py-3 align-top">
-                        <div className="flex flex-col items-start gap-1.5">
-                          <div className="flex flex-wrap items-center gap-1">
-                            {isReqBatal ? (
-                              <span className="inline-flex items-center gap-1 rounded-md border border-red-900 bg-[#E31E24] px-2 py-0.5 text-[10px] font-black text-white">
-                                <Ban className="h-3 w-3" aria-hidden="true" />
-                                REQ BATAL
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 rounded-md border border-amber-900 bg-amber-600 px-2 py-0.5 text-[10px] font-black text-white">
-                                <PackageCheck
-                                  className="h-3 w-3"
-                                  aria-hidden="true"
-                                />
-                                TIDAK BISA POD
-                              </span>
-                            )}
+                      <th
+                        scope="row"
+                        className="sticky left-0 z-10 border-b border-r border-zinc-300 bg-zinc-100 py-1.5 text-center text-xs font-bold text-zinc-500 select-none"
+                      >
+                        {rowNum}
+                      </th>
 
-                            {item.is_yesterday && (
-                              <span className="inline-flex items-center rounded border border-amber-500 bg-amber-100 px-1.5 py-0.5 text-[10px] font-black text-amber-950">
-                                Kemarin
-                              </span>
-                            )}
-                          </div>
+                      {colOrder.map((colId, cIdx) => {
+                        const coord = `${colLetter(cIdx)}${rowNum}`;
+                        const active =
+                          activeCell?.rowId === item.id &&
+                          activeCell?.colId === colId;
 
-                          {/* Penanda Khusus Status Diproses / Menunggu */}
-                          {item.is_processed ? (
-                            isReqBatal ? (
-                              <span className="inline-flex items-center gap-1 rounded-full border-2 border-purple-900 bg-purple-700 px-2.5 py-0.5 text-[10px] font-black text-white shadow-2xs">
-                                <CheckCircle2
-                                  className="h-3 w-3"
-                                  aria-hidden="true"
-                                />
-                                Sudah Batal
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 rounded-full border-2 border-emerald-900 bg-emerald-700 px-2.5 py-0.5 text-[10px] font-black text-white shadow-2xs">
-                                <Truck className="h-3 w-3" aria-hidden="true" />
-                                Sudah Dikirim
-                              </span>
-                            )
-                          ) : (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-600 bg-amber-100 px-2.5 py-0.5 text-[10px] font-black text-amber-950">
-                              <Clock className="h-3 w-3" aria-hidden="true" />
-                              Menunggu Proses
-                            </span>
-                          )}
-                        </div>
-                      </td>
+                        const focusCell = (val: string) =>
+                          setActiveCell({
+                            rowId: item.id,
+                            colId,
+                            coord,
+                            value: val,
+                          });
 
-                      {/* Kolom 2: Shipment & Konsumen */}
-                      <td className="px-3.5 py-3 align-top">
-                        <div className="flex items-center gap-1">
-                          <span className="font-mono text-xs font-black text-zinc-900">
-                            {item.shipment}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleCopyShipment(item)}
-                            title="Salin nomor shipment"
-                            aria-label={`Salin ${item.shipment}`}
-                            className="inline-flex h-6 w-6 items-center justify-center rounded border border-zinc-200 bg-zinc-50 text-zinc-500 hover:border-zinc-900 hover:text-zinc-900"
-                          >
-                            {copiedId === item.id ? (
-                              <Check className="h-3 w-3 text-emerald-700" />
-                            ) : (
-                              <Copy className="h-3 w-3" />
-                            )}
-                          </button>
-                        </div>
-                        <p className="mt-0.5 font-bold text-zinc-700">
-                          {item.nama_konsumen || "-"}
-                        </p>
-                        <div className="mt-1 flex flex-wrap items-center gap-1">
-                          <Badge
-                            variant={item.tipe === "DS" ? "info" : "neutral"}
-                            className="text-[10px]"
-                          >
-                            {item.tipe}
-                          </Badge>
-                          <span className="font-mono text-[10px] font-bold text-zinc-500">
-                            {formatJamColon(item.jam)}
-                          </span>
-                          {item.sla && (
-                            <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-bold text-zinc-700">
-                              {item.sla}
-                            </span>
-                          )}
-                        </div>
-                      </td>
-
-                      {/* Kolom 3: Toko & Cabang */}
-                      <td className="px-3.5 py-3 align-top">
-                        <p className="font-mono font-black text-[#00529B]">
-                          {item.kode_toko || "-"}
-                        </p>
-                        <p className="font-bold text-zinc-900">
-                          {item.nama_toko || "-"}
-                        </p>
-                        <p className="mt-0.5 text-[11px] font-semibold text-zinc-500">
-                          {item.cabang || "-"}
-                        </p>
-                      </td>
-
-                      {/* Kolom 4: AC/AM & PIC */}
-                      <td className="px-3.5 py-3 align-top">
-                        <p className="text-[11px] font-bold text-zinc-900">
-                          <span className="text-zinc-400">AC:</span>{" "}
-                          {item.nama_ac || "-"}
-                        </p>
-                        <p className="text-[11px] font-semibold text-zinc-600">
-                          <span className="text-zinc-400">AM:</span>{" "}
-                          {item.nama_am || "-"}
-                        </p>
-                        <div className="mt-1">
-                          <Badge variant="neutral" className="text-[10px]">
-                            PIC: {item.pic || "Belum Dipetakan"}
-                          </Badge>
-                        </div>
-                      </td>
-
-                      {/* Kolom 5: Kategori & Kendala */}
-                      <td className="max-w-[260px] px-3.5 py-3 align-top">
-                        {item.grouping && (
-                          <span className="mb-1 inline-block rounded border border-zinc-300 bg-zinc-100 px-1.5 py-0.5 text-[10px] font-extrabold text-zinc-800">
-                            {item.grouping}
-                          </span>
-                        )}
-                        <p
-                          className="text-xs font-medium text-zinc-800"
-                          title={item.kendala ?? ""}
-                        >
-                          {item.clean_kendala || (
-                            <span className="italic text-zinc-400">
-                              Tanpa catatan tambahan
-                            </span>
-                          )}
-                        </p>
-                        {/* Penanda Bukti Gambar Google Drive / Persetujuan Otorisasi */}
-                        {item.proof &&
-                          (item.proof.hasImage ||
-                            item.proof.approvedWithoutImage) && (
-                            <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                              {item.proof.hasImage && (
-                                <button
-                                  type="button"
-                                  onClick={() => setPreviewProofItem(item)}
-                                  className="inline-flex items-center gap-1 rounded-lg border-2 border-zinc-900 bg-[#DBEAFE] px-2 py-0.5 text-[10px] font-black text-[#00529B] hover:bg-blue-200"
-                                >
-                                  <ImageIcon
-                                    className="h-3 w-3"
-                                    aria-hidden="true"
-                                  />
-                                  <span>Lihat Bukti Foto</span>
-                                </button>
-                              )}
-                              {item.proof.approvedWithoutImage && (
+                        let content: React.ReactNode = null;
+                        switch (colId) {
+                          case "jenis":
+                            content = (
+                              <div
+                                className="flex flex-col items-start gap-1 px-2 py-1.5"
+                                onClick={() => focusCell(`${kindMeta.label} (${item.status})`)}
+                              >
+                                <div className="flex flex-wrap items-center gap-1">
+                                  <span
+                                    className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-black ${kindMeta.cls}`}
+                                  >
+                                    <KindIcon className="h-2.5 w-2.5" />
+                                    {kindMeta.label}
+                                  </span>
+                                  {item.is_yesterday && (
+                                    <span className="rounded border border-amber-500 bg-amber-100 px-1 py-0.25 text-[9px] font-black text-amber-950">
+                                      Kemarin
+                                    </span>
+                                  )}
+                                </div>
                                 <span
-                                  title={
-                                    item.proof.approvedBy
-                                      ? `Disetujui oleh ${item.proof.approvedBy}`
-                                      : "Disetujui secara digital"
-                                  }
-                                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-700 bg-emerald-50 px-2 py-0.5 text-[10px] font-black text-emerald-800"
+                                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.25 text-[10px] font-black ${statusPillClasses(
+                                    item.status,
+                                    item.is_processed
+                                  )}`}
                                 >
-                                  <ShieldCheck
-                                    className="h-3 w-3"
-                                    aria-hidden="true"
-                                  />
-                                  <span>Disetujui AC/AM</span>
+                                  {item.is_processed ? item.status : "Menunggu Validasi PIC"}
                                 </span>
-                              )}
-                            </div>
-                          )}
-                      </td>
+                              </div>
+                            );
+                            break;
 
-                      {/* Kolom 6: Update Terakhir */}
-                      <td className="px-3.5 py-3 align-top">
-                        <div className="space-y-1">
-                          {updSrc.kind !== "NONE" ? (
-                            <span
-                              className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-black ${
-                                updSrc.kind === "AC" || updSrc.kind === "AM"
-                                  ? "border-blue-800 bg-blue-100 text-blue-900"
-                                  : updSrc.kind === "HO"
-                                    ? "border-emerald-800 bg-emerald-100 text-emerald-900"
-                                    : "border-zinc-400 bg-zinc-100 text-zinc-800"
-                              }`}
-                            >
-                              {updSrc.badgeLabel}: {updSrc.actorName}
-                            </span>
-                          ) : (
-                            <span className="text-zinc-400">-</span>
-                          )}
-                          <p className="font-mono text-[10px] font-bold text-zinc-500">
-                            {item.tanggal} • {formatTimeWib(item.updated_at)} WIB
-                          </p>
-                        </div>
-                      </td>
+                          case "shipment":
+                            content = (
+                              <div
+                                className="px-2 py-1.5"
+                                onClick={() => focusCell(item.shipment)}
+                              >
+                                <div className="flex items-center gap-1">
+                                  <span className="truncate font-mono text-xs font-black text-zinc-900">
+                                    {item.shipment}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleCopyShipment(item);
+                                    }}
+                                    aria-label={`Salin ${item.shipment}`}
+                                    className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border border-zinc-200 bg-zinc-50 text-zinc-500 hover:border-zinc-900"
+                                  >
+                                    {copiedId === item.id ? (
+                                      <Check className="h-2.5 w-2.5 text-emerald-700" />
+                                    ) : (
+                                      <Copy className="h-2.5 w-2.5" />
+                                    )}
+                                  </button>
+                                </div>
+                                <p className="truncate text-[11px] font-bold text-zinc-700">
+                                  {item.nama_konsumen || "-"}
+                                </p>
+                                <div className="mt-0.5 flex items-center gap-1 text-[10px]">
+                                  <Badge
+                                    variant={item.tipe === "DS" ? "info" : "neutral"}
+                                    className="px-1 py-0 text-[9px]"
+                                  >
+                                    {item.tipe}
+                                  </Badge>
+                                  <span className="font-mono font-bold text-zinc-500">
+                                    {formatJamColon(item.jam)}
+                                  </span>
+                                  {item.sla && (
+                                    <span className="truncate rounded bg-zinc-100 px-1 font-bold text-zinc-700">
+                                      {item.sla}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                            break;
 
-                      {/* Kolom 7: Aksi Proses PIC */}
-                      <td className="px-3.5 py-3 text-right align-top">
-                        <div className="flex flex-col items-end gap-1.5">
-                          {!item.is_processed ? (
-                            isReqBatal ? (
-                              <button
-                                type="button"
-                                disabled={isBusy}
+                          case "toko":
+                            content = (
+                              <div
+                                className="px-2 py-1.5"
                                 onClick={() =>
-                                  void handleProcess(item, "MARK_SUDAH_BATAL")
+                                  focusCell(`${item.kode_toko ?? ""} ${item.nama_toko ?? ""}`)
                                 }
-                                className="inline-flex h-9 items-center gap-1.5 rounded-xl border-2 border-zinc-900 bg-purple-700 px-3 text-xs font-black text-white shadow-[2px_2px_0px_#18181B] transition hover:bg-purple-800 active:translate-x-[1px] active:translate-y-[1px] active:shadow-none disabled:opacity-50"
                               >
-                                {isBusy ? (
-                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                ) : (
-                                  <CheckCircle2 className="h-3.5 w-3.5" />
-                                )}
-                                <span>Proses → Sudah Batal</span>
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() =>
-                                  void handleProcess(item, "MARK_SUDAH_DIKIRIM")
-                                }
-                                className="inline-flex h-9 items-center gap-1.5 rounded-xl border-2 border-zinc-900 bg-emerald-700 px-3 text-xs font-black text-white shadow-[2px_2px_0px_#18181B] transition hover:bg-emerald-800 active:translate-x-[1px] active:translate-y-[1px] active:shadow-none disabled:opacity-50"
-                              >
-                                {isBusy ? (
-                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                ) : (
-                                  <Truck className="h-3.5 w-3.5" />
-                                )}
-                                <span>Selesai → Sudah Dikirim</span>
-                              </button>
-                            )
-                          ) : (
-                            <div className="flex items-center gap-1.5">
-                              <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-700 bg-emerald-50 px-2 py-1 text-[11px] font-black text-emerald-800">
-                                <Check className="h-3 w-3" />
-                                Terproses
-                              </span>
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() => void handleProcess(item, "REOPEN")}
-                                title="Buka ulang jika status perlu dikoreksi"
-                                className="inline-flex h-7 items-center gap-1 rounded-lg border border-zinc-300 bg-white px-2 text-[10px] font-bold text-zinc-600 hover:border-zinc-900 hover:text-zinc-900 disabled:opacity-50"
-                              >
-                                <RotateCcw className="h-3 w-3" />
-                                <span>Batal Proses</span>
-                              </button>
-                            </div>
-                          )}
+                                <p className="font-mono text-xs font-black text-[#00529B]">
+                                  {item.kode_toko || "-"}
+                                </p>
+                                <p className="truncate text-[11px] font-bold text-zinc-900">
+                                  {item.nama_toko || "-"}
+                                </p>
+                                <p className="truncate text-[10px] font-semibold text-zinc-500">
+                                  {item.cabang || "-"}
+                                </p>
+                              </div>
+                            );
+                            break;
 
-                          <Link
-                            href={`/monitoring/?q=${encodeURIComponent(item.shipment)}`}
-                            prefetch={false}
-                            className="text-[11px] font-extrabold text-[#00529B] hover:underline"
+                          case "ac_am":
+                            content = (
+                              <div
+                                className="px-2 py-1.5 text-[11px]"
+                                onClick={() => focusCell(item.nama_ac ?? "")}
+                              >
+                                <p className="truncate font-bold text-zinc-900">
+                                  <span className="text-zinc-400">AC:</span>{" "}
+                                  {item.nama_ac || "-"}
+                                </p>
+                                <p className="truncate text-[10px] font-semibold text-zinc-600">
+                                  <span className="text-zinc-400">AM:</span>{" "}
+                                  {item.nama_am || "-"}
+                                </p>
+                                <span className="mt-0.5 inline-block rounded bg-zinc-100 px-1.5 py-0.25 text-[10px] font-extrabold text-zinc-800">
+                                  PIC: {item.pic || "Belum Dipetakan"}
+                                </span>
+                              </div>
+                            );
+                            break;
+
+                          case "bukti":
+                            content = (
+                              <div
+                                className="px-2 py-1"
+                                onClick={() =>
+                                  focusCell(
+                                    item.proof?.driveFileName ?? "Bukti Otorisasi"
+                                  )
+                                }
+                              >
+                                <ProofPhotoCell
+                                  shipment={item.shipment}
+                                  kodeToko={item.kode_toko}
+                                  proof={item.proof}
+                                  onOpenPreview={() => setPreviewProofItem(item)}
+                                />
+                              </div>
+                            );
+                            break;
+
+                          case "aksi_node":
+                            content = (
+                              <div
+                                className="p-1.5"
+                                onClick={() =>
+                                  focusCell(
+                                    matchedSelectedNode?.actionLabel ??
+                                      "Pilih Aksi Proses PIC"
+                                  )
+                                }
+                              >
+                                <select
+                                  value={matchedSelectedNode?.id ?? ""}
+                                  disabled={isBusy}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    if (!val) return;
+                                    if (val === "__REOPEN__") {
+                                      void submitRowUpdate(item, {
+                                        action: "REOPEN",
+                                      });
+                                    } else {
+                                      void submitRowUpdate(item, {
+                                        nodeId: val,
+                                      });
+                                    }
+                                  }}
+                                  aria-label={`Aksi Proses PIC ${item.shipment}`}
+                                  className={`h-8 w-full rounded-lg border-2 px-2 text-xs font-black focus:outline-none ${
+                                    matchedSelectedNode
+                                      ? "border-zinc-900 bg-emerald-50 text-emerald-950"
+                                      : "border-amber-500 bg-[#FFF8D6] text-zinc-900"
+                                  }`}
+                                >
+                                  <option value="">
+                                    — Pilih Aksi Proses PIC —
+                                  </option>
+                                  {dropdownNodes.map((n) => (
+                                    <option key={n.id} value={n.id}>
+                                      {n.actionLabel} → {n.nextStatus}
+                                    </option>
+                                  ))}
+                                  {item.is_processed && (
+                                    <option value="__REOPEN__">
+                                      ↺ Buka Ulang (Menunggu Proses)
+                                    </option>
+                                  )}
+                                </select>
+                              </div>
+                            );
+                            break;
+
+                          case "status":
+                            content = (
+                              <div
+                                className="p-1.5"
+                                onClick={() => focusCell(item.status)}
+                              >
+                                <select
+                                  value={item.status}
+                                  disabled={isBusy}
+                                  onChange={(e) =>
+                                    void submitRowUpdate(item, {
+                                      action: "INLINE_EDIT",
+                                      status: e.target.value,
+                                    })
+                                  }
+                                  aria-label={`Status Monitoring ${item.shipment}`}
+                                  className={`h-8 w-full rounded-full border-2 px-2.5 text-[11px] font-black focus:outline-none ${statusPillClasses(
+                                    item.status,
+                                    item.is_processed
+                                  )}`}
+                                >
+                                  {!statusDropdownChoices.includes(item.status) && (
+                                    <option value={item.status}>
+                                      {item.status}
+                                    </option>
+                                  )}
+                                  {statusDropdownChoices.map((st) => (
+                                    <option
+                                      key={st}
+                                      value={st}
+                                      className="bg-white font-semibold text-zinc-900"
+                                    >
+                                      {st}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            );
+                            break;
+
+                          case "grouping":
+                            content = (
+                              <div
+                                className="p-1.5"
+                                onClick={() =>
+                                  focusCell(item.grouping ?? "(Belum diisi)")
+                                }
+                              >
+                                <select
+                                  value={item.grouping ?? ""}
+                                  disabled={isBusy}
+                                  onChange={(e) => {
+                                    const gVal = e.target.value;
+                                    void submitRowUpdate(item, {
+                                      action: "INLINE_EDIT",
+                                      grouping: gVal || undefined,
+                                      clearGrouping: !gVal,
+                                    });
+                                  }}
+                                  aria-label={`Grouping ${item.shipment}`}
+                                  className={`h-8 w-full rounded-lg border px-2 text-xs font-bold focus:outline-none ${
+                                    needsGroupingHighlight
+                                      ? "border-amber-500 bg-amber-50 text-amber-950"
+                                      : "border-zinc-300 bg-white text-zinc-900"
+                                  }`}
+                                >
+                                  <option value="">
+                                    — Pilih Grouping / Alasan —
+                                  </option>
+                                  {item.grouping &&
+                                    !groupingChoices.includes(item.grouping) && (
+                                      <option value={item.grouping}>
+                                        {item.grouping}
+                                      </option>
+                                    )}
+                                  {groupingChoices.map((g) => (
+                                    <option key={g} value={g}>
+                                      {g}
+                                    </option>
+                                  ))}
+                                </select>
+                                {item.ac_sub_category && !item.grouping && (
+                                  <p className="mt-0.5 truncate px-1 text-[10px] font-bold text-[#00529B]">
+                                    Pilihan AC: {item.ac_sub_category}
+                                  </p>
+                                )}
+                              </div>
+                            );
+                            break;
+
+                          case "kendala":
+                            content = (
+                              <div
+                                className="p-1.5"
+                                onClick={() => focusCell(kendalaVal)}
+                              >
+                                <input
+                                  type="text"
+                                  value={kendalaVal}
+                                  onChange={(e) =>
+                                    handleKendalaChange(item, e.target.value)
+                                  }
+                                  onBlur={() => flushKendalaSave(item)}
+                                  onKeyDown={(e) => {
+                                    if (
+                                      e.key === "Enter" &&
+                                      !e.nativeEvent.isComposing
+                                    ) {
+                                      e.preventDefault();
+                                      flushKendalaSave(item);
+                                    }
+                                  }}
+                                  placeholder="Catatan / kendala..."
+                                  aria-label={`Kendala ${item.shipment}`}
+                                  className="h-8 w-full rounded-lg border border-zinc-200 bg-white px-2 text-xs font-medium text-zinc-900 focus:border-[#00529B] focus:outline-none"
+                                />
+                              </div>
+                            );
+                            break;
+
+                          case "update":
+                            content = (
+                              <div
+                                className="px-2 py-1.5"
+                                onClick={() =>
+                                  focusCell(item.updated_by ?? "-")
+                                }
+                              >
+                                {updSrc.kind !== "NONE" ? (
+                                  <span
+                                    className={`inline-block max-w-full truncate rounded border px-1.5 py-0.25 text-[10px] font-black ${
+                                      updSrc.kind === "AC" ||
+                                      updSrc.kind === "AM"
+                                        ? "border-blue-800 bg-blue-100 text-blue-900"
+                                        : updSrc.kind === "HO"
+                                          ? "border-emerald-800 bg-emerald-100 text-emerald-900"
+                                          : "border-zinc-400 bg-zinc-100 text-zinc-800"
+                                    }`}
+                                  >
+                                    {updSrc.badgeLabel}: {updSrc.actorName}
+                                  </span>
+                                ) : (
+                                  <span className="text-zinc-400">-</span>
+                                )}
+                                <p className="mt-0.5 font-mono text-[10px] font-bold text-zinc-500">
+                                  {item.tanggal} • {formatTimeWib(item.updated_at)}
+                                </p>
+                              </div>
+                            );
+                            break;
+
+                          case "kontrol":
+                            content = (
+                              <div className="flex flex-col items-center justify-center gap-1 p-1.5">
+                                {isBusy ? (
+                                  <span className="inline-flex items-center gap-1 text-[10px] font-black text-[#00529B]">
+                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                    Menyimpan
+                                  </span>
+                                ) : rowErr ? (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void submitRowUpdate(item, {
+                                        action: "INLINE_EDIT",
+                                        kendala: kendalaVal,
+                                      })
+                                    }
+                                    className="inline-flex items-center gap-1 rounded border border-red-400 bg-red-50 px-1.5 py-0.5 text-[10px] font-black text-red-700"
+                                  >
+                                    <RotateCcw className="h-2.5 w-2.5" />
+                                    Ulangi
+                                  </button>
+                                ) : isSaved ? (
+                                  <span className="inline-flex items-center gap-0.5 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-black text-emerald-800">
+                                    <Check className="h-2.5 w-2.5" />
+                                    Tersimpan
+                                  </span>
+                                ) : null}
+
+                                <Link
+                                  href={`/fokus/?mode=${
+                                    item.nama_ac?.trim() ? "AC" : "TOKO"
+                                  }&kodeToko=${encodeURIComponent(
+                                    item.kode_toko ?? ""
+                                  )}&namaAc=${encodeURIComponent(
+                                    item.nama_ac ?? ""
+                                  )}&cabang=${encodeURIComponent(
+                                    item.cabang ?? ""
+                                  )}&tanggal=${encodeURIComponent(item.tanggal)}`}
+                                  prefetch={false}
+                                  className="inline-flex h-7 items-center gap-1 rounded-lg border border-zinc-900 bg-white px-2 text-[10px] font-black text-[#00529B] hover:bg-[#FFF8D6]"
+                                >
+                                  <ExternalLink className="h-2.5 w-2.5" />
+                                  <span>Fokus Data</span>
+                                </Link>
+                              </div>
+                            );
+                            break;
+                        }
+
+                        return (
+                          <td
+                            key={colId}
+                            className={`border-b border-r border-zinc-200 align-middle ${
+                              active ? "sheet-cell-active" : ""
+                            }`}
                           >
-                            Buka di Monitoring →
-                          </Link>
-                        </div>
-                      </td>
+                            {content}
+                          </td>
+                        );
+                      })}
                     </tr>
                   );
                 })}
@@ -948,91 +1563,134 @@ export function SpecialRequestsWorkspace({
         )}
       </div>
 
-      {/* Modal Pratinjau Bukti Foto Google Drive */}
+      {/* Modal Pratinjau Foto Bukti (Bisa Drag & Drop + Unduh Cepat) */}
       {previewProofItem?.proof && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label={`Bukti foto ${previewProofItem.shipment}`}
+          aria-label={`Bukti Foto ${previewProofItem.shipment}`}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
           onClick={() => setPreviewProofItem(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 p-4 backdrop-blur-[2px]"
         >
           <div
+            className="w-full max-w-2xl overflow-hidden rounded-2xl border-2 border-zinc-900 bg-white shadow-[6px_6px_0px_#18181B]"
             onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border-2 border-zinc-900 bg-white shadow-[6px_6px_0px_#18181B]"
           >
-            <div className="flex items-start justify-between gap-3 border-b-2 border-zinc-900 bg-[#FFFDF5] px-4 py-3">
-              <div className="min-w-0">
-                <p className="font-mono text-xs font-black text-[#00529B]">
-                  {previewProofItem.kode_toko} • {previewProofItem.shipment}
+            <div className="flex items-center justify-between gap-2 border-b-2 border-zinc-900 bg-zinc-900 px-4 py-3 text-white">
+              <div>
+                <p className="text-[11px] font-black uppercase tracking-wider text-[#FFD100]">
+                  Bukti Foto Google Drive • Seret Gambar / Unduh Cepat
                 </p>
-                <h2 className="truncate text-sm font-black text-zinc-900">
-                  Bukti Pengajuan — {previewProofItem.nama_toko || "-"}
-                </h2>
+                <p className="font-mono text-sm font-black">
+                  {previewProofItem.shipment} —{" "}
+                  {previewProofItem.kode_toko || "-"}
+                </p>
               </div>
               <button
                 type="button"
                 onClick={() => setPreviewProofItem(null)}
-                aria-label="Tutup pratinjau bukti"
-                className="flex h-8 w-8 items-center justify-center rounded-lg border-2 border-zinc-900 bg-white text-zinc-800 hover:bg-zinc-100"
+                aria-label="Tutup pratinjau"
+                className="rounded-lg bg-zinc-800 p-1.5 text-white hover:bg-zinc-700"
               >
-                <X className="h-4 w-4" aria-hidden="true" />
+                <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="flex-1 space-y-3 overflow-y-auto p-4">
+            <div className="space-y-3 p-4">
               {previewProofItem.proof.imageProxyUrl && (
-                <div className="flex items-center justify-center rounded-xl border-2 border-zinc-900 bg-zinc-100 p-2">
+                <div className="relative overflow-hidden rounded-xl border-2 border-zinc-900 bg-zinc-100">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={previewProofItem.proof.imageProxyUrl}
                     alt={`Bukti ${previewProofItem.shipment}`}
-                    className="max-h-[52vh] w-auto rounded-lg object-contain"
+                    draggable
+                    onDragStart={(e) =>
+                      startProofImageDrag(
+                        e,
+                        previewProofItem.proof!.imageProxyUrl!,
+                        buildProofDownloadFilename(
+                          previewProofItem.shipment,
+                          previewProofItem.kode_toko,
+                          previewProofItem.proof!.driveFileName
+                        )
+                      )
+                    }
+                    className="mx-auto max-h-[60vh] w-auto cursor-grab object-contain active:cursor-grabbing"
                   />
+                  <div className="border-t border-zinc-200 bg-white px-3 py-1.5 text-center text-[11px] font-bold text-zinc-600">
+                    <GripHorizontal className="mr-1 inline h-3.5 w-3.5" />
+                    Tip: Anda dapat langsung menyeret (Drag &amp; Drop) foto di atas ke Desktop, Folder, atau aplikasi chat lain.
+                  </div>
                 </div>
               )}
 
-              <div className="rounded-xl border border-zinc-300 bg-zinc-50 p-3 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 font-black text-zinc-900">
-                    <FolderTree className="h-4 w-4 text-[#00529B]" />
-                    Lokasi Google Drive
-                  </span>
-                  {previewProofItem.proof.driveWebViewLink && (
-                    <a
-                      href={previewProofItem.proof.driveWebViewLink}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 rounded-lg border-2 border-zinc-900 bg-[#FFD100] px-2.5 py-1 text-[11px] font-black text-zinc-900 hover:bg-[#F2C600]"
-                    >
-                      <span>Buka di Google Drive</span>
-                      <ExternalLink className="h-3 w-3" />
-                    </a>
-                  )}
-                </div>
-
+              <div className="grid gap-2 rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-xs">
                 {previewProofItem.proof.drivePrimaryPath && (
-                  <p className="mt-2 font-mono text-[11px] text-zinc-700">
-                    <strong>File Asli:</strong>{" "}
+                  <p className="break-all font-mono text-[11px] font-bold text-zinc-800">
+                    <span className="text-zinc-500">Folder Utama:</span>{" "}
                     {previewProofItem.proof.drivePrimaryPath}
                   </p>
                 )}
-
                 {previewProofItem.proof.driveShortcutPaths.length > 0 && (
-                  <div className="mt-2 space-y-1">
-                    <p className="text-[11px] font-black text-zinc-700">
-                      Pintasan Aktif (
-                      {previewProofItem.proof.driveShortcutPaths.length}):
+                  <div className="space-y-0.5">
+                    <p className="inline-flex items-center gap-1 text-[11px] font-black text-zinc-700">
+                      <FolderTree className="h-3.5 w-3.5 text-[#00529B]" />
+                      Pintasan Otomatis ({previewProofItem.proof.driveShortcutPaths.length}):
                     </p>
-                    <ul className="space-y-0.5 font-mono text-[10px] text-zinc-600">
-                      {previewProofItem.proof.driveShortcutPaths.map((sp) => (
-                        <li key={sp} className="truncate" title={sp}>
-                          • {sp}
-                        </li>
+                    <ul className="list-disc space-y-0.5 pl-4 font-mono text-[10.5px] text-zinc-600">
+                      {previewProofItem.proof.driveShortcutPaths.map((sc) => (
+                        <li key={sc}>{sc}</li>
                       ))}
                     </ul>
                   </div>
                 )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {previewProofItem.proof.approvedWithoutImage && (
+                    <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-700 bg-emerald-50 px-2.5 py-1 text-xs font-black text-emerald-800">
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                      <span>
+                        Disetujui: {previewProofItem.proof.approvedBy || "AC/AM"}
+                      </span>
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {previewProofItem.proof.imageProxyUrl && (
+                    <a
+                      href={`${previewProofItem.proof.imageProxyUrl}?download=1&filename=${encodeURIComponent(
+                        buildProofDownloadFilename(
+                          previewProofItem.shipment,
+                          previewProofItem.kode_toko,
+                          previewProofItem.proof.driveFileName
+                        )
+                      )}`}
+                      download={buildProofDownloadFilename(
+                        previewProofItem.shipment,
+                        previewProofItem.kode_toko,
+                        previewProofItem.proof.driveFileName
+                      )}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-xl border-2 border-zinc-900 bg-emerald-600 px-3 text-xs font-black text-white shadow-[2px_2px_0px_#18181B] hover:bg-emerald-700"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      <span>Unduh Foto</span>
+                    </a>
+                  )}
+                  {previewProofItem.proof.driveWebViewLink && (
+                    <a
+                      href={previewProofItem.proof.driveWebViewLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex h-9 items-center gap-1.5 rounded-xl border-2 border-zinc-900 bg-[#00529B] px-3 text-xs font-black text-white hover:bg-blue-800"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      <span>Buka di Google Drive</span>
+                    </a>
+                  )}
+                </div>
               </div>
             </div>
           </div>

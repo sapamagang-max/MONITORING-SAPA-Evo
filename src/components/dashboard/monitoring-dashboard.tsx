@@ -388,25 +388,26 @@ export function MonitoringDashboard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fetchData]);
 
-  // Real-time Server-Sent Events (SSE) dari Rust Railway — Zero Polling!
+  // Real-time Server-Sent Events (SSE) terpusat dari HoAppShell — Zero Polling!
   useEffect(() => {
-    let es: EventSource | null = null;
-    try {
-      es = new EventSource("/api/events/stream");
-      es.onopen = () => setSseConnected(true);
-      es.onerror = () => setSseConnected(false);
-      es.addEventListener("update", () => {
-        setSseConnected(true);
-        if (document.visibilityState === "visible") {
-          void fetchData({ silent: true, fresh: false });
-          setGroupRefreshTrigger((n) => n + 1);
-        }
-      });
-    } catch {
-      // Browser tidak mendukung EventSource; sseConnected tetap false
+    const syncSseInit = window.setTimeout(() => setSseConnected(true), 500);
+    function onSseStatus(ev: Event) {
+      const custom = ev as CustomEvent<boolean>;
+      setSseConnected(Boolean(custom.detail));
     }
+    function onSseUpdate() {
+      setSseConnected(true);
+      if (document.visibilityState === "visible") {
+        void fetchData({ silent: true, fresh: false });
+        setGroupRefreshTrigger((n) => n + 1);
+      }
+    }
+    window.addEventListener("sapa:sse-status", onSseStatus);
+    window.addEventListener("sapa:sse-update", onSseUpdate);
     return () => {
-      es?.close();
+      window.clearTimeout(syncSseInit);
+      window.removeEventListener("sapa:sse-status", onSseStatus);
+      window.removeEventListener("sapa:sse-update", onSseUpdate);
     };
   }, [fetchData]);
 
@@ -541,7 +542,6 @@ export function MonitoringDashboard({
           : row
       )
     );
-    showToast(`${updated.shipment} tersimpan oleh ${userName}!`);
   }
 
   function handleExportCsv() {
