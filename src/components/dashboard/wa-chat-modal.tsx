@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Copy,
   ExternalLink,
+  Link2,
   Loader2,
   MessageCircle,
   Plus,
@@ -29,6 +30,8 @@ import {
   type ExtensionWaStatus,
 } from "@/lib/wa/extension-bridge";
 import {
+  buildTempadSupervisorUrl,
+  buildTempadTokoUrl,
   DEFAULT_LOCAL_TEMPLATES,
   normalizeWaPhone,
   pickAutoTemplate,
@@ -166,6 +169,7 @@ function WaChatModalInner({
     detail?: string;
   } | null>(null);
   const [copiedMsg, setCopiedMsg] = useState(false);
+  const [copiedLinkKey, setCopiedLinkKey] = useState<string | null>(null);
 
   // Editor Template
   const [editingId, setEditingId] = useState<number | "new" | null>(null);
@@ -564,6 +568,26 @@ function WaChatModalInner({
   }
 
   const normalizedPhone = normalizeWaPhone(phoneInput);
+  const directAcLink = buildTempadSupervisorUrl("AC", waContext.namaAc);
+  const directTokoLink = buildTempadTokoUrl(
+    waContext.kodeToko ?? target.ticket?.kode_toko ?? null
+  );
+
+  function handleCopyQuickLink(key: string, url: string) {
+    if (!url) return;
+    navigator.clipboard?.writeText(url).catch(() => {});
+    setCopiedLinkKey(key);
+    setTimeout(() => {
+      setCopiedLinkKey((cur) => (cur === key ? null : cur));
+    }, 1500);
+  }
+
+  function handleAppendQuickLink(label: string, url: string) {
+    if (!url) return;
+    const base = finalMessage.trimEnd();
+    if (base.includes(url)) return;
+    setCustomMessage(`${base}\n\n${label}:\n${url}`);
+  }
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-zinc-950/60 p-3 sm:p-5">
@@ -739,6 +763,65 @@ function WaChatModalInner({
                   </select>
                 </div>
               </div>
+
+              {(directAcLink || directTokoLink) && (
+                <div className="flex flex-wrap items-center gap-2 rounded-xl border-2 border-zinc-900 bg-[#F0FDF4] px-3 py-2 text-xs">
+                  <span className="inline-flex items-center gap-1 font-black text-[#107C41]">
+                    <Link2 className="h-3.5 w-3.5" />
+                    Link TemPad:
+                  </span>
+                  {directAcLink && (
+                    <div className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2 py-0.5">
+                      <span className="max-w-[190px] truncate font-mono text-[11px] font-bold text-zinc-800" title={directAcLink}>
+                        {directAcLink.replace(/^https?:\/\/[^/]+/, "")}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyQuickLink("ac", directAcLink)}
+                        className="rounded px-1.5 py-0.5 text-[10px] font-black text-[#107C41] hover:bg-emerald-50 cursor-pointer"
+                        title="Salin link khusus AC"
+                      >
+                        {copiedLinkKey === "ac" ? "Tersalin" : "Salin"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleAppendQuickLink("Link Pengisian TemPad AC", directAcLink)
+                        }
+                        className="rounded bg-[#107C41] px-1.5 py-0.5 text-[10px] font-black text-white hover:bg-[#0B5A30] cursor-pointer"
+                        title="Sisipkan link AC ke pesan"
+                      >
+                        + Pesan
+                      </button>
+                    </div>
+                  )}
+                  {directTokoLink && (
+                    <div className="inline-flex items-center gap-1 rounded-lg border border-blue-300 bg-white px-2 py-0.5">
+                      <span className="max-w-[140px] truncate font-mono text-[11px] font-bold text-zinc-800" title={directTokoLink}>
+                        {directTokoLink.replace(/^https?:\/\/[^/]+/, "")}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyQuickLink("toko", directTokoLink)}
+                        className="rounded px-1.5 py-0.5 text-[10px] font-black text-[#00529B] hover:bg-blue-50 cursor-pointer"
+                        title="Salin link khusus Toko"
+                      >
+                        {copiedLinkKey === "toko" ? "Tersalin" : "Salin"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleAppendQuickLink("Link Pengisian TemPad Toko", directTokoLink)
+                        }
+                        className="rounded bg-[#00529B] px-1.5 py-0.5 text-[10px] font-black text-white hover:bg-[#003F7D] cursor-pointer"
+                        title="Sisipkan link Toko ke pesan"
+                      >
+                        + Pesan
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
 
               <textarea
                 id="wa-final-message"

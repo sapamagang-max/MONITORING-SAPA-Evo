@@ -281,9 +281,66 @@ export const WA_TEMPLATE_VARIABLES: WaVariableDefinition[] = [
     key: "link_tempad",
     label: "{{link_tempad}}",
     group: "Kontak & Lokasi",
-    description: "Tautan TemPad-SAPA untuk Toko/AC (jika NEXT_PUBLIC_TEMPAD_URL diisi)",
+    description:
+      "Link khusus TemPad otomatis (link AC saat mode AC, link Toko saat mode Toko/Shipment)",
+  },
+  {
+    key: "link_tempad_ac",
+    label: "{{link_tempad_ac}}",
+    group: "Kontak & Lokasi",
+    description:
+      "Link langsung Spreadsheet AC (contoh: .../ac-am/acABDULSALIM)",
+  },
+  {
+    key: "link_tempad_am",
+    label: "{{link_tempad_am}}",
+    group: "Kontak & Lokasi",
+    description:
+      "Link langsung Spreadsheet AM (contoh: .../ac-am/amNAMAAM)",
+  },
+  {
+    key: "link_tempad_toko",
+    label: "{{link_tempad_toko}}",
+    group: "Kontak & Lokasi",
+    description:
+      "Link langsung halaman HP Anak Toko (contoh: .../toko/2S77)",
   },
 ];
+
+export const DEFAULT_TEMPAD_BASE_URL =
+  "https://tempad-sapa-production.up.railway.app";
+
+export function getTempadBaseUrl(): string {
+  return (process.env.NEXT_PUBLIC_TEMPAD_URL || DEFAULT_TEMPAD_BASE_URL)
+    .trim()
+    .replace(/\/+$/, "");
+}
+
+function normalizeAlnumSlug(raw: string | null | undefined): string {
+  return (raw ?? "")
+    .replace(/[^a-zA-Z0-9]/g, "")
+    .toUpperCase();
+}
+
+export function buildTempadSupervisorUrl(
+  role: "AC" | "AM",
+  supervisorName: string | null | undefined,
+  baseUrl = getTempadBaseUrl()
+): string {
+  const cleanName = normalizeAlnumSlug(supervisorName);
+  if (!baseUrl || cleanName.length < 2) return "";
+  const prefix = role === "AM" ? "am" : "ac";
+  return `${baseUrl}/ac-am/${prefix}${cleanName}`;
+}
+
+export function buildTempadTokoUrl(
+  kodeToko: string | null | undefined,
+  baseUrl = getTempadBaseUrl()
+): string {
+  const cleanCode = normalizeAlnumSlug(kodeToko);
+  if (!baseUrl || cleanCode.length < 2) return "";
+  return `${baseUrl}/toko/${cleanCode}`;
+}
 
 export const DEFAULT_LOCAL_TEMPLATES: WaTemplateRecord[] = [
   {
@@ -306,6 +363,9 @@ export const DEFAULT_LOCAL_TEMPLATES: WaTemplateRecord[] = [
       "",
       "Rincian per Toko:",
       "{{daftar_toko}}",
+      "",
+      "Link Pengisian Cepat TemPad:",
+      "{{link_tempad_ac}}",
       "",
       "Mohon infonya jika ada kendala atau tindak lanjut di toko. Terima kasih 🙏",
       "— {{nama_pic}} (Tim Monitoring SAPA HO)",
@@ -334,6 +394,9 @@ export const DEFAULT_LOCAL_TEMPLATES: WaTemplateRecord[] = [
       "Daftar Shipment Prioritas:",
       "{{daftar_shipment}}",
       "",
+      "Link Pengisian Cepat TemPad:",
+      "{{link_tempad_ac}}",
+      "",
       "Mohon bantu follow-up cepat ke toko terkait agar tidak terjadi kendala lebih lanjut. Terima kasih 🙏",
       "— {{nama_pic}} (HO SAPA)",
     ].join("\n"),
@@ -356,6 +419,9 @@ export const DEFAULT_LOCAL_TEMPLATES: WaTemplateRecord[] = [
       "",
       "Detail Shipment:",
       "{{daftar_shipment}}",
+      "",
+      "Link TemPad Toko: {{link_tempad_toko}}",
+      "Link TemPad AC: {{link_tempad_ac}}",
       "",
       "Mohon bantu konfirmasi ke tim toko ya Pak/Bu. Terima kasih 🙏",
       "— {{nama_pic}} (HO SAPA)",
@@ -567,14 +633,17 @@ export function renderWaTemplate(
 
   const resolvedStoreCode =
     ctx.kodeToko || stores[0]?.kode_toko || mainTicket?.kode_toko || "-";
-  const tempadBaseUrl = (process.env.NEXT_PUBLIC_TEMPAD_URL ?? "")
-    .trim()
-    .replace(/\/+$/, "");
-  const linkTempad = !tempadBaseUrl
-    ? ""
-    : resolvedStoreCode && resolvedStoreCode !== "-" && ctx.mode !== "ac"
-      ? `${tempadBaseUrl}/?toko=${encodeURIComponent(resolvedStoreCode)}`
-      : tempadBaseUrl;
+  const tempadBaseUrl = getTempadBaseUrl();
+  const linkTempadAc = buildTempadSupervisorUrl("AC", ctx.namaAc, tempadBaseUrl);
+  const linkTempadAm = buildTempadSupervisorUrl("AM", ctx.namaAm, tempadBaseUrl);
+  const linkTempadToko =
+    resolvedStoreCode && resolvedStoreCode !== "-"
+      ? buildTempadTokoUrl(resolvedStoreCode, tempadBaseUrl)
+      : "";
+  const linkTempad =
+    ctx.mode === "ac"
+      ? linkTempadAc || tempadBaseUrl
+      : linkTempadToko || linkTempadAc || tempadBaseUrl;
 
   const vars: Record<string, string> = {
     sapaan: getAutoSapaanWIB(),
@@ -596,6 +665,9 @@ export function renderWaTemplate(
       ctx.signaturePic ||
       `— ${ctx.namaPanggilan || ctx.picLogin || "Tim Monitoring SAPA HO"}`,
     link_tempad: linkTempad,
+    link_tempad_ac: linkTempadAc,
+    link_tempad_am: linkTempadAm,
+    link_tempad_toko: linkTempadToko,
     total_toko: totalToko.toLocaleString("id-ID"),
     total_shipment: totalShipment.toLocaleString("id-ID"),
     total_pending: totalPending.toLocaleString("id-ID"),
