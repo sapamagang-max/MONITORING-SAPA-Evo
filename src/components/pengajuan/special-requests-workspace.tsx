@@ -189,15 +189,29 @@ export function SpecialRequestsWorkspace({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fetchData]);
 
-  // Real-time live polling setiap 10 detik saat tab aktif
+  // Real-time SSE push dari Rust Railway (plus fallback polling 25 detik jika SSE terputus)
   useEffect(() => {
     if (!autoRefresh) return;
+    let es: EventSource | null = null;
+    try {
+      es = new EventSource("/api/events/stream");
+      es.addEventListener("update", () => {
+        if (document.visibilityState === "visible") {
+          void fetchData({ silent: true, fresh: false });
+        }
+      });
+    } catch {
+      // Abaikan jika browser tidak mendukung EventSource
+    }
     const interval = window.setInterval(() => {
       if (document.visibilityState === "visible") {
         void fetchData({ silent: true, fresh: true });
       }
-    }, 10_000);
-    return () => window.clearInterval(interval);
+    }, 25_000);
+    return () => {
+      es?.close();
+      window.clearInterval(interval);
+    };
   }, [autoRefresh, fetchData]);
 
   async function handleProcess(

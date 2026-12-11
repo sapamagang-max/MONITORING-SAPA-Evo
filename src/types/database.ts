@@ -10,9 +10,23 @@ export interface PicPreferences {
   wa_signature?: string;
   wa_auto_send?: boolean;
   default_monitoring_view?: "ac" | "store" | "shipment";
-  default_page_size?: 25 | 50;
+  default_page_size?: 25 | 50 | 100;
   auto_filter_my_pic?: boolean;
   custom_settings?: PicCustomSetting[];
+  monitoring_sheet_layout?: Record<string, unknown> | null;
+}
+
+export interface MonitoringFacets {
+  regions: string[];
+  branches: string[];
+  ams: string[];
+  acs: string[];
+  shipDates: string[];
+  orderTypes: string[];
+  statusOrderPusat: string[];
+  jams: string[];
+  statuses: string[];
+  pics: string[];
 }
 
 export interface UserPic {

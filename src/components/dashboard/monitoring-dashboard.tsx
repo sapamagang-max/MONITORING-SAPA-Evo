@@ -1,30 +1,18 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Building2,
-  CalendarClock,
-  ChevronDown,
+  Calendar,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  Clock,
-  Eye,
-  EyeOff,
-  List,
   Loader2,
   MessageCircle,
   Store,
-  Upload,
-  UserCheck,
+  Table2,
+  Users,
 } from "lucide-react";
-import type {
-  AcRecapRow,
-  InitialDashboardData,
-  MonitoringTicket,
-  PicRecapItem,
-  StoreRecapRow,
-} from "@/types/database";
+import { ColumnLayoutDrawer } from "@/components/dashboard/column-layout-drawer";
 import {
   FilterBar,
   type DashboardFilters,
@@ -33,6 +21,10 @@ import {
   GroupDetailModal,
   type SelectedGroupTarget,
 } from "@/components/dashboard/group-detail-modal";
+import {
+  MonitoringSpreadsheet,
+  type HoInlineTicketDraft,
+} from "@/components/dashboard/monitoring-spreadsheet";
 import { PicRecapBar } from "@/components/dashboard/pic-recap-bar";
 import { TicketEditDrawer } from "@/components/dashboard/ticket-edit-drawer";
 import {
@@ -41,25 +33,31 @@ import {
 } from "@/components/dashboard/wa-chat-modal";
 import { AlertBanner } from "@/components/ui/alert-banner";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { InfoPopup } from "@/components/ui/info-popup";
-import {
-  clearDeviceCacheByPrefix,
-  readDeviceCache,
-  writeDeviceCache,
-} from "@/lib/device-cache";
 import type { FriendlyError } from "@/lib/error-messages";
 import { HELP_CONTENT } from "@/lib/help-content";
 import {
-  parseKendalaTag,
-  parseTicketUpdateSource,
-} from "@/lib/ticket-source";
+  HO_SHEET_COLUMN_MAP,
+  readLocalHoSheetLayout,
+  saveLocalHoSheetLayout,
+  type HoSheetColumnId,
+  type HoSheetLayoutPrefs,
+} from "@/lib/monitoring-sheet-layout";
 import {
-  formatJamColon,
   formatJamRange,
   formatTanggalIndo,
+  getTodayDateWIB,
   shiftDateWIB,
 } from "@/lib/utils";
+import type {
+  AcRecapRow,
+  InitialDashboardData,
+  MonitoringFacets,
+  MonitoringTicket,
+  PicPreferences,
+  PicRecapItem,
+  StoreRecapRow,
+} from "@/types/database";
 
 type MonitoringViewMode = "ac" | "store" | "shipment";
 
@@ -70,42 +68,27 @@ interface MonitoringDashboardProps {
   initialSearchQuery?: string;
   initialViewMode?: MonitoringViewMode;
   initialPageSize?: number;
+  initialPreferences?: PicPreferences | null;
   picDisplayName?: string;
   picOfficePhone?: string | null;
   picSignature?: string | null;
   forbiddenNotice?: boolean;
+  userId?: string;
   userName: string;
 }
 
-function getStatusBadgeVariant(
-  status: string
-): "danger" | "warning" | "info" | "success" | "neutral" {
-  const s = status.trim().toLowerCase();
-  if (
-    s === "selesai" ||
-    s === "done" ||
-    s === "closed" ||
-    s === "sudah batal" ||
-    s === "sudah dikirim"
-  ) {
-    return "success";
-  }
-  if (s === "belum") return "danger";
-  if (s.includes("eskalasi")) return "warning";
-  if (s.includes("proses") || s.includes("menunggu")) return "info";
-  return "neutral";
-}
-
-function isTicketFinishedStatus(status: string | null | undefined): boolean {
-  const s = (status ?? "").trim().toLowerCase();
-  return (
-    s === "selesai" ||
-    s === "done" ||
-    s === "closed" ||
-    s === "sudah batal" ||
-    s === "sudah dikirim"
-  );
-}
+const EMPTY_FACETS: MonitoringFacets = {
+  regions: [],
+  branches: [],
+  ams: [],
+  acs: [],
+  shipDates: [],
+  orderTypes: [],
+  statusOrderPusat: [],
+  jams: [],
+  statuses: [],
+  pics: [],
+};
 
 function getSlaBadgeVariant(
   sla: string | null
@@ -116,1678 +99,1003 @@ function getSlaBadgeVariant(
   return "neutral";
 }
 
+function formatWibClock(iso?: string | null): string {
+  const d = iso ? new Date(iso) : new Date();
+  if (Number.isNaN(d.getTime())) return "-";
+  return new Intl.DateTimeFormat("id-ID", {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    timeZone: "Asia/Jakarta",
+  }).format(d);
+}
+
+function escapeCsvCell(val: string): string {
+  if (/[",\n\r]/.test(val)) {
+    return `"${val.replace(/"/g, '""')}"`;
+  }
+  return val;
+}
+
 export function MonitoringDashboard({
   initialData,
   initialPicFilter = "ALL",
   initialSlaFilter = "ALL",
   initialSearchQuery = "",
-  initialViewMode = "ac",
-  initialPageSize,
+  initialViewMode = "shipment",
+  initialPageSize = 50,
+  initialPreferences = null,
   picDisplayName,
   picOfficePhone = null,
   picSignature = null,
   forbiddenNotice = false,
+  userId,
   userName,
 }: MonitoringDashboardProps) {
-  const [viewMode, setViewMode] = useState<MonitoringViewMode>(initialViewMode);
+  const todayWib = initialData.tanggal || getTodayDateWIB();
 
+  const [viewMode, setViewMode] = useState<MonitoringViewMode>(initialViewMode);
   const [filters, setFilters] = useState<DashboardFilters>({
-    tanggal: initialData.tanggal,
+    tanggal: todayWib,
+    includeYesterday: false,
+    dateMode: "SINGLE",
+    dateFrom: shiftDateWIB(todayWib, -3),
+    dateTo: todayWib,
     tipe: "ALL",
     jam: "ALL",
-    sla: initialSlaFilter || "ALL",
+    sla: initialSlaFilter,
     status: "ALL",
-    pic: initialPicFilter || "ALL",
+    pic: initialPicFilter,
+    region: "ALL",
+    cabang: "ALL",
+    namaAm: "ALL",
+    namaAc: "ALL",
+    shipDate: "ALL",
+    orderType: "ALL",
+    statusPusat: "ALL",
     source: "ALL",
     q: initialSearchQuery,
   });
 
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(
-    initialPageSize === 50 ? 50 : initialData.pageSize
+  const [sortBy, setSortBy] = useState<string>("");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+  const [page, setPage] = useState<number>(1);
+  const [pageSize, setPageSize] = useState<25 | 50 | 100>(
+    initialPageSize === 100 ? 100 : initialPageSize === 25 ? 25 : 50
   );
+  const [hideSampaiTujuan, setHideSampaiTujuan] = useState(false);
 
+  // Tata letak kolom spreadsheet per PIC (tersimpan di localStorage + profil database)
+  const [layoutPrefs, setLayoutPrefs] = useState<HoSheetLayoutPrefs>(() =>
+    readLocalHoSheetLayout(userId, initialPreferences?.monitoring_sheet_layout)
+  );
+  const [showColumnDrawer, setShowColumnDrawer] = useState(false);
+  const [layoutSyncStatus, setLayoutSyncStatus] = useState<
+    "idle" | "saving" | "saved"
+  >("idle");
+  const prefSaveTimerRef = useRef<number | null>(null);
+  const basePrefsRef = useRef<PicPreferences>(initialPreferences ?? {});
+
+  // Data state
+  const [tickets, setTickets] = useState<MonitoringTicket[]>(
+    initialData.tickets
+  );
   const [acRows, setAcRows] = useState<AcRecapRow[]>([]);
   const [storeRows, setStoreRows] = useState<StoreRecapRow[]>([]);
-  const [tickets, setTickets] = useState<MonitoringTicket[]>(initialData.tickets);
-
-  const [totalCount, setTotalCount] = useState(initialData.totalCount);
-  const [totalPages, setTotalPages] = useState(initialData.totalPages);
   const [recap, setRecap] = useState<PicRecapItem[]>(initialData.recap);
+  const [facets, setFacets] = useState<MonitoringFacets>(EMPTY_FACETS);
+  const [availableDates, setAvailableDates] = useState<string[]>([]);
+  const [totalCount, setTotalCount] = useState<number>(initialData.totalCount);
+  const [totalPages, setTotalPages] = useState<number>(initialData.totalPages);
   const [latestAvailableDate, setLatestAvailableDate] = useState<string | null>(
     null
   );
-  const [latestPullJam, setLatestPullJam] = useState<string | null>(null);
+  const [lastUpdatedLabel, setLastUpdatedLabel] = useState<string>("");
+  const [sseConnected, setSseConnected] = useState(false);
 
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<FriendlyError | null>(null);
-  const [rpcMissing, setRpcMissing] = useState(false);
-  const [hideSampaiTujuan, setHideSampaiTujuan] = useState(false);
-  const [openCompletedMap, setOpenCompletedMap] = useState<
-    Record<string, boolean>
-  >({});
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
 
+  // Modals & Drawers
   const [selectedGroup, setSelectedGroup] =
     useState<SelectedGroupTarget | null>(null);
-  const [selectedGroupTanggal, setSelectedGroupTanggal] = useState<string | null>(
-    null
-  );
   const [groupRefreshTrigger, setGroupRefreshTrigger] = useState(0);
-
   const [drawerQueue, setDrawerQueue] = useState<{
     tickets: MonitoringTicket[];
     index: number;
   } | null>(null);
   const [waChatTarget, setWaChatTarget] = useState<WaChatTarget | null>(null);
-  const [waChatTanggal, setWaChatTanggal] = useState<string | null>(null);
 
-  // State Data Kemarin (mode minimalis terpisah, bisa dibuka kapan saja bila ada)
-  const yesterdayDate = useMemo(
-    () => shiftDateWIB(filters.tanggal, -1),
-    [filters.tanggal]
-  );
-  const [openMainDay, setOpenMainDay] = useState(true);
-  const [openYesterday, setOpenYesterday] = useState(false);
-  const [yesterdayPage, setYesterdayPage] = useState(1);
-  const [yesterdayAcRows, setYesterdayAcRows] = useState<AcRecapRow[]>([]);
-  const [yesterdayStoreRows, setYesterdayStoreRows] = useState<StoreRecapRow[]>(
-    []
-  );
-  const [yesterdayTickets, setYesterdayTickets] = useState<MonitoringTicket[]>(
-    []
-  );
-  const [yesterdayTotalCount, setYesterdayTotalCount] = useState(0);
-  const [yesterdayTotalPages, setYesterdayTotalPages] = useState(1);
-  const [yesterdayRecap, setYesterdayRecap] = useState<PicRecapItem[]>([]);
-  const [yesterdayLatestPullJam, setYesterdayLatestPullJam] = useState<
-    string | null
-  >(null);
-  const [yesterdayLoading, setYesterdayLoading] = useState(false);
-  const [yesterdayLoaded, setYesterdayLoaded] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
 
-  const hasMounted = useRef(false);
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    window.setTimeout(() => {
+      setToastMsg((cur) => (cur === msg ? null : cur));
+    }, 3000);
+  }, []);
+
+  // Simpan perubahan layout kolom secara instan ke localStorage + sync ke profil database PIC (debounced)
+  const updateLayoutPrefs = useCallback(
+    (updater: (prev: HoSheetLayoutPrefs) => HoSheetLayoutPrefs) => {
+      setLayoutPrefs((prev) => {
+        const next = updater(prev);
+        saveLocalHoSheetLayout(next, userId);
+
+        if (prefSaveTimerRef.current) {
+          window.clearTimeout(prefSaveTimerRef.current);
+        }
+        setLayoutSyncStatus("saving");
+        prefSaveTimerRef.current = window.setTimeout(() => {
+          const mergedPrefs: PicPreferences = {
+            ...basePrefsRef.current,
+            monitoring_sheet_layout: next as unknown as Record<string, unknown>,
+          };
+          basePrefsRef.current = mergedPrefs;
+          fetch("/api/profile", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ preferensi: mergedPrefs }),
+          })
+            .then((res) => {
+              if (res.ok) setLayoutSyncStatus("saved");
+              else setLayoutSyncStatus("idle");
+            })
+            .catch(() => setLayoutSyncStatus("idle"));
+        }, 900);
+
+        return next;
+      });
+    },
+    [userId]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (prefSaveTimerRef.current) {
+        window.clearTimeout(prefSaveTimerRef.current);
+      }
+    };
+  }, []);
+
+  const buildQueryParams = useCallback(
+    (opts?: { fresh?: boolean }) => {
+      const params = new URLSearchParams();
+      if (filters.dateMode === "RANGE") {
+        params.set("dateFrom", filters.dateFrom);
+        params.set("dateTo", filters.dateTo);
+        params.set("tanggal", filters.dateTo);
+      } else {
+        params.set("tanggal", filters.tanggal);
+        if (filters.includeYesterday) {
+          params.set("includeYesterday", "1");
+        }
+      }
+
+      if (filters.tipe !== "ALL") params.set("tipe", filters.tipe);
+      if (filters.jam !== "ALL") params.set("jam", filters.jam);
+      if (filters.sla !== "ALL") params.set("sla", filters.sla);
+      if (filters.status !== "ALL") params.set("status", filters.status);
+      if (filters.pic !== "ALL") params.set("pic", filters.pic);
+      if (filters.region !== "ALL") params.set("region", filters.region);
+      if (filters.cabang !== "ALL") params.set("cabang", filters.cabang);
+      if (filters.namaAm !== "ALL") params.set("namaAm", filters.namaAm);
+      if (filters.namaAc !== "ALL") params.set("namaAc", filters.namaAc);
+      if (filters.shipDate !== "ALL") params.set("shipDate", filters.shipDate);
+      if (filters.orderType !== "ALL")
+        params.set("orderType", filters.orderType);
+      if (filters.statusPusat !== "ALL")
+        params.set("statusPusat", filters.statusPusat);
+      if (filters.source !== "ALL") params.set("source", filters.source);
+      if (filters.q.trim()) params.set("q", filters.q.trim());
+      if (hideSampaiTujuan) params.set("hideSampaiTujuan", "1");
+      if (sortBy) {
+        params.set("sortBy", sortBy);
+        params.set("sortDir", sortDir);
+      }
+      params.set("page", String(page));
+      params.set("pageSize", String(pageSize));
+      if (opts?.fresh) params.set("fresh", "1");
+      return params;
+    },
+    [filters, hideSampaiTujuan, sortBy, sortDir, page, pageSize]
+  );
 
   const fetchData = useCallback(
-    async (
-      activeMode: MonitoringViewMode,
-      activeFilters: DashboardFilters,
-      targetPage: number,
-      targetPageSize: number,
-      shouldHideArrived: boolean
-    ) => {
-      const cacheKey = `mon:${activeMode}:${activeFilters.tanggal}:${activeFilters.tipe}:${activeFilters.jam}:${activeFilters.sla}:${activeFilters.status}:${activeFilters.pic}:${activeFilters.source}:${activeFilters.q}:${targetPage}:${targetPageSize}:${shouldHideArrived ? 1 : 0}`;
-      const cached = readDeviceCache<{
-        acRows?: AcRecapRow[];
-        storeRows?: StoreRecapRow[];
-        tickets?: MonitoringTicket[];
-        totalCount: number;
-        totalPages: number;
-        recap: PicRecapItem[];
-        latestAvailableDate: string | null;
-        latestPullJam: string | null;
-      }>(cacheKey, 300_000);
+    async (opts?: { silent?: boolean; fresh?: boolean }) => {
+      abortRef.current?.abort();
+      const ctrl = new AbortController();
+      abortRef.current = ctrl;
 
-      if (cached) {
-        if (activeMode === "ac" && cached.acRows) setAcRows(cached.acRows);
-        else if (activeMode === "store" && cached.storeRows) {
-          setStoreRows(cached.storeRows);
-        } else if (activeMode === "shipment" && cached.tickets) {
-          setTickets(cached.tickets);
-        }
-        setTotalCount(cached.totalCount);
-        setTotalPages(cached.totalPages);
-        setRecap(cached.recap);
-        setLatestAvailableDate(cached.latestAvailableDate);
-        setLatestPullJam(cached.latestPullJam);
-        setLoading(false);
-      } else {
-        setLoading(true);
-      }
-
-      setError(null);
-      setRpcMissing(false);
+      if (opts?.silent) setRefreshing(true);
+      else setLoading(true);
 
       try {
-        const params = new URLSearchParams({
-          tanggal: activeFilters.tanggal,
-          tipe: activeFilters.tipe,
-          jam: activeFilters.jam,
-          sla: activeFilters.sla,
-          status: activeFilters.status,
-          pic: activeFilters.pic,
-          source: activeFilters.source,
-          q: activeFilters.q,
-          page: String(targetPage),
-          pageSize: String(targetPageSize),
-          hideSampaiTujuan: shouldHideArrived ? "1" : "0",
+        const params = buildQueryParams({ fresh: opts?.fresh });
+        const endpoint =
+          viewMode === "shipment"
+            ? `/api/tickets?${params.toString()}`
+            : `/api/monitoring/grouped?mode=${viewMode}&${params.toString()}`;
+
+        const res = await fetch(endpoint, {
+          cache: "no-store",
+          signal: ctrl.signal,
         });
-
-        if (activeMode === "shipment") {
-          const res = await fetch(`/api/tickets?${params.toString()}`);
-          const data = await res.json();
-
-          if (!res.ok || !data.ok) {
-            if (!cached) {
-              setError(
-                data.error ?? {
-                  title: "Gagal Memuat Pesanan",
-                  reason: "Server gagal mengambil data.",
-                  action: "Muat ulang halaman.",
-                }
-              );
-            }
-            return;
-          }
-
-          const payload = {
-            tickets: (data.tickets ?? []) as MonitoringTicket[],
-            totalCount: Number(data.totalCount ?? 0),
-            totalPages: Number(data.totalPages ?? 1),
-            recap: (data.recap ?? []) as PicRecapItem[],
-            latestAvailableDate: (data.latestAvailableDate ?? null) as string | null,
-            latestPullJam: (data.latestPullJam ?? null) as string | null,
-          };
-          setTickets(payload.tickets);
-          setTotalCount(payload.totalCount);
-          setTotalPages(payload.totalPages);
-          setRecap(payload.recap);
-          setLatestAvailableDate(payload.latestAvailableDate);
-          setLatestPullJam(payload.latestPullJam);
-          writeDeviceCache(cacheKey, payload);
-          return;
-        }
-
-        params.set("mode", activeMode);
-        const res = await fetch(`/api/monitoring/grouped?${params.toString()}`);
         const data = await res.json();
-
         if (!res.ok || !data.ok) {
-          if (data.rpcMissing) {
-            setRpcMissing(true);
-          }
-          if (!cached) {
-            setError(
-              data.error ?? {
-                title: "Gagal Memuat Rekap",
-                reason: "Server gagal mengelompokkan data AC / Toko.",
-                action: "Muat ulang halaman atau buka mode Per Shipment.",
-              }
-            );
-            if (activeMode === "ac") setAcRows([]);
-            else setStoreRows([]);
-            setTotalCount(0);
-            setTotalPages(1);
-          }
-          return;
+          throw new Error(
+            data?.error?.reason ||
+              data?.error?.title ||
+              "Gagal memuat data monitoring."
+          );
         }
 
-        const totalC = Number(data.totalCount ?? 0);
-        const totalP = Number(data.totalPages ?? 1);
-        const nextRecap = (data.recap ?? []) as PicRecapItem[];
-        const nextLatestAvail = (data.latestAvailableDate ?? null) as string | null;
-        const nextLatestPull = (data.latestPullJam ?? null) as string | null;
-
-        if (activeMode === "ac") {
-          const rows = (data.rows ?? []) as AcRecapRow[];
-          setAcRows(rows);
-          writeDeviceCache(cacheKey, {
-            acRows: rows,
-            totalCount: totalC,
-            totalPages: totalP,
-            recap: nextRecap,
-            latestAvailableDate: nextLatestAvail,
-            latestPullJam: nextLatestPull,
-          });
+        if (viewMode === "shipment") {
+          setTickets(Array.isArray(data.tickets) ? data.tickets : []);
+        } else if (viewMode === "ac") {
+          setAcRows(Array.isArray(data.rows) ? data.rows : []);
         } else {
-          const rows = (data.rows ?? []) as StoreRecapRow[];
-          setStoreRows(rows);
-          writeDeviceCache(cacheKey, {
-            storeRows: rows,
-            totalCount: totalC,
-            totalPages: totalP,
-            recap: nextRecap,
-            latestAvailableDate: nextLatestAvail,
-            latestPullJam: nextLatestPull,
-          });
+          setStoreRows(Array.isArray(data.rows) ? data.rows : []);
         }
-        setTotalCount(totalC);
-        setTotalPages(totalP);
-        setRecap(nextRecap);
-        setLatestAvailableDate(nextLatestAvail);
-        setLatestPullJam(nextLatestPull);
-      } catch {
-        if (!cached) {
-          setError({
-            title: "Koneksi Terputus",
-            reason: "Tidak dapat terhubung ke server.",
-            action: "Cek internet lalu muat ulang.",
-          });
+
+        setRecap(Array.isArray(data.recap) ? data.recap : []);
+        if (data.facets) setFacets(data.facets);
+        if (Array.isArray(data.availableDates)) {
+          setAvailableDates(data.availableDates);
         }
+        setTotalCount(Number(data.totalCount ?? 0));
+        setTotalPages(Math.max(1, Number(data.totalPages ?? 1)));
+        setLatestAvailableDate(data.latestAvailableDate ?? null);
+        setLastUpdatedLabel(formatWibClock(data.lastUpdatedAt ?? null));
+        setError(null);
+      } catch (err) {
+        if ((err as Error)?.name === "AbortError") return;
+        setError({
+          title: "Gagal Memuat Monitoring",
+          reason:
+            err instanceof Error
+              ? err.message
+              : "Tidak dapat memuat data dari server.",
+          action: "Tekan tombol refresh untuk mencoba ulang.",
+        });
       } finally {
         setLoading(false);
+        setRefreshing(false);
       }
     },
-    []
+    [buildQueryParams, viewMode]
   );
 
-  const fetchYesterdayData = useCallback(
-    async (
-      activeMode: MonitoringViewMode,
-      activeFilters: DashboardFilters,
-      targetDate: string,
-      targetPage: number,
-      targetPageSize: number,
-      shouldHideArrived: boolean
-    ) => {
-      const cacheKey = `yest:${activeMode}:${targetDate}:${activeFilters.tipe}:${activeFilters.jam}:${activeFilters.sla}:${activeFilters.status}:${activeFilters.pic}:${activeFilters.source}:${activeFilters.q}:${targetPage}:${targetPageSize}:${shouldHideArrived ? 1 : 0}`;
-      const cached = readDeviceCache<{
-        acRows?: AcRecapRow[];
-        storeRows?: StoreRecapRow[];
-        tickets?: MonitoringTicket[];
-        totalCount: number;
-        totalPages: number;
-        recap: PicRecapItem[];
-        latestPullJam: string | null;
-      }>(cacheKey, 300_000);
-
-      if (cached) {
-        if (activeMode === "ac" && cached.acRows) {
-          setYesterdayAcRows(cached.acRows);
-        } else if (activeMode === "store" && cached.storeRows) {
-          setYesterdayStoreRows(cached.storeRows);
-        } else if (activeMode === "shipment" && cached.tickets) {
-          setYesterdayTickets(cached.tickets);
-        }
-        setYesterdayTotalCount(cached.totalCount);
-        setYesterdayTotalPages(cached.totalPages);
-        setYesterdayRecap(cached.recap);
-        setYesterdayLatestPullJam(cached.latestPullJam);
-        setYesterdayLoading(false);
-      } else {
-        setYesterdayLoading(true);
-      }
-
-      try {
-        const params = new URLSearchParams({
-          tanggal: targetDate,
-          tipe: activeFilters.tipe,
-          jam: activeFilters.jam,
-          sla: activeFilters.sla,
-          status: activeFilters.status,
-          pic: activeFilters.pic,
-          source: activeFilters.source,
-          q: activeFilters.q,
-          page: String(targetPage),
-          pageSize: String(targetPageSize),
-          hideSampaiTujuan: shouldHideArrived ? "1" : "0",
-        });
-
-        if (activeMode === "shipment") {
-          const res = await fetch(`/api/tickets?${params.toString()}`);
-          const data = await res.json();
-          if (!res.ok || !data.ok) {
-            if (!cached) {
-              setYesterdayTickets([]);
-              setYesterdayTotalCount(0);
-              setYesterdayTotalPages(1);
-              setYesterdayRecap([]);
-            }
-            return;
-          }
-          const payload = {
-            tickets: (data.tickets ?? []) as MonitoringTicket[],
-            totalCount: Number(data.totalCount ?? 0),
-            totalPages: Number(data.totalPages ?? 1),
-            recap: (data.recap ?? []) as PicRecapItem[],
-            latestPullJam: (data.latestPullJam ?? null) as string | null,
-          };
-          setYesterdayTickets(payload.tickets);
-          setYesterdayTotalCount(payload.totalCount);
-          setYesterdayTotalPages(payload.totalPages);
-          setYesterdayRecap(payload.recap);
-          setYesterdayLatestPullJam(payload.latestPullJam);
-          writeDeviceCache(cacheKey, payload);
-          return;
-        }
-
-        params.set("mode", activeMode);
-        const res = await fetch(`/api/monitoring/grouped?${params.toString()}`);
-        const data = await res.json();
-        if (!res.ok || !data.ok) {
-          if (!cached) {
-            if (activeMode === "ac") setYesterdayAcRows([]);
-            else setYesterdayStoreRows([]);
-            setYesterdayTotalCount(0);
-            setYesterdayTotalPages(1);
-            setYesterdayRecap([]);
-          }
-          return;
-        }
-
-        const totalC = Number(data.totalCount ?? 0);
-        const totalP = Number(data.totalPages ?? 1);
-        const nextRecap = (data.recap ?? []) as PicRecapItem[];
-        const nextLatestPull = (data.latestPullJam ?? null) as string | null;
-
-        if (activeMode === "ac") {
-          const rows = (data.rows ?? []) as AcRecapRow[];
-          setYesterdayAcRows(rows);
-          writeDeviceCache(cacheKey, {
-            acRows: rows,
-            totalCount: totalC,
-            totalPages: totalP,
-            recap: nextRecap,
-            latestPullJam: nextLatestPull,
-          });
-        } else {
-          const rows = (data.rows ?? []) as StoreRecapRow[];
-          setYesterdayStoreRows(rows);
-          writeDeviceCache(cacheKey, {
-            storeRows: rows,
-            totalCount: totalC,
-            totalPages: totalP,
-            recap: nextRecap,
-            latestPullJam: nextLatestPull,
-          });
-        }
-        setYesterdayTotalCount(totalC);
-        setYesterdayTotalPages(totalP);
-        setYesterdayRecap(nextRecap);
-        setYesterdayLatestPullJam(nextLatestPull);
-      } catch {
-        // Abaikan error minor saat cek data kemarin
-      } finally {
-        setYesterdayLoading(false);
-        setYesterdayLoaded(true);
-      }
-    },
-    []
-  );
-
-  // Fetch utama (hari terpilih) — tidak lagi memicu query kemarin saat awal buka!
+  // Trigger fetch saat filter/tab/sort/page berubah (debounce ringan untuk ketik pencarian)
   useEffect(() => {
-    const delay = hasMounted.current && filters.q ? 350 : 0;
-    hasMounted.current = true;
-    const timer = setTimeout(() => {
-      void fetchData(viewMode, filters, page, pageSize, hideSampaiTujuan);
+    const delay = filters.q.trim() ? 180 : 40;
+    const id = window.setTimeout(() => {
+      void fetchData({ silent: tickets.length > 0 || acRows.length > 0 });
     }, delay);
+    return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fetchData]);
 
-    return () => clearTimeout(timer);
-  }, [
-    viewMode,
-    filters,
-    page,
-    pageSize,
-    hideSampaiTujuan,
-    fetchData,
-  ]);
-
-  // Lazy-load Data Kemarin: hanya query saat panel "Data Kemarin" benar-benar dibuka
+  // Real-time Server-Sent Events (SSE) dari Rust Railway — Zero Polling!
   useEffect(() => {
-    if (!openYesterday) return;
-    const delay = filters.q ? 350 : 0;
-    const timer = setTimeout(() => {
-      void fetchYesterdayData(
-        viewMode,
-        filters,
-        yesterdayDate,
-        yesterdayPage,
-        pageSize,
-        hideSampaiTujuan
-      );
-    }, delay);
-
-    return () => clearTimeout(timer);
-  }, [
-    openYesterday,
-    viewMode,
-    filters,
-    yesterdayPage,
-    yesterdayDate,
-    pageSize,
-    hideSampaiTujuan,
-    fetchYesterdayData,
-  ]);
-
-  function handleViewModeChange(nextMode: MonitoringViewMode) {
-    if (nextMode === viewMode) return;
-    setPage(1);
-    setYesterdayPage(1);
-    setSelectedGroup(null);
-    setSelectedGroupTanggal(null);
-    setDrawerQueue(null);
-    setViewMode(nextMode);
-  }
-
-  function handleFiltersChange(next: Partial<DashboardFilters>) {
-    setPage(1);
-    setYesterdayPage(1);
-    setSelectedGroup(null);
-    setSelectedGroupTanggal(null);
-    setDrawerQueue(null);
-    if (next.source && next.source !== "ALL" && viewMode !== "shipment") {
-      setViewMode("shipment");
+    let es: EventSource | null = null;
+    try {
+      es = new EventSource("/api/events/stream");
+      es.onopen = () => setSseConnected(true);
+      es.onerror = () => setSseConnected(false);
+      es.addEventListener("update", () => {
+        setSseConnected(true);
+        if (document.visibilityState === "visible") {
+          void fetchData({ silent: true, fresh: false });
+          setGroupRefreshTrigger((n) => n + 1);
+        }
+      });
+    } catch {
+      // Browser tidak mendukung EventSource; sseConnected tetap false
     }
-    setFilters((prev) => ({ ...prev, ...next }));
+    return () => {
+      es?.close();
+    };
+  }, [fetchData]);
+
+  function handleFiltersChange(patch: Partial<DashboardFilters>) {
+    setPage(1);
+    setFilters((prev) => ({ ...prev, ...patch }));
   }
 
   function handleResetFilters() {
     setPage(1);
-    setYesterdayPage(1);
-    setSelectedGroup(null);
-    setSelectedGroupTanggal(null);
-    setDrawerQueue(null);
+    setSortBy("");
+    setSortDir("asc");
     setFilters({
-      tanggal: initialData.tanggal,
+      tanggal: todayWib,
+      includeYesterday: false,
+      dateMode: "SINGLE",
+      dateFrom: shiftDateWIB(todayWib, -3),
+      dateTo: todayWib,
       tipe: "ALL",
       jam: "ALL",
       sla: "ALL",
       status: "ALL",
       pic: "ALL",
+      region: "ALL",
+      cabang: "ALL",
+      namaAm: "ALL",
+      namaAc: "ALL",
+      shipDate: "ALL",
+      orderType: "ALL",
+      statusPusat: "ALL",
       source: "ALL",
       q: "",
     });
   }
 
-  function handleTicketSaved(updated: MonitoringTicket, goNext: boolean) {
-    clearDeviceCacheByPrefix("mon:");
-    clearDeviceCacheByPrefix("yest:");
-    setTickets((prev) =>
-      prev.map((item) => (item.id === updated.id ? updated : item))
-    );
-    setYesterdayTickets((prev) =>
-      prev.map((item) => (item.id === updated.id ? updated : item))
-    );
-
-    if (selectedGroup) {
-      setGroupRefreshTrigger((n) => n + 1);
+  function handleSortChange(colId: HoSheetColumnId) {
+    setPage(1);
+    if (sortBy === colId) {
+      setSortDir((prev) => (prev === "asc" ? "desc" : "asc"));
+    } else {
+      setSortBy(colId);
+      setSortDir("asc");
     }
-
-    void fetchData(viewMode, filters, page, pageSize, hideSampaiTujuan);
-    if (openYesterday) {
-      void fetchYesterdayData(
-        viewMode,
-        filters,
-        yesterdayDate,
-        yesterdayPage,
-        pageSize,
-        hideSampaiTujuan
-      );
-    }
-
-    setDrawerQueue((prev) => {
-      if (!prev) return null;
-      const updatedList = prev.tickets.map((t) =>
-        t.id === updated.id ? updated : t
-      );
-      if (goNext) {
-        const nextIdx = prev.index + 1;
-        if (nextIdx < updatedList.length) {
-          return { tickets: updatedList, index: nextIdx };
-        }
-        return null;
-      }
-      return { tickets: updatedList, index: prev.index };
-    });
   }
 
-  const extraHours = useMemo(
-    () => tickets.map((t) => t.jam).filter(Boolean),
-    [tickets]
-  );
+  // Inline Save langsung dari cell Spreadsheet
+  async function handleSaveInlineTicket(
+    ticket: MonitoringTicket,
+    draft: HoInlineTicketDraft
+  ) {
+    const parsedPersonil =
+      draft.jumlah_personil.trim() === ""
+        ? null
+        : Number(draft.jumlah_personil);
 
-  const picOptions = useMemo(() => {
-    const set = new Set<string>(initialData.activePics);
-    for (const r of recap) set.add(r.pic);
-    return Array.from(set);
-  }, [initialData.activePics, recap]);
+    const res = await fetch(`/api/tickets/${ticket.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        status: draft.status,
+        kondisi_motor: draft.kondisi_motor || null,
+        jumlah_personil:
+          parsedPersonil !== null && Number.isFinite(parsedPersonil)
+            ? parsedPersonil
+            : null,
+        nama_pejabat: ticket.nama_pejabat ?? null,
+        kendala: draft.kendala.trim() || null,
+        grouping: draft.grouping || null,
+        status_konfirmasi_toko: draft.status_konfirmasi_toko || null,
+        input_pusat_bantuan: draft.input_pusat_bantuan || null,
+        kategori_pusat_bantuan: draft.kategori_pusat_bantuan || null,
+        input_admin_tools: draft.input_admin_tools || null,
+        gli: draft.gli,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok || !data.ticket) {
+      throw new Error(
+        data?.error?.reason || data?.error?.title || "Gagal menyimpan baris."
+      );
+    }
 
-  const activeTicket =
-    drawerQueue !== null ? drawerQueue.tickets[drawerQueue.index] ?? null : null;
+    const updated = data.ticket as MonitoringTicket;
+    setTickets((prev) =>
+      prev.map((row) =>
+        row.id === updated.id ||
+        (row.tanggal === updated.tanggal &&
+          row.tipe === updated.tipe &&
+          row.shipment === updated.shipment)
+          ? { ...row, ...updated }
+          : row
+      )
+    );
+    showToast(`${updated.shipment} tersimpan oleh ${userName}!`);
+  }
 
-  const totalPendingGlobal = useMemo(
-    () => recap.reduce((sum, item) => sum + item.pending_tiket, 0),
-    [recap]
-  );
+  function handleExportCsv() {
+    const hiddenSet = new Set(layoutPrefs.hidden);
+    const cols = layoutPrefs.order.filter(
+      (id) => !hiddenSet.has(id) && id !== "aksi"
+    );
+    const headers = cols.map((id) => HO_SHEET_COLUMN_MAP[id].label);
+    const rows = tickets.map((t) =>
+      cols.map((colId) => {
+        switch (colId) {
+          case "tanggal":
+            return t.tanggal;
+          case "kode_toko":
+            return t.kode_toko ?? "";
+          case "nama_toko":
+            return t.nama_toko ?? "";
+          case "shipment":
+            return t.shipment;
+          case "nama_konsumen":
+            return t.nama_konsumen ?? "";
+          case "cabang":
+            return t.cabang ?? "";
+          case "region":
+            return t.region ?? "";
+          case "tipe":
+            return t.tipe;
+          case "jam":
+            return formatJamRange(t.first_jam, t.last_jam, t.jam);
+          case "sla":
+            return t.sla ?? "";
+          case "nama_ac":
+            return t.nama_ac ?? "";
+          case "nama_am":
+            return t.nama_am ?? "";
+          case "pic":
+            return t.pic ?? "";
+          case "status":
+            return t.status;
+          case "grouping":
+            return t.grouping ?? "";
+          case "kendala":
+            return t.kendala ?? "";
+          case "kondisi_motor":
+            return t.kondisi_motor ?? "";
+          case "jumlah_personil":
+            return typeof t.jumlah_personil === "number"
+              ? String(t.jumlah_personil)
+              : "";
+          case "status_konfirmasi_toko":
+            return t.status_konfirmasi_toko ?? "";
+          case "input_pusat_bantuan":
+            return t.input_pusat_bantuan ?? "";
+          case "kategori_pusat_bantuan":
+            return t.kategori_pusat_bantuan ?? "";
+          case "input_admin_tools":
+            return t.input_admin_tools ?? "";
+          case "gli":
+            return t.gli ? "YA" : "TIDAK";
+          case "status_order_pusat":
+            return t.status_order_pusat ?? "";
+          case "ship_date":
+            return t.ship_date ?? "";
+          case "order_type":
+            return t.order_type ?? "";
+          case "updated_by":
+            return t.updated_by ?? "";
+          default:
+            return "";
+        }
+      })
+    );
 
-  const unitLabel =
-    viewMode === "ac" ? "AC" : viewMode === "store" ? "toko" : "pesanan";
+    const csv = [
+      headers.map(escapeCsvCell).join(","),
+      ...rows.map((r) => r.map(escapeCsvCell).join(",")),
+    ].join("\r\n");
+
+    const blob = new Blob(["\uFEFF" + csv], {
+      type: "text/csv;charset=utf-8;",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `Monitoring_SAPA_${filters.tanggal}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast("CSV diunduh sesuai susunan kolom Anda.");
+  }
+
+  const visibleColCount = layoutPrefs.order.length - layoutPrefs.hidden.length;
+  const activeDrawerTicket = drawerQueue
+    ? drawerQueue.tickets[drawerQueue.index] ?? null
+    : null;
+
+  const dateSummaryLabel = useMemo(() => {
+    if (filters.dateMode === "RANGE") {
+      return `Rentang ${filters.dateFrom} s/d ${filters.dateTo}`;
+    }
+    if (filters.includeYesterday) {
+      return `${formatTanggalIndo(filters.tanggal)} + Kemarin`;
+    }
+    return formatTanggalIndo(filters.tanggal);
+  }, [filters.dateMode, filters.dateFrom, filters.dateTo, filters.tanggal, filters.includeYesterday]);
 
   return (
-    <div className="space-y-5">
-      {forbiddenNotice ? (
+    <div className="space-y-4">
+      {toastMsg && (
+        <div
+          role="status"
+          className="fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-xl border-2 border-zinc-900 bg-emerald-700 px-4 py-2.5 text-xs font-black text-white shadow-[3px_3px_0px_#18181B]"
+        >
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          <span>{toastMsg}</span>
+        </div>
+      )}
+
+      {forbiddenNotice && (
         <AlertBanner
           variant="warning"
           title="Menu Panel Admin Khusus Super Admin"
-          description={`Anda login sebagai ${userName}.`}
+          actionHint="Gunakan spreadsheet monitoring ini untuk memproses antrean pesanan Anda."
         />
-      ) : null}
+      )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <h1 className="text-xl font-black uppercase tracking-tight text-zinc-900 sm:text-2xl">
-            Monitoring Pesanan
+      {/* Header Ringkas */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="text-lg font-black uppercase tracking-tight text-zinc-900 sm:text-xl">
+            Monitoring Spreadsheet SAPA
           </h1>
-          <Badge variant="neutral">{formatTanggalIndo(filters.tanggal)}</Badge>
-          {latestPullJam ? (
-            <Badge variant="info">
-              <Clock className="h-3 w-3" />
-              Tarikan Terbaru: {formatJamColon(latestPullJam)}
-            </Badge>
-          ) : null}
+          <Badge variant="neutral">{dateSummaryLabel}</Badge>
           <Badge variant="info">
-            {totalCount.toLocaleString("id-ID")} {unitLabel}
+            {totalCount.toLocaleString("id-ID")}{" "}
+            {viewMode === "shipment"
+              ? "shipment"
+              : viewMode === "ac"
+                ? "AC"
+                : "toko"}
           </Badge>
-          {totalPendingGlobal > 0 ? (
-            <Badge variant="warning">
-              {totalPendingGlobal.toLocaleString("id-ID")} pending
-            </Badge>
-          ) : null}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-2">
           <InfoPopup
             content={HELP_CONTENT.dashboard}
-            buttonLabel="Cara Pakai"
+            buttonLabel="Panduan Monitoring"
           />
-          <Link href="/upload/" prefetch={false}>
-            <Button size="sm">
-              <Upload className="h-4 w-4" />
-              Upload Data Baru
-            </Button>
-          </Link>
         </div>
       </div>
 
+      {/* Kartu Rekap PIC */}
       <PicRecapBar
         recap={recap}
         selectedPic={filters.pic}
-        onSelectPic={(pic) => handleFiltersChange({ pic })}
-        loading={loading}
+        loading={loading && recap.length === 0}
+        onSelectPic={(nextPic) =>
+          handleFiltersChange({
+            pic: filters.pic === nextPic ? "ALL" : nextPic,
+          })
+        }
       />
 
-      {/* Pemilih Tampilan: Per AC / Per Toko / Per Shipment */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-zinc-900 bg-white px-4 py-3 shadow-[3px_3px_0px_#18181B]">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="mr-1 text-xs font-black uppercase tracking-wide text-zinc-500">
-            Tampilan:
-          </span>
-
-          <button
-            type="button"
-            onClick={() => handleViewModeChange("ac")}
-            className={`inline-flex items-center gap-1.5 rounded-xl border-2 border-zinc-900 px-3.5 py-2 text-xs font-extrabold transition-all cursor-pointer ${
-              viewMode === "ac"
-                ? "bg-[#00529B] text-white shadow-[2px_2px_0px_#18181B]"
-                : "bg-[#FFFDF5] text-zinc-800 hover:bg-[#DBEAFE]"
-            }`}
-          >
-            <UserCheck className="h-4 w-4" />
-            Per AC
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleViewModeChange("store")}
-            className={`inline-flex items-center gap-1.5 rounded-xl border-2 border-zinc-900 px-3.5 py-2 text-xs font-extrabold transition-all cursor-pointer ${
-              viewMode === "store"
-                ? "bg-[#00529B] text-white shadow-[2px_2px_0px_#18181B]"
-                : "bg-[#FFFDF5] text-zinc-800 hover:bg-[#DBEAFE]"
-            }`}
-          >
-            <Store className="h-4 w-4" />
-            Per Toko
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleViewModeChange("shipment")}
-            className={`inline-flex items-center gap-1.5 rounded-xl border-2 border-zinc-900 px-3.5 py-2 text-xs font-extrabold transition-all cursor-pointer ${
-              viewMode === "shipment"
-                ? "bg-zinc-900 text-[#FFD100] shadow-[2px_2px_0px_#E31E24]"
-                : "bg-[#FFFDF5] text-zinc-800 hover:bg-zinc-100"
-            }`}
-          >
-            <List className="h-4 w-4" />
-            Per Shipment
-          </button>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              setPage(1);
-              setSelectedGroup(null);
-              setDrawerQueue(null);
-              setHideSampaiTujuan((prev) => !prev);
-            }}
-            className={`inline-flex items-center gap-1.5 rounded-xl border-2 border-zinc-900 px-3 py-1.5 text-xs font-extrabold transition-all cursor-pointer ${
-              hideSampaiTujuan
-                ? "bg-amber-100 text-amber-950 shadow-[2px_2px_0px_#18181B]"
-                : "bg-emerald-100 text-emerald-950 shadow-[2px_2px_0px_#18181B]"
-            }`}
-            title="Atur visibilitas status Sampai Tujuan"
-          >
-            {hideSampaiTujuan ? (
-              <EyeOff className="h-3.5 w-3.5 text-amber-800" />
-            ) : (
-              <Eye className="h-3.5 w-3.5 text-emerald-800" />
-            )}
-            <span>
-              {hideSampaiTujuan
-                ? '"Sampai Tujuan" Disembunyikan'
-                : 'Semua Data Ditampilkan'}
-            </span>
-          </button>
-        </div>
-      </div>
-
+      {/* Bar Filter 2-Lapis Gaya Looker/Alfamart + Tanggal Fleksibel */}
       <FilterBar
         filters={filters}
-        statusOptions={
-          initialData.dropdowns.status
-            ? Array.from(
-                new Set([
-                  ...initialData.dropdowns.status,
-                  "Sudah Batal",
-                  "Sudah Dikirim",
-                ])
-              )
-            : [
-                "Belum",
-                "Proses",
-                "Menunggu Konfirmasi Toko",
-                "Eskalasi Pusat Bantuan",
-                "Sudah Batal",
-                "Sudah Dikirim",
-                "Selesai",
-              ]
-        }
-        picOptions={picOptions}
-        extraHours={extraHours}
+        facets={facets}
+        availableDates={availableDates}
+        statusOptions={initialData.dropdowns.status ?? []}
+        picOptions={initialData.activePics}
+        extraHours={facets.jams}
+        userName={userName}
+        lastUpdatedLabel={lastUpdatedLabel}
+        sseConnected={sseConnected}
+        hideSampaiTujuan={hideSampaiTujuan}
+        wrapText={layoutPrefs.wrapText}
+        visibleColCount={visibleColCount}
+        refreshing={refreshing || loading}
+        showSpreadsheetControls={viewMode === "shipment"}
         onChange={handleFiltersChange}
+        onToggleHideSampaiTujuan={() => {
+          setPage(1);
+          setHideSampaiTujuan((v) => !v);
+        }}
+        onToggleWrapText={() =>
+          updateLayoutPrefs((prev) => ({ ...prev, wrapText: !prev.wrapText }))
+        }
+        onOpenColumnDrawer={() => setShowColumnDrawer(true)}
+        onExportCsv={handleExportCsv}
+        onManualRefresh={() => void fetchData({ silent: true, fresh: true })}
         onReset={handleResetFilters}
       />
 
-      {error ? (
-        <div className="space-y-2">
-          <AlertBanner
-            variant={rpcMissing ? "warning" : "error"}
-            title={error.title}
-            description={error.reason}
-            actionHint={error.action}
-          />
-          {rpcMissing ? (
-            <div>
-              <Button
-                size="sm"
-                onClick={() => handleViewModeChange("shipment")}
-              >
-                Buka Tampilan Per Shipment Sekarang
-              </Button>
+      {error && (
+        <AlertBanner
+          variant="error"
+          title={error.title}
+          description={error.reason}
+          actionHint={error.action}
+        />
+      )}
+
+      {/* Workbook Utama (Spreadsheet / Rekap AC / Rekap Toko + Bottom Excel Sheet Tabs) */}
+      <div className="overflow-hidden rounded-2xl border-2 border-zinc-900 bg-white shadow-[4px_4px_0px_#18181B]">
+        {loading &&
+        ((viewMode === "shipment" && tickets.length === 0) ||
+          (viewMode === "ac" && acRows.length === 0) ||
+          (viewMode === "store" && storeRows.length === 0)) ? (
+          <div className="flex flex-col items-center justify-center gap-2 p-14 text-center">
+            <Loader2 className="h-6 w-6 animate-spin text-[#00529B]" />
+            <p className="text-sm font-bold text-zinc-600">
+              Memuat spreadsheet monitoring...
+            </p>
+          </div>
+        ) : viewMode === "shipment" ? (
+          tickets.length === 0 ? (
+            <div className="p-12 text-center">
+              <p className="text-base font-black text-zinc-900">
+                Tidak ada data shipment yang cocok dengan filter ini
+              </p>
+              <p className="mt-1 text-xs font-semibold text-zinc-500">
+                Coba ubah filter, centang &ldquo;Tampilkan Kemarin&rdquo;, atau
+                buka tanggal data terakhir.
+              </p>
+              {latestAvailableDate && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleFiltersChange({
+                      dateMode: "SINGLE",
+                      tanggal: latestAvailableDate,
+                      includeYesterday: false,
+                    })
+                  }
+                  className="mt-4 inline-flex items-center gap-1.5 rounded-xl border-2 border-zinc-900 bg-[#FFD100] px-4 py-2 text-xs font-black text-zinc-900 shadow-[2px_2px_0px_#18181B]"
+                >
+                  <Calendar className="h-4 w-4" />
+                  <span>Buka Data Terakhir ({latestAvailableDate})</span>
+                </button>
+              )}
             </div>
-          ) : null}
-        </div>
-      ) : null}
-
-      {/* Tabel Monitoring (Dipisah Minimalis: Hari Ini & Kemarin) */}
-      {(() => {
-        const yesterdayPendingGlobal = yesterdayRecap.reduce(
-          (sum, item) => sum + item.pending_tiket,
-          0
-        );
-
-        const renderDaySection = (cfg: {
-          title: string;
-          tanggal: string;
-          isOpen: boolean;
-          onToggle: () => void;
-          sectionLoading: boolean;
-          sectionAcRows: AcRecapRow[];
-          sectionStoreRows: StoreRecapRow[];
-          sectionTickets: MonitoringTicket[];
-          sectionTotalCount: number;
-          sectionPage: number;
-          sectionTotalPages: number;
-          sectionLatestPullJam: string | null;
-          sectionPendingGlobal: number;
-          onPageChange: (nextPage: number) => void;
-          isYesterday?: boolean;
-          sectionNotLoadedYet?: boolean;
-        }) => {
-          const secStart =
-            cfg.sectionTotalCount === 0
-              ? 0
-              : (cfg.sectionPage - 1) * pageSize + 1;
-          const secEnd = Math.min(
-            cfg.sectionPage * pageSize,
-            cfg.sectionTotalCount
-          );
-
-          const doneToggleKey = `${cfg.tanggal}::${viewMode}`;
-          const isDoneOpen = Boolean(openCompletedMap[doneToggleKey]);
-          const toggleDoneRows = () =>
-            setOpenCompletedMap((prev) => ({
-              ...prev,
-              [doneToggleKey]: !prev[doneToggleKey],
-            }));
-
-          const activeAcRows = cfg.sectionAcRows.filter(
-            (r) => r.pending_shipment > 0
-          );
-          const doneAcRows = cfg.sectionAcRows.filter(
-            (r) => r.pending_shipment === 0
-          );
-
-          const activeStoreRows = cfg.sectionStoreRows.filter(
-            (r) => r.pending_shipment > 0
-          );
-          const doneStoreRows = cfg.sectionStoreRows.filter(
-            (r) => r.pending_shipment === 0
-          );
-
-          const activeShipmentRows: Array<{
-            row: MonitoringTicket;
-            idx: number;
-          }> = [];
-          const doneShipmentRows: Array<{
-            row: MonitoringTicket;
-            idx: number;
-          }> = [];
-          cfg.sectionTickets.forEach((row, idx) => {
-            if (isTicketFinishedStatus(row.status)) {
-              doneShipmentRows.push({ row, idx });
-            } else {
-              activeShipmentRows.push({ row, idx });
-            }
-          });
-
-          const renderAcRow = (row: AcRecapRow, isDoneRow = false) => (
-            <tr
-              key={`${cfg.tanggal}::${row.cabang}::${row.nama_ac}`}
-              onClick={() => {
-                setSelectedGroupTanggal(cfg.tanggal);
-                setSelectedGroup({
-                  mode: "ac",
-                  title: row.nama_ac,
-                  cabang: row.cabang,
-                  pic: row.pic,
-                  nama_ac: row.nama_ac,
-                  no_ac: row.no_ac,
-                  total_toko: row.total_toko,
-                  total_shipment: row.total_shipment,
-                  pending_shipment: row.pending_shipment,
+          ) : (
+            <MonitoringSpreadsheet
+              tickets={tickets}
+              dropdowns={initialData.dropdowns}
+              layoutPrefs={layoutPrefs}
+              referenceToday={todayWib}
+              sortBy={sortBy}
+              sortDir={sortDir}
+              onSortChange={handleSortChange}
+              onChangeLayoutPrefs={updateLayoutPrefs}
+              onSaveInlineTicket={handleSaveInlineTicket}
+              onOpenDrawer={(ticket) => {
+                const idx = tickets.findIndex((t) => t.id === ticket.id);
+                setDrawerQueue({ tickets, index: Math.max(0, idx) });
+              }}
+              onOpenWaChat={(ticket) => {
+                setWaChatTarget({
+                  mode: "ticket",
+                  cabang: ticket.cabang || "-",
+                  namaAc: ticket.nama_ac || "-",
+                  noAc: ticket.no_ac,
+                  namaAm: ticket.nama_am,
+                  noAm: ticket.no_am,
+                  kodeToko: ticket.kode_toko,
+                  namaToko: ticket.nama_toko,
+                  ticket,
                 });
               }}
-              className={`cursor-pointer transition-colors hover:bg-[#FFF8D6] ${
-                isDoneRow ? "bg-emerald-50/30 opacity-85" : ""
-              }`}
-            >
-              <td className="px-4 py-3.5">
-                <div className="font-black text-zinc-900">{row.nama_ac}</div>
-                {row.no_ac ? (
-                  <div className="font-mono text-xs font-semibold text-zinc-500">
-                    WA: {row.no_ac}
-                  </div>
-                ) : null}
-              </td>
-
-              <td className="whitespace-nowrap px-4 py-3.5">
-                <span className="inline-flex items-center gap-1 text-xs font-extrabold text-zinc-800">
-                  <Building2 className="h-3.5 w-3.5 text-[#00529B]" />
-                  {row.cabang}
-                </span>
-              </td>
-
-              <td className="whitespace-nowrap px-4 py-3.5">
-                <span className="inline-flex items-center gap-1 rounded-lg border-2 border-zinc-900 bg-[#FFFDF5] px-2.5 py-1 text-xs font-black text-zinc-900">
-                  <Store className="h-3.5 w-3.5 text-[#E31E24]" />
-                  {row.total_toko.toLocaleString("id-ID")} Toko
-                </span>
-              </td>
-
-              <td className="whitespace-nowrap px-4 py-3.5">
-                <div className="text-sm font-black text-zinc-900">
-                  {row.total_shipment.toLocaleString("id-ID")} Shipment
-                </div>
-                <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] font-bold text-zinc-500">
-                  {row.ds_shipment > 0 ? <span>DS: {row.ds_shipment}</span> : null}
-                  {row.ds_shipment > 0 && row.reg_shipment > 0 ? (
-                    <span>&bull;</span>
-                  ) : null}
-                  {row.reg_shipment > 0 ? (
-                    <span>REG: {row.reg_shipment}</span>
-                  ) : null}
-                  {row.first_jam || row.last_jam ? (
-                    <span className="ml-1 inline-flex items-center gap-0.5 rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[10px] text-zinc-700">
-                      <Clock className="h-2.5 w-2.5 text-[#00529B]" />
-                      {formatJamRange(row.first_jam, row.last_jam)}
-                    </span>
-                  ) : null}
-                </div>
-              </td>
-
-              <td className="whitespace-nowrap px-4 py-3.5">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Badge variant={row.pending_shipment > 0 ? "danger" : "success"}>
-                    {row.pending_shipment} Pending
-                  </Badge>
-                  {row.selesai_shipment > 0 ? (
-                    <Badge variant="success">
-                      {row.selesai_shipment} Selesai
-                    </Badge>
-                  ) : null}
-                </div>
-              </td>
-
-              <td className="whitespace-nowrap px-4 py-3.5">
-                <Badge variant={getSlaBadgeVariant(row.max_sla)}>
-                  {row.max_sla ?? "-"}
-                </Badge>
-              </td>
-
-              <td className="whitespace-nowrap px-4 py-3.5">
-                {row.pic && row.pic !== "BELUM DIPETAKAN" ? (
-                  <span className="text-xs font-extrabold text-zinc-900">
-                    {row.pic}
-                  </span>
-                ) : (
-                  <Badge variant="warning">Belum Dipetakan</Badge>
-                )}
-              </td>
-
-              <td className="whitespace-nowrap px-4 py-3.5 text-right">
-                <div className="inline-flex items-center justify-end gap-1.5">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setWaChatTanggal(cfg.tanggal);
-                      setWaChatTarget({
+            />
+          )
+        ) : viewMode === "ac" ? (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[820px] border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b-2 border-zinc-900 bg-zinc-900 text-[11px] font-black uppercase text-white">
+                  <th className="px-4 py-3">Nama AC</th>
+                  <th className="px-4 py-3">Branch / PIC</th>
+                  <th className="px-4 py-3 text-center">Toko</th>
+                  <th className="px-4 py-3">Pending / Selesai</th>
+                  <th className="px-4 py-3">DS / REG</th>
+                  <th className="px-4 py-3">SLA Terberat</th>
+                  <th className="px-4 py-3 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-200">
+                {acRows.map((row) => (
+                  <tr
+                    key={`${row.cabang}-${row.nama_ac}`}
+                    onClick={() =>
+                      setSelectedGroup({
                         mode: "ac",
                         cabang: row.cabang,
-                        namaAc: row.nama_ac,
-                        noAc: row.no_ac,
-                        totalToko: row.total_toko,
-                        totalShipment: row.total_shipment,
-                        totalPending: row.pending_shipment,
-                        totalSelesai: row.selesai_shipment,
-                        jumlahDs: row.ds_shipment,
-                        jumlahReg: row.reg_shipment,
-                        slaTerberat: row.max_sla,
-                        tarikanTerbaru: cfg.sectionLatestPullJam,
-                      });
-                    }}
-                    title={`Chat WA ke AC ${row.nama_ac}`}
-                    className="inline-flex items-center gap-1 rounded-lg border-2 border-zinc-900 bg-[#25D366] px-2.5 py-1 text-xs font-black text-zinc-950 shadow-[2px_2px_0px_#18181B] hover:bg-[#1EBE5D] cursor-pointer"
+                        pic: row.pic,
+                        nama_ac: row.nama_ac,
+                        no_ac: row.no_ac,
+                        total_toko: row.total_toko,
+                        title: row.nama_ac,
+                        total_shipment: row.total_shipment,
+                        pending_shipment: row.pending_shipment,
+                      })
+                    }
+                    className="cursor-pointer hover:bg-[#FFFDF5]"
                   >
-                    <MessageCircle className="h-3.5 w-3.5" />
-                    Chat AC
-                  </button>
-                  <span className="inline-flex items-center gap-1 rounded-lg border-2 border-zinc-900 bg-[#FFD100] px-2.5 py-1 text-xs font-black text-zinc-900 shadow-[2px_2px_0px_#18181B]">
-                    <Eye className="h-3.5 w-3.5" />
-                    Buka
-                  </span>
-                </div>
-              </td>
-            </tr>
-          );
-
-          const renderStoreRow = (row: StoreRecapRow, isDoneRow = false) => (
-            <tr
-              key={`${cfg.tanggal}::${row.cabang}::${row.kode_toko}`}
-              onClick={() => {
-                setSelectedGroupTanggal(cfg.tanggal);
-                setSelectedGroup({
-                  mode: "store",
-                  title: `${row.kode_toko} - ${row.nama_toko}`,
-                  cabang: row.cabang,
-                  pic: row.pic,
-                  kode_toko: row.kode_toko,
-                  nama_ac: row.nama_ac,
-                  no_ac: row.no_ac,
-                  nama_am: row.nama_am,
-                  no_am: row.no_am,
-                  total_shipment: row.total_shipment,
-                  pending_shipment: row.pending_shipment,
-                });
-              }}
-              className={`cursor-pointer transition-colors hover:bg-[#FFF8D6] ${
-                isDoneRow ? "bg-emerald-50/30 opacity-85" : ""
-              }`}
-            >
-              <td className="px-4 py-3.5">
-                <div className="font-black text-zinc-900">
-                  <span className="font-mono text-[#00529B]">
-                    {row.kode_toko}
-                  </span>{" "}
-                  &ndash; {row.nama_toko}
-                </div>
-                <div className="text-xs font-bold text-zinc-500">
-                  {row.cabang}
-                </div>
-              </td>
-
-              <td className="px-4 py-3.5">
-                <div className="text-xs font-extrabold text-zinc-900">
-                  AC: {row.nama_ac}
-                </div>
-                <div className="text-xs font-semibold text-zinc-500">
-                  AM: {row.nama_am}
-                </div>
-              </td>
-
-              <td className="whitespace-nowrap px-4 py-3.5">
-                <div className="text-sm font-black text-zinc-900">
-                  {row.total_shipment.toLocaleString("id-ID")} Shipment
-                </div>
-                <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] font-bold text-zinc-500">
-                  {row.ds_shipment > 0 ? <span>DS: {row.ds_shipment}</span> : null}
-                  {row.ds_shipment > 0 && row.reg_shipment > 0 ? (
-                    <span>&bull;</span>
-                  ) : null}
-                  {row.reg_shipment > 0 ? (
-                    <span>REG: {row.reg_shipment}</span>
-                  ) : null}
-                  {row.first_jam || row.last_jam ? (
-                    <span className="ml-1 inline-flex items-center gap-0.5 rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[10px] text-zinc-700">
-                      <Clock className="h-2.5 w-2.5 text-[#00529B]" />
-                      {formatJamRange(row.first_jam, row.last_jam)}
-                    </span>
-                  ) : null}
-                </div>
-              </td>
-
-              <td className="whitespace-nowrap px-4 py-3.5">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Badge variant={row.pending_shipment > 0 ? "danger" : "success"}>
-                    {row.pending_shipment} Pending
-                  </Badge>
-                  {row.selesai_shipment > 0 ? (
-                    <Badge variant="success">
-                      {row.selesai_shipment} Selesai
-                    </Badge>
-                  ) : null}
-                </div>
-              </td>
-
-              <td className="whitespace-nowrap px-4 py-3.5">
-                <Badge variant={getSlaBadgeVariant(row.max_sla)}>
-                  {row.max_sla ?? "-"}
-                </Badge>
-              </td>
-
-              <td className="whitespace-nowrap px-4 py-3.5">
-                {row.pic && row.pic !== "BELUM DIPETAKAN" ? (
-                  <span className="text-xs font-extrabold text-zinc-900">
-                    {row.pic}
-                  </span>
-                ) : (
-                  <Badge variant="warning">Belum Dipetakan</Badge>
-                )}
-              </td>
-
-              <td className="whitespace-nowrap px-4 py-3.5 text-right">
-                <div className="inline-flex items-center justify-end gap-1.5">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setWaChatTanggal(cfg.tanggal);
-                      setWaChatTarget({
+                    <td className="px-4 py-3 font-black text-zinc-900">
+                      {row.nama_ac}
+                    </td>
+                    <td className="px-4 py-3">
+                      <p className="font-bold text-zinc-800">{row.cabang}</p>
+                      <p className="text-[11px] font-semibold text-zinc-500">
+                        PIC: {row.pic}
+                      </p>
+                    </td>
+                    <td className="px-4 py-3 text-center font-mono font-black text-[#00529B]">
+                      {row.total_toko}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className="font-black text-[#E31E24]">
+                        {row.pending_shipment} Pending
+                      </span>{" "}
+                      <span className="text-zinc-400">/</span>{" "}
+                      <span className="font-bold text-emerald-700">
+                        {row.selesai_shipment} Selesai
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 font-bold">
+                      DS {row.ds_shipment} • REG {row.reg_shipment}
+                    </td>
+                    <td className="px-4 py-3">
+                      <Badge variant={getSlaBadgeVariant(row.max_sla)}>
+                        {row.max_sla || "-"}
+                      </Badge>
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setWaChatTarget({
+                            mode: "ac",
+                            cabang: row.cabang,
+                            namaAc: row.nama_ac,
+                            noAc: row.no_ac,
+                            totalToko: row.total_toko,
+                            totalShipment: row.total_shipment,
+                            totalPending: row.pending_shipment,
+                            totalSelesai: row.selesai_shipment,
+                            jumlahDs: row.ds_shipment,
+                            jumlahReg: row.reg_shipment,
+                            slaTerberat: row.max_sla,
+                          });
+                        }}
+                        className="inline-flex h-8 items-center gap-1 rounded-lg border-2 border-zinc-900 bg-emerald-600 px-2.5 text-xs font-black text-white hover:bg-emerald-700"
+                      >
+                        <MessageCircle className="h-3.5 w-3.5" />
+                        <span>WA</span>
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[840px] border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b-2 border-zinc-900 bg-zinc-900 text-[11px] font-black uppercase text-white">
+                  <th className="px-4 py-3">Toko</th>
+                  <th className="px-4 py-3">Branch / AC</th>
+                  <th className="px-4 py-3">Pending / Selesai</th>
+                  <th className="px-4 py-3">DS / REG</th>
+                  <th className="px-4 py-3">SLA Terberat</th>
+                  <th className="px-4 py-3 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-200">
+                {storeRows.map((row) => (
+                  <tr
+                    key={`${row.cabang}-${row.kode_toko}`}
+                    onClick={() =>
+                      setSelectedGroup({
                         mode: "store",
                         cabang: row.cabang,
-                        namaAc: row.nama_ac,
-                        noAc: row.no_ac,
-                        namaAm: row.nama_am,
-                        noAm: row.no_am,
-                        kodeToko: row.kode_toko,
-                        namaToko: row.nama_toko,
-                        totalToko: 1,
-                        totalShipment: row.total_shipment,
-                        totalPending: row.pending_shipment,
-                        totalSelesai: row.selesai_shipment,
-                        jumlahDs: row.ds_shipment,
-                        jumlahReg: row.reg_shipment,
-                        slaTerberat: row.max_sla,
-                        tarikanTerbaru: cfg.sectionLatestPullJam,
-                      });
-                    }}
-                    title={`Chat WA ke AC ${row.nama_ac} untuk toko ${row.kode_toko}`}
-                    className="inline-flex items-center gap-1 rounded-lg border-2 border-zinc-900 bg-[#25D366] px-2.5 py-1 text-xs font-black text-zinc-950 shadow-[2px_2px_0px_#18181B] hover:bg-[#1EBE5D] cursor-pointer"
+                        pic: row.pic,
+                        kode_toko: row.kode_toko,
+                        nama_ac: row.nama_ac,
+                        no_ac: row.no_ac,
+                        nama_am: row.nama_am,
+                        no_am: row.no_am,
+                        title: `[${row.kode_toko}] ${row.nama_toko}`,
+                        total_shipment: row.total_shipment,
+                        pending_shipment: row.pending_shipment,
+                      })
+                    }
+                    className="cursor-pointer hover:bg-[#FFFDF5]"
                   >
-                    <MessageCircle className="h-3.5 w-3.5" />
-                    Chat AC
-                  </button>
-                  <span className="inline-flex items-center gap-1 rounded-lg border-2 border-zinc-900 bg-[#FFD100] px-2.5 py-1 text-xs font-black text-zinc-900 shadow-[2px_2px_0px_#18181B]">
-                    <Eye className="h-3.5 w-3.5" />
-                    Buka
-                  </span>
-                </div>
-              </td>
-            </tr>
-          );
-
-          const renderShipmentRow = (
-            row: MonitoringTicket,
-            idx: number,
-            isDoneRow = false
-          ) => {
-            const isSelected =
-              drawerQueue !== null &&
-              drawerQueue.tickets[drawerQueue.index]?.id === row.id;
-            const updateSource = parseTicketUpdateSource(row.updated_by);
-            const kendalaParsed = parseKendalaTag(row.kendala);
-            return (
-              <tr
-                key={row.id}
-                onClick={() =>
-                  setDrawerQueue({
-                    tickets: cfg.sectionTickets,
-                    index: idx,
-                  })
-                }
-                className={`cursor-pointer transition-colors ${
-                  isSelected
-                    ? "bg-[#FFD100]/40"
-                    : isDoneRow
-                      ? "bg-emerald-50/30 opacity-85 hover:bg-[#FFF8D6]"
-                      : "hover:bg-[#FFF8D6]"
-                }`}
-              >
-                <td
-                  className="whitespace-nowrap px-3.5 py-3 align-top"
-                  title={
-                    row.jam_history && row.jam_history.length > 0
-                      ? `Muncul di pembaruan jam: ${row.jam_history.map(formatJamColon).join(", ")}`
-                      : undefined
-                  }
-                >
-                  <div className="flex items-center gap-1.5">
-                    <span className="inline-flex items-center gap-1 rounded-md border border-zinc-900 bg-[#FFFDF5] px-2 py-0.5 font-mono text-xs font-black text-zinc-900">
-                      <Clock className="h-3 w-3 text-[#00529B]" />
-                      {formatJamRange(row.first_jam, row.last_jam, row.jam)}
-                    </span>
-                    <Badge variant={row.tipe === "DS" ? "info" : "neutral"}>
-                      {row.tipe}
-                    </Badge>
-                  </div>
-                  <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px] font-bold">
-                    {row.jam_count && row.jam_count > 1 ? (
-                      <span className="rounded bg-[#DBEAFE] px-1.5 py-0.5 text-[#00529B]">
-                        {row.jam_count}x muncul
-                      </span>
-                    ) : null}
-                    {row.is_in_latest_pull === false && row.latest_pull_jam ? (
-                      <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-900">
-                        Hilang di {formatJamColon(row.latest_pull_jam)}
-                      </span>
-                    ) : null}
-                  </div>
-                </td>
-
-                <td className="px-3.5 py-3 align-top">
-                  <div className="font-black text-zinc-900">
-                    {row.nama_ac ?? "-"}
-                  </div>
-                  {row.no_ac ? (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setWaChatTanggal(cfg.tanggal);
-                        setWaChatTarget({
-                          mode: "ticket",
-                          cabang: row.cabang ?? "-",
-                          namaAc: row.nama_ac ?? "AC",
-                          noAc: row.no_ac,
-                          namaAm: row.nama_am,
-                          noAm: row.no_am,
-                          kodeToko: row.kode_toko,
-                          namaToko: row.nama_toko,
-                          tarikanTerbaru: row.latest_pull_jam ?? row.jam,
-                          ticket: row,
-                        });
-                      }}
-                      className="mt-1 inline-flex items-center gap-1 rounded-md border border-zinc-900 bg-[#25D366] px-2 py-0.5 text-[10px] font-black text-zinc-950 hover:bg-[#1EBE5D] cursor-pointer"
-                    >
-                      <MessageCircle className="h-3 w-3" />
-                      Chat AC
-                    </button>
-                  ) : null}
-                </td>
-
-                <td className="px-3.5 py-3 align-top">
-                  <div className="font-extrabold text-zinc-900">
-                    <span className="font-mono text-[#00529B]">
-                      {row.kode_toko ?? "-"}
-                    </span>{" "}
-                    <span className="font-semibold text-zinc-700">
-                      {row.nama_toko ?? ""}
-                    </span>
-                  </div>
-                  <div className="text-xs font-semibold text-zinc-500">
-                    {row.cabang ?? "-"}
-                  </div>
-                </td>
-
-                <td className="whitespace-nowrap px-3.5 py-3 align-top">
-                  <div className="font-mono text-xs font-black text-zinc-900">
-                    {row.shipment}
-                  </div>
-                  <div className="mt-0.5 text-[11px] font-semibold text-zinc-500">
-                    {row.status_order_pusat ?? row.nama_konsumen ?? "-"}
-                  </div>
-                </td>
-
-                <td className="whitespace-nowrap px-3.5 py-3 align-top">
-                  <Badge variant={getSlaBadgeVariant(row.sla)}>
-                    {row.sla ?? "-"}
-                  </Badge>
-                </td>
-
-                <td className="whitespace-nowrap px-3.5 py-3 align-top">
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-1">
-                      <Badge variant={getStatusBadgeVariant(row.status)}>
-                        {row.status}
-                      </Badge>
-                      {updateSource.kind === "TOKO" ? (
-                        <span
-                          title={updateSource.raw}
-                          className="inline-flex items-center rounded-md border border-emerald-700 bg-emerald-100 px-1.5 py-0.5 text-[10px] font-black text-emerald-900"
-                        >
-                          Toko
-                        </span>
-                      ) : updateSource.kind === "AC" ||
-                        updateSource.kind === "AM" ? (
-                        <span
-                          title={updateSource.raw}
-                          className="inline-flex items-center rounded-md border border-blue-700 bg-blue-100 px-1.5 py-0.5 text-[10px] font-black text-blue-900"
-                        >
-                          {updateSource.kind}
-                        </span>
-                      ) : null}
-                    </div>
-                    {row.pic ? (
-                      <span className="block text-[11px] font-extrabold text-zinc-700">
-                        PIC: {row.pic}
-                      </span>
-                    ) : (
-                      <span className="block text-[11px] font-bold text-amber-700">
-                        PIC Belum Dipetakan
-                      </span>
-                    )}
-                  </div>
-                </td>
-
-                <td className="max-w-[240px] px-3.5 py-3 align-top">
-                  <div className="space-y-0.5">
-                    {kendalaParsed.tag || row.grouping || row.kondisi_motor ? (
-                      <div className="flex flex-wrap items-center gap-1">
-                        {kendalaParsed.tag ? (
-                          <span
-                            className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-black ${
-                              kendalaParsed.tag === "REQ BATAL"
-                                ? "bg-[#E31E24] text-white"
-                                : kendalaParsed.tag === "TIDAK BISA POD"
-                                  ? "bg-amber-600 text-white"
-                                  : kendalaParsed.tag === "AKAN DIKIRIM"
-                                    ? "bg-emerald-700 text-white"
-                                    : "bg-zinc-200 text-zinc-900"
-                            }`}
-                          >
-                            {kendalaParsed.tag}
-                          </span>
-                        ) : null}
-                        {row.grouping ? (
-                          <span
-                            title={`Grouping: ${row.grouping}`}
-                            className="max-w-[160px] truncate rounded border border-zinc-300 bg-zinc-50 px-1.5 py-0.5 text-[10px] font-bold text-zinc-700"
-                          >
-                            {row.grouping}
-                          </span>
-                        ) : null}
-                      </div>
-                    ) : null}
-                    {kendalaParsed.cleanText ? (
-                      <p
-                        className="truncate text-xs font-medium text-zinc-800"
-                        title={row.kendala ?? ""}
-                      >
-                        {kendalaParsed.cleanText}
+                    <td className="px-4 py-3">
+                      <p className="font-mono font-black text-[#00529B]">
+                        {row.kode_toko}
                       </p>
-                    ) : !kendalaParsed.tag ? (
-                      <span className="text-xs italic text-zinc-400">
-                        Klik untuk isi...
+                      <p className="font-bold text-zinc-900">{row.nama_toko}</p>
+                    </td>
+                    <td className="px-4 py-3">
+                      <p className="font-bold text-zinc-800">{row.cabang}</p>
+                      <p className="text-[11px] font-semibold text-zinc-500">
+                        AC: {row.nama_ac} • PIC: {row.pic}
+                      </p>
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className="font-black text-[#E31E24]">
+                        {row.pending_shipment} Pending
+                      </span>{" "}
+                      <span className="text-zinc-400">/</span>{" "}
+                      <span className="font-bold text-emerald-700">
+                        {row.selesai_shipment} Selesai
                       </span>
-                    ) : null}
-                    {row.updated_by ? (
-                      <span
-                        className={`block truncate text-[10px] font-bold ${
-                          updateSource.kind === "TOKO"
-                            ? "text-emerald-700"
-                            : updateSource.kind === "AC" ||
-                                updateSource.kind === "AM"
-                              ? "text-[#00529B]"
-                              : "text-zinc-400"
-                        }`}
-                        title={row.updated_by}
+                    </td>
+                    <td className="px-4 py-3 font-bold">
+                      DS {row.ds_shipment} • REG {row.reg_shipment}
+                    </td>
+                    <td className="px-4 py-3">
+                      <Badge variant={getSlaBadgeVariant(row.max_sla)}>
+                        {row.max_sla || "-"}
+                      </Badge>
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setWaChatTarget({
+                            mode: "store",
+                            cabang: row.cabang,
+                            namaAc: row.nama_ac,
+                            noAc: row.no_ac,
+                            namaAm: row.nama_am,
+                            noAm: row.no_am,
+                            kodeToko: row.kode_toko,
+                            namaToko: row.nama_toko,
+                            totalShipment: row.total_shipment,
+                            totalPending: row.pending_shipment,
+                            totalSelesai: row.selesai_shipment,
+                            jumlahDs: row.ds_shipment,
+                            jumlahReg: row.reg_shipment,
+                            slaTerberat: row.max_sla,
+                          });
+                        }}
+                        className="inline-flex h-8 items-center gap-1 rounded-lg border-2 border-zinc-900 bg-emerald-600 px-2.5 text-xs font-black text-white hover:bg-emerald-700"
                       >
-                        Oleh {row.updated_by}
-                      </span>
-                    ) : null}
-                  </div>
-                </td>
-              </tr>
-            );
-          };
+                        <MessageCircle className="h-3.5 w-3.5" />
+                        <span>WA</span>
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
 
-          const renderDoneToggleRow = (
-            colSpan: number,
-            doneCount: number,
-            labelUnit: string
-          ) => {
-            if (doneCount === 0) return null;
-            return (
-              <tr
-                onClick={toggleDoneRows}
-                className="cursor-pointer bg-emerald-50/80 transition-colors hover:bg-emerald-100"
-              >
-                <td colSpan={colSpan} className="px-4 py-2.5">
-                  <div className="flex items-center justify-between gap-2 text-xs font-black text-emerald-950">
-                    <span className="inline-flex items-center gap-1.5">
-                      {isDoneOpen ? (
-                        <ChevronDown className="h-4 w-4 text-emerald-700" />
-                      ) : (
-                        <ChevronRight className="h-4 w-4 text-emerald-700" />
-                      )}
-                      <span>
-                        Sudah Diselesaikan ({doneCount} {labelUnit})
-                      </span>
-                    </span>
-                    <span className="rounded-md border border-emerald-700 bg-white px-2 py-0.5 text-[10px] font-extrabold text-emerald-900">
-                      {isDoneOpen ? "Sembunyikan" : "Klik untuk Lihat"}
-                    </span>
-                  </div>
-                </td>
-              </tr>
-            );
-          };
+        {/* Footer Excel Sheet Tabs + Pagination */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t-2 border-zinc-900 bg-zinc-100 px-3 py-2">
+          <div className="flex flex-wrap items-center gap-1">
+            {(
+              [
+                {
+                  id: "shipment",
+                  label: "Sheet1: Spreadsheet Shipment",
+                  icon: Table2,
+                },
+                { id: "ac", label: "Sheet2: Rekap Per AC", icon: Users },
+                { id: "store", label: "Sheet3: Rekap Per Toko", icon: Store },
+              ] as const
+            ).map((tab) => {
+              const Icon = tab.icon;
+              const active = viewMode === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setPage(1);
+                    setViewMode(tab.id);
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border-2 px-3 py-1.5 text-xs font-black transition ${
+                    active
+                      ? "border-zinc-900 bg-white text-[#00529B] shadow-[2px_2px_0px_#18181B]"
+                      : "border-transparent text-zinc-600 hover:bg-zinc-200"
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
 
-          return (
-            <div className="overflow-hidden rounded-2xl border-2 border-zinc-900 bg-white shadow-[3px_3px_0px_#18181B]">
-              {/* Header Bar Minimalis per Hari (Klik untuk Buka / Tutup) */}
+          <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-zinc-700">
+            <select
+              value={pageSize}
+              onChange={(e) => {
+                setPage(1);
+                setPageSize(Number(e.target.value) as 25 | 50 | 100);
+              }}
+              aria-label="Jumlah baris per halaman"
+              className="h-8 rounded-lg border border-zinc-300 bg-white px-2 text-xs font-extrabold text-zinc-900"
+            >
+              <option value={25}>25 baris</option>
+              <option value={50}>50 baris</option>
+              <option value={100}>100 baris</option>
+            </select>
+
+            <span>
+              Hal {page} / {totalPages} ({totalCount.toLocaleString("id-ID")})
+            </span>
+
+            <div className="inline-flex items-center gap-1">
               <button
                 type="button"
-                onClick={cfg.onToggle}
-                className={`flex w-full flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-left transition-colors cursor-pointer ${
-                  cfg.isYesterday
-                    ? "bg-[#FFF8D6] hover:bg-[#FEF08A]"
-                    : "bg-[#FFFDF5] hover:bg-[#FFF8D6]"
-                } ${cfg.isOpen ? "border-b-2 border-zinc-900" : ""}`}
+                disabled={page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                aria-label="Halaman sebelumnya"
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-300 bg-white text-zinc-800 hover:border-zinc-900 disabled:opacity-35"
               >
-                <div className="flex flex-wrap items-center gap-2">
-                  {cfg.isOpen ? (
-                    <ChevronDown className="h-4 w-4 shrink-0 text-[#00529B]" />
-                  ) : (
-                    <ChevronRight className="h-4 w-4 shrink-0 text-zinc-600" />
-                  )}
-                  <span className="text-xs font-black uppercase tracking-wide text-zinc-900 sm:text-sm">
-                    {cfg.title}
-                  </span>
-                  <span className="text-xs font-bold text-zinc-500">
-                    ({formatTanggalIndo(cfg.tanggal)})
-                  </span>
-                  {cfg.sectionLoading ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#00529B]" />
-                  ) : cfg.sectionNotLoadedYet ? (
-                    <Badge variant="neutral">Klik untuk memuat</Badge>
-                  ) : (
-                    <>
-                      <Badge variant="info">
-                        {cfg.sectionTotalCount.toLocaleString("id-ID")}{" "}
-                        {unitLabel}
-                      </Badge>
-                      {cfg.sectionPendingGlobal > 0 ? (
-                        <Badge variant="warning">
-                          {cfg.sectionPendingGlobal.toLocaleString("id-ID")}{" "}
-                          pending
-                        </Badge>
-                      ) : null}
-                    </>
-                  )}
-                </div>
-
-                <span className="inline-flex items-center gap-1 rounded-lg border-2 border-zinc-900 bg-white px-2.5 py-1 text-[11px] font-extrabold text-zinc-900">
-                  {cfg.isOpen ? "Tutup" : "Buka Data"}
-                </span>
+                <ChevronLeft className="h-4 w-4" />
               </button>
-
-              {cfg.isOpen ? (
-                <>
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-zinc-900 bg-[#FFFDF5] px-4 py-2 text-xs font-bold text-zinc-700">
-                    <div className="flex items-center gap-2">
-                      {cfg.sectionLoading ? (
-                        <span className="inline-flex items-center gap-1.5 text-[#00529B]">
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          Memuat data {unitLabel}...
-                        </span>
-                      ) : (
-                        <span>
-                          Menampilkan <strong>{secStart}</strong>&ndash;
-                          <strong>{secEnd}</strong> dari{" "}
-                          <strong>
-                            {cfg.sectionTotalCount.toLocaleString("id-ID")}
-                          </strong>{" "}
-                          {unitLabel}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <label
-                        htmlFor={`page-size-${cfg.tanggal}`}
-                        className="text-zinc-500"
-                      >
-                        Baris per halaman:
-                      </label>
-                      <select
-                        id={`page-size-${cfg.tanggal}`}
-                        value={pageSize}
-                        onChange={(e) => {
-                          setPage(1);
-                          setYesterdayPage(1);
-                          setDrawerQueue(null);
-                          setPageSize(Number(e.target.value));
-                        }}
-                        className="h-8 rounded-md border-2 border-zinc-900 bg-white px-2 text-xs font-bold text-zinc-900"
-                      >
-                        <option value={25}>25</option>
-                        <option value={50}>50</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div className="overflow-x-auto">
-                    {viewMode === "ac" ? (
-                      <table className="min-w-full divide-y divide-zinc-200 text-left text-xs sm:text-sm">
-                        <thead className="bg-zinc-900 text-xs font-black uppercase tracking-wide text-white">
-                          <tr>
-                            <th className="px-4 py-3">Area Coordinator (AC)</th>
-                            <th className="px-4 py-3">Cabang</th>
-                            <th className="px-4 py-3">Jumlah Toko</th>
-                            <th className="px-4 py-3">Total Shipment</th>
-                            <th className="px-4 py-3">Pending / Selesai</th>
-                            <th className="px-4 py-3">SLA Terberat</th>
-                            <th className="px-4 py-3">PIC</th>
-                            <th className="px-4 py-3 text-right">Detail</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-zinc-200 bg-white">
-                          {cfg.sectionAcRows.length === 0 ? (
-                            <EmptyTableRow
-                              colSpan={8}
-                              loading={cfg.sectionLoading}
-                              currentTanggal={cfg.tanggal}
-                              latestAvailableDate={
-                                cfg.isYesterday ? null : latestAvailableDate
-                              }
-                              onSelectDate={(tgl) =>
-                                handleFiltersChange({ tanggal: tgl })
-                              }
-                              onReset={handleResetFilters}
-                            />
-                          ) : (
-                            <>
-                              {activeAcRows.map((row) => renderAcRow(row))}
-                              {renderDoneToggleRow(8, doneAcRows.length, "AC")}
-                              {isDoneOpen &&
-                                doneAcRows.map((row) => renderAcRow(row, true))}
-                            </>
-                          )}
-                        </tbody>
-                      </table>
-                    ) : viewMode === "store" ? (
-                      <table className="min-w-full divide-y divide-zinc-200 text-left text-xs sm:text-sm">
-                        <thead className="bg-zinc-900 text-xs font-black uppercase tracking-wide text-white">
-                          <tr>
-                            <th className="px-4 py-3">Toko &amp; Cabang</th>
-                            <th className="px-4 py-3">AC / AM</th>
-                            <th className="px-4 py-3">Total Shipment</th>
-                            <th className="px-4 py-3">Pending / Selesai</th>
-                            <th className="px-4 py-3">SLA Terberat</th>
-                            <th className="px-4 py-3">PIC</th>
-                            <th className="px-4 py-3 text-right">Detail</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-zinc-200 bg-white">
-                          {cfg.sectionStoreRows.length === 0 ? (
-                            <EmptyTableRow
-                              colSpan={7}
-                              loading={cfg.sectionLoading}
-                              currentTanggal={cfg.tanggal}
-                              latestAvailableDate={
-                                cfg.isYesterday ? null : latestAvailableDate
-                              }
-                              onSelectDate={(tgl) =>
-                                handleFiltersChange({ tanggal: tgl })
-                              }
-                              onReset={handleResetFilters}
-                            />
-                          ) : (
-                            <>
-                              {activeStoreRows.map((row) =>
-                                renderStoreRow(row)
-                              )}
-                              {renderDoneToggleRow(
-                                7,
-                                doneStoreRows.length,
-                                "toko"
-                              )}
-                              {isDoneOpen &&
-                                doneStoreRows.map((row) =>
-                                  renderStoreRow(row, true)
-                                )}
-                            </>
-                          )}
-                        </tbody>
-                      </table>
-                    ) : (
-                      <table className="min-w-full divide-y divide-zinc-200 text-left text-xs sm:text-sm">
-                        <thead className="bg-zinc-900 text-xs font-black uppercase tracking-wide text-white">
-                          <tr>
-                            <th className="px-3.5 py-3">Jam Muncul</th>
-                            <th className="px-3.5 py-3">
-                              Area Coordinator (AC)
-                            </th>
-                            <th className="px-3.5 py-3">
-                              Kode Toko &amp; Cabang
-                            </th>
-                            <th className="px-3.5 py-3">Shipment</th>
-                            <th className="px-3.5 py-3">SLA</th>
-                            <th className="px-3.5 py-3">PIC &amp; Status</th>
-                            <th className="px-3.5 py-3">Kendala</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-zinc-200 bg-white">
-                          {cfg.sectionTickets.length === 0 ? (
-                            <EmptyTableRow
-                              colSpan={7}
-                              loading={cfg.sectionLoading}
-                              currentTanggal={cfg.tanggal}
-                              latestAvailableDate={
-                                cfg.isYesterday ? null : latestAvailableDate
-                              }
-                              onSelectDate={(tgl) =>
-                                handleFiltersChange({ tanggal: tgl })
-                              }
-                              onReset={handleResetFilters}
-                            />
-                          ) : (
-                            <>
-                              {activeShipmentRows.map(({ row, idx }) =>
-                                renderShipmentRow(row, idx)
-                              )}
-                              {renderDoneToggleRow(
-                                7,
-                                doneShipmentRows.length,
-                                "shipment"
-                              )}
-                              {isDoneOpen &&
-                                doneShipmentRows.map(({ row, idx }) =>
-                                  renderShipmentRow(row, idx, true)
-                                )}
-                            </>
-                          )}
-                        </tbody>
-                      </table>
-                    )}
-                  </div>
-
-                  {/* Pagination Footer */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-t-2 border-zinc-900 bg-[#FFFDF5] px-4 py-3 text-xs">
-                    <span className="font-bold text-zinc-700">
-                      Halaman <strong>{cfg.sectionPage}</strong> dari{" "}
-                      <strong>
-                        {cfg.sectionTotalPages.toLocaleString("id-ID")}
-                      </strong>
-                    </span>
-
-                    <div className="flex items-center gap-2">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={cfg.sectionPage <= 1 || cfg.sectionLoading}
-                        onClick={() => {
-                          setDrawerQueue(null);
-                          cfg.onPageChange(Math.max(1, cfg.sectionPage - 1));
-                        }}
-                      >
-                        <ChevronLeft className="h-4 w-4" />
-                        Sebelumnya
-                      </Button>
-
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={
-                          cfg.sectionPage >= cfg.sectionTotalPages ||
-                          cfg.sectionLoading
-                        }
-                        onClick={() => {
-                          setDrawerQueue(null);
-                          cfg.onPageChange(
-                            Math.min(cfg.sectionTotalPages, cfg.sectionPage + 1)
-                          );
-                        }}
-                      >
-                        Berikutnya
-                        <ChevronRight className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  </div>
-                </>
-              ) : null}
+              <button
+                type="button"
+                disabled={page >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                aria-label="Halaman berikutnya"
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-300 bg-white text-zinc-800 hover:border-zinc-900 disabled:opacity-35"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
             </div>
-          );
-        };
-
-        return (
-          <div className="space-y-4">
-            {renderDaySection({
-              title:
-                filters.tanggal === initialData.tanggal
-                  ? "Data Hari Ini"
-                  : "Data Tanggal Terpilih",
-              tanggal: filters.tanggal,
-              isOpen: openMainDay,
-              onToggle: () => setOpenMainDay((v) => !v),
-              sectionLoading: loading,
-              sectionAcRows: acRows,
-              sectionStoreRows: storeRows,
-              sectionTickets: tickets,
-              sectionTotalCount: totalCount,
-              sectionPage: page,
-              sectionTotalPages: totalPages,
-              sectionLatestPullJam: latestPullJam,
-              sectionPendingGlobal: totalPendingGlobal,
-              onPageChange: (nextPage) => setPage(nextPage),
-            })}
-
-            {(!yesterdayLoaded || yesterdayTotalCount > 0 || yesterdayLoading || openYesterday) &&
-              renderDaySection({
-                title: "Data Kemarin",
-                tanggal: yesterdayDate,
-                isOpen: openYesterday,
-                onToggle: () => setOpenYesterday((v) => !v),
-                sectionLoading: yesterdayLoading,
-                sectionAcRows: yesterdayAcRows,
-                sectionStoreRows: yesterdayStoreRows,
-                sectionTickets: yesterdayTickets,
-                sectionTotalCount: yesterdayTotalCount,
-                sectionPage: yesterdayPage,
-                sectionTotalPages: yesterdayTotalPages,
-                sectionLatestPullJam: yesterdayLatestPullJam,
-                sectionPendingGlobal: yesterdayPendingGlobal,
-                onPageChange: (nextPage) => setYesterdayPage(nextPage),
-                isYesterday: true,
-                sectionNotLoadedYet: !yesterdayLoaded && !yesterdayLoading,
-              })}
           </div>
-        );
-      })()}
+        </div>
+      </div>
+
+      {/* Drawer Atur Kolom & Sel (Tersimpan ke Akun PIC) */}
+      <ColumnLayoutDrawer
+        open={showColumnDrawer}
+        userName={userName}
+        prefs={layoutPrefs}
+        syncStatus={layoutSyncStatus}
+        onChangePrefs={updateLayoutPrefs}
+        onClose={() => setShowColumnDrawer(false)}
+      />
 
       {/* Popup Detail AC / Toko */}
       <GroupDetailModal
         target={selectedGroup}
-        filters={
-          selectedGroupTanggal
-            ? { ...filters, tanggal: selectedGroupTanggal }
-            : filters
-        }
+        filters={filters}
         hideSampaiTujuan={hideSampaiTujuan}
         refreshTrigger={groupRefreshTrigger}
-        onClose={() => {
-          setSelectedGroup(null);
-          setSelectedGroupTanggal(null);
-        }}
+        onClose={() => setSelectedGroup(null)}
         onSelectTicketForEdit={(ticket, siblings) => {
           const idx = siblings.findIndex((s) => s.id === ticket.id);
-          setDrawerQueue({
-            tickets: siblings,
-            index: idx >= 0 ? idx : 0,
-          });
+          setDrawerQueue({ tickets: siblings, index: Math.max(0, idx) });
         }}
-        onOpenWaChat={(waTarget) => {
-          setWaChatTanggal(selectedGroupTanggal ?? filters.tanggal);
-          setWaChatTarget(waTarget);
-        }}
+        onOpenWaChat={(waTarget) => setWaChatTarget(waTarget)}
       />
 
-      {/* Slide-Over Edit Drawer */}
+      {/* Drawer Edit Detail Lengkap */}
       <TicketEditDrawer
-        ticket={activeTicket}
+        ticket={activeDrawerTicket}
         dropdowns={initialData.dropdowns}
         hasNextTicket={
-          drawerQueue !== null &&
-          drawerQueue.index + 1 < drawerQueue.tickets.length
+          Boolean(drawerQueue) &&
+          (drawerQueue?.index ?? 0) < (drawerQueue?.tickets.length ?? 0) - 1
         }
         onClose={() => setDrawerQueue(null)}
-        onSaved={handleTicketSaved}
-        onOpenWaChat={(waTarget) => {
-          setWaChatTanggal(waTarget.ticket?.tanggal ?? filters.tanggal);
-          setWaChatTarget(waTarget);
+        onSaved={(updated, goNext) => {
+          setTickets((prev) =>
+            prev.map((row) =>
+              row.id === updated.id ||
+              (row.tanggal === updated.tanggal &&
+                row.tipe === updated.tipe &&
+                row.shipment === updated.shipment)
+                ? { ...row, ...updated }
+                : row
+            )
+          );
+          setGroupRefreshTrigger((n) => n + 1);
+          if (goNext && drawerQueue) {
+            setDrawerQueue((q) =>
+              q && q.index + 1 < q.tickets.length
+                ? { ...q, index: q.index + 1 }
+                : null
+            );
+          } else {
+            setDrawerQueue(null);
+          }
+          showToast(`${updated.shipment} diperbarui!`);
         }}
+        onOpenWaChat={(waTarget) => setWaChatTarget(waTarget)}
       />
 
-      {/* Modal Chat WA Langsung ke AC + Editor Template */}
+      {/* Modal Chat WhatsApp */}
       <WaChatModal
         target={waChatTarget}
-        filters={
-          waChatTanggal ? { ...filters, tanggal: waChatTanggal } : filters
-        }
+        filters={filters}
         hideSampaiTujuan={hideSampaiTujuan}
         userName={userName}
         picDisplayName={picDisplayName}
@@ -1796,67 +1104,5 @@ export function MonitoringDashboard({
         onClose={() => setWaChatTarget(null)}
       />
     </div>
-  );
-}
-
-function EmptyTableRow({
-  colSpan,
-  loading,
-  currentTanggal,
-  latestAvailableDate,
-  onSelectDate,
-  onReset,
-}: {
-  colSpan: number;
-  loading: boolean;
-  currentTanggal: string;
-  latestAvailableDate: string | null;
-  onSelectDate: (tanggal: string) => void;
-  onReset: () => void;
-}) {
-  if (loading) {
-    return (
-      <tr>
-        <td colSpan={colSpan} className="px-6 py-12 text-center">
-          <div className="inline-flex items-center gap-2 text-sm font-extrabold text-[#00529B]">
-            <Loader2 className="h-4 w-4 animate-spin" />
-            Memuat data monitoring...
-          </div>
-        </td>
-      </tr>
-    );
-  }
-
-  return (
-    <tr>
-      <td colSpan={colSpan} className="px-6 py-12 text-center">
-        <p className="text-sm font-extrabold text-zinc-800">
-          Tidak ada data yang cocok dengan filter tanggal{" "}
-          <span className="text-[#00529B]">
-            {formatTanggalIndo(currentTanggal)}
-          </span>
-          .
-        </p>
-        <div className="mt-4 flex flex-wrap justify-center gap-2">
-          {latestAvailableDate && latestAvailableDate !== currentTanggal ? (
-            <Button
-              size="sm"
-              onClick={() => onSelectDate(latestAvailableDate)}
-            >
-              <CalendarClock className="h-4 w-4" />
-              Lihat Data Terbaru ({formatTanggalIndo(latestAvailableDate)})
-            </Button>
-          ) : null}
-          <Button variant="outline" size="sm" onClick={onReset}>
-            Reset Filter
-          </Button>
-          <Link href="/upload/" prefetch={false}>
-            <Button variant="outline" size="sm">
-              Upload Data
-            </Button>
-          </Link>
-        </div>
-      </td>
-    </tr>
   );
 }

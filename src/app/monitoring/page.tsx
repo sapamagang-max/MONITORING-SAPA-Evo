@@ -125,8 +125,8 @@ function MonitoringPageContent() {
   const profileData = initPayload.profile;
   const initialViewMode = initialQuery
     ? "shipment"
-    : (profileData?.preferensi?.default_monitoring_view ?? "ac");
-  const initialPageSize = profileData?.preferensi?.default_page_size ?? 25;
+    : (profileData?.preferensi?.default_monitoring_view ?? "shipment");
+  const initialPageSize = profileData?.preferensi?.default_page_size ?? 50;
   const initialPic = initialQuery
     ? "ALL"
     : urlPic ||
@@ -153,10 +153,12 @@ function MonitoringPageContent() {
         initialSearchQuery={initialQuery}
         initialViewMode={initialViewMode}
         initialPageSize={initialPageSize}
+        initialPreferences={profileData?.preferensi ?? null}
         picDisplayName={profileData?.nama_panggilan || undefined}
         picOfficePhone={profileData?.no_kantor ?? null}
         picSignature={profileData?.preferensi?.wa_signature ?? null}
         forbiddenNotice={forbiddenNotice}
+        userId={user.userId}
         userName={user.nama}
       />
     </main>
