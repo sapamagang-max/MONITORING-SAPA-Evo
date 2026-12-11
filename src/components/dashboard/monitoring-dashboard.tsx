@@ -694,8 +694,50 @@ export function MonitoringDashboard({
         />
       )}
 
-      {/* Workbook Utama (Spreadsheet / Rekap AC / Rekap Toko + Bottom Excel Sheet Tabs) */}
+      {/* Workbook Utama (Top Excel Sheet Tabs + Spreadsheet / Rekap AC / Rekap Toko + Pagination) */}
       <div className="overflow-hidden rounded-2xl border-2 border-zinc-900 bg-white shadow-[4px_4px_0px_#18181B]">
+        {/* Top Sheet Mode Switcher */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-zinc-900 bg-zinc-100 px-3 py-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                {
+                  id: "shipment",
+                  label: "Sheet1: Spreadsheet Shipment",
+                  icon: Table2,
+                },
+                { id: "ac", label: "Sheet2: Rekap Per AC", icon: Users },
+                { id: "store", label: "Sheet3: Rekap Per Toko", icon: Store },
+              ] as const
+            ).map((tab) => {
+              const Icon = tab.icon;
+              const active = viewMode === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setPage(1);
+                    setViewMode(tab.id);
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border-2 px-3 py-1.5 text-xs font-black transition ${
+                    active
+                      ? "border-zinc-900 bg-white text-[#00529B] shadow-[2px_2px_0px_#18181B]"
+                      : "border-transparent text-zinc-600 hover:bg-zinc-200"
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="text-[11px] font-extrabold text-zinc-600">
+            Total: <span className="text-zinc-900">{totalCount.toLocaleString("id-ID")}</span> data
+          </div>
+        </div>
+
         {loading &&
         ((viewMode === "shipment" && tickets.length === 0) ||
           (viewMode === "ac" && acRows.length === 0) ||
@@ -953,41 +995,14 @@ export function MonitoringDashboard({
           </div>
         )}
 
-        {/* Footer Excel Sheet Tabs + Pagination */}
+        {/* Footer Pagination */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t-2 border-zinc-900 bg-zinc-100 px-3 py-2">
-          <div className="flex flex-wrap items-center gap-1">
-            {(
-              [
-                {
-                  id: "shipment",
-                  label: "Sheet1: Spreadsheet Shipment",
-                  icon: Table2,
-                },
-                { id: "ac", label: "Sheet2: Rekap Per AC", icon: Users },
-                { id: "store", label: "Sheet3: Rekap Per Toko", icon: Store },
-              ] as const
-            ).map((tab) => {
-              const Icon = tab.icon;
-              const active = viewMode === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => {
-                    setPage(1);
-                    setViewMode(tab.id);
-                  }}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border-2 px-3 py-1.5 text-xs font-black transition ${
-                    active
-                      ? "border-zinc-900 bg-white text-[#00529B] shadow-[2px_2px_0px_#18181B]"
-                      : "border-transparent text-zinc-600 hover:bg-zinc-200"
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  <span>{tab.label}</span>
-                </button>
-              );
-            })}
+          <div className="text-xs font-bold text-zinc-600">
+            {viewMode === "shipment"
+              ? "Urutan default: Shipment → Kode Toko → Nama AC → PIC (A–Z)"
+              : viewMode === "ac"
+                ? "Rekapitulasi per AC"
+                : "Rekapitulasi per Toko"}
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-zinc-700">

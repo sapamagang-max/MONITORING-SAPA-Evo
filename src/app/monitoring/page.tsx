@@ -109,7 +109,7 @@ function MonitoringPageContent() {
 
   if (error && !initPayload) {
     return (
-      <main className="mx-auto w-full max-w-7xl px-4 py-5 sm:px-6">
+      <main className="w-full px-3 py-4 sm:px-5 lg:px-6">
         <AlertBanner
           variant="error"
           title={error.title}
@@ -123,9 +123,7 @@ function MonitoringPageContent() {
   if (!initPayload) return null;
 
   const profileData = initPayload.profile;
-  const initialViewMode = initialQuery
-    ? "shipment"
-    : (profileData?.preferensi?.default_monitoring_view ?? "shipment");
+  const initialViewMode = "shipment" as const;
   const initialPageSize = profileData?.preferensi?.default_page_size ?? 50;
   const initialPic = initialQuery
     ? "ALL"
@@ -144,7 +142,7 @@ function MonitoringPageContent() {
   };
 
   return (
-    <main className="mx-auto w-full max-w-7xl px-4 py-5 sm:px-6">
+    <main className="w-full px-3 py-4 sm:px-5 lg:px-6">
       <MonitoringDashboard
         key={`${urlPic}:${initialSla}:${initialQuery}:${initPayload.tanggal}`}
         initialData={initialData}

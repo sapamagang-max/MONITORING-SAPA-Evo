@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import {
   Activity,
-  GitBranch,
   Inbox,
   LayoutGrid,
   LogOut,
@@ -38,7 +37,6 @@ interface AppHeaderProps {
 export function AppHeader({
   user,
   activePath,
-  activeAdminTab,
   displayName,
   onLogout,
 }: AppHeaderProps) {
@@ -103,26 +101,27 @@ export function AppHeader({
       isActive: activePath === "/profil",
     },
     {
-      key: "branches",
-      href: "/admin/?tab=branches",
-      label: "Pembagian Cabang",
-      icon: GitBranch,
-      adminOnly: true,
-      isActive: activePath === "/admin" && activeAdminTab === "branches",
-    },
-    {
       key: "admin",
       href: "/admin/",
       label: "Panel Admin",
       icon: ShieldCheck,
       adminOnly: true,
-      isActive: activePath === "/admin" && activeAdminTab !== "branches",
+      isActive: activePath === "/admin",
     },
   ];
 
+  const isFullWidth = activePath === "/monitoring";
+
   return (
     <header className="sticky top-0 z-30 border-b-2 border-zinc-900 bg-white">
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+      <div
+        className={cn(
+          "mx-auto flex flex-wrap items-center justify-between gap-3 py-3",
+          isFullWidth
+            ? "w-full px-3 sm:px-5 lg:px-6"
+            : "max-w-7xl px-4 sm:px-6",
+        )}
+      >
         <div className="flex flex-wrap items-center gap-4 sm:gap-6">
           <Link href="/" prefetch={false} className="flex items-center gap-2.5">
             {/* eslint-disable-next-line @next/next/no-img-element */}
