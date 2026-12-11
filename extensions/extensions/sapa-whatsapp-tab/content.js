@@ -3,15 +3,17 @@
     'https://monitoring-sapa-evo.vercel.app',
     'https://timsapa.vercel.app',
   ])
-  const allowedLocalPorts = new Set(['3000', '3001', '5173', '4173'])
+  const allowedLocalPorts = new Set(['3000', '3001', '5173', '4173', '8080', '8081'])
   const localSapa =
     location.protocol === 'http:' &&
     ['localhost', '127.0.0.1'].includes(location.hostname) &&
     allowedLocalPorts.has(location.port)
+  const railwaySapa =
+    location.protocol === 'https:' && location.hostname.endsWith('.up.railway.app')
 
   if (
     window.top === window &&
-    (localSapa || allowedOrigins.has(location.origin)) &&
+    (localSapa || railwaySapa || allowedOrigins.has(location.origin)) &&
     !window.__sapaWaBridgeInstalled
   ) {
     window.__sapaWaBridgeInstalled = true

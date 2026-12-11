@@ -18,9 +18,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { InfoPopup } from "@/components/ui/info-popup";
 import { HELP_CONTENT } from "@/lib/help-content";
-import type { PicBentoSummary } from "@/lib/home/bento-queries";
 import { formatTanggalIndo } from "@/lib/utils";
-import type { PicProfileDetail, UserRole } from "@/types/database";
+import type {
+  PicBentoSummary,
+  PicProfileDetail,
+  UserRole,
+} from "@/types/database";
 
 interface PicBentoGridProps {
   summary: PicBentoSummary;

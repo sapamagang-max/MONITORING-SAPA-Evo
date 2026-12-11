@@ -6,6 +6,7 @@ import {
   Check,
   Clock,
   Copy,
+  History,
   Loader2,
   MessageCircle,
   Phone,
@@ -18,11 +19,14 @@ import { AlertBanner } from "@/components/ui/alert-banner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { InfoTip } from "@/components/ui/info-tip";
-import type { GroupedDropdownOptions } from "@/lib/dashboard/queries";
 import type { FriendlyError } from "@/lib/error-messages";
 import { parseTicketUpdateSource } from "@/lib/ticket-source";
 import { formatJamColon, formatJamRange } from "@/lib/utils";
-import type { MonitoringTicket } from "@/types/database";
+import type {
+  GroupedDropdownOptions,
+  MonitoringTicket,
+  TempadSubmissionLog,
+} from "@/types/database";
 
 interface EnrichedTicket extends MonitoringTicket {
   no_toko?: string | null;
@@ -104,6 +108,7 @@ function TicketEditDrawerInner({
   onOpenWaChat?: (waTarget: WaChatTarget) => void;
 }) {
   const [detail, setDetail] = useState<EnrichedTicket>(ticket);
+  const [submissionLogs, setSubmissionLogs] = useState<TempadSubmissionLog[]>([]);
   const [loadingDetail, setLoadingDetail] = useState(true);
 
   const [status, setStatus] = useState(ticket.status || "Belum");
@@ -148,8 +153,13 @@ function TicketEditDrawerInner({
     fetch(`/api/tickets/${ticket.id}`)
       .then((res) => res.json())
       .then((data) => {
-        if (!cancelled && data.ok && data.ticket) {
-          setDetail(data.ticket);
+        if (!cancelled && data.ok) {
+          if (data.ticket) {
+            setDetail(data.ticket);
+          }
+          if (Array.isArray(data.submissionLogs)) {
+            setSubmissionLogs(data.submissionLogs as TempadSubmissionLog[]);
+          }
         }
       })
       .catch(() => {
@@ -464,6 +474,81 @@ function TicketEditDrawerInner({
                   ? ` • Personil: ${detail.jumlah_personil}`
                   : ""}
               </p>
+            </div>
+          ) : null}
+
+          {submissionLogs.length > 0 ? (
+            <div className="space-y-2 rounded-xl border-2 border-zinc-900 bg-white p-3 text-xs shadow-[2px_2px_0px_#18181B]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-black text-zinc-900">
+                  <History className="h-3.5 w-3.5 text-[#00529B]" />
+                  Riwayat Laporan TemPad-SAPA ({submissionLogs.length})
+                </span>
+                <span className="text-[10px] font-bold text-zinc-500">
+                  Terbaru di atas
+                </span>
+              </div>
+              <div className="max-h-44 space-y-2 overflow-y-auto pr-1">
+                {submissionLogs.map((log) => (
+                  <div
+                    key={log.id}
+                    className="rounded-lg border border-zinc-200 bg-[#FFFDF5] p-2.5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge
+                          variant={
+                            log.actor_role === "TOKO"
+                              ? "success"
+                              : log.actor_role === "AC" || log.actor_role === "AM"
+                                ? "info"
+                                : "neutral"
+                          }
+                        >
+                          {log.actor_role}
+                        </Badge>
+                        <span className="font-extrabold text-zinc-900">
+                          {log.actor_name || "-"}
+                          {log.actor_position ? ` (${log.actor_position})` : ""}
+                        </span>
+                      </div>
+                      <span className="font-mono text-[10px] font-semibold text-zinc-500">
+                        {new Date(log.created_at).toLocaleString("id-ID", {
+                          timeZone: "Asia/Jakarta",
+                          day: "2-digit",
+                          month: "short",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}{" "}
+                        WIB
+                      </span>
+                    </div>
+                    <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] font-semibold text-zinc-700">
+                      {log.submitted_status ? (
+                        <span>
+                          Status: <strong>{log.submitted_status}</strong>
+                        </span>
+                      ) : null}
+                      {log.submitted_grouping ? (
+                        <span>
+                          Grouping: <strong>{log.submitted_grouping}</strong>
+                        </span>
+                      ) : null}
+                      {log.submitted_kondisi_motor ? (
+                        <span>Motor: {log.submitted_kondisi_motor}</span>
+                      ) : null}
+                      {typeof log.submitted_jumlah_personil === "number" ? (
+                        <span>Personil: {log.submitted_jumlah_personil}</span>
+                      ) : null}
+                    </div>
+                    {log.submitted_kendala ? (
+                      <p className="mt-1 rounded bg-white px-2 py-1 text-[11px] font-medium text-zinc-800 border border-zinc-200">
+                        {log.submitted_kendala}
+                      </p>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
             </div>
           ) : null}
 

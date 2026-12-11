@@ -247,6 +247,8 @@ export function CleanupTab() {
   const [beforeDate, setBeforeDate] = useState<string>(() => getDateDaysAgo(7));
   const [totalTickets, setTotalTickets] = useState<number | null>(null);
   const [olderCount, setOlderCount] = useState<number | null>(null);
+  const [totalLogs, setTotalLogs] = useState<number | null>(null);
+  const [olderLogsCount, setOlderLogsCount] = useState<number | null>(null);
   const [confirmText, setConfirmText] = useState("");
   const [loadingStats, setLoadingStats] = useState(true);
   const [deleting, setDeleting] = useState(false);
@@ -294,6 +296,8 @@ export function CleanupTab() {
       }
       setTotalTickets(data.totalTickets ?? 0);
       setOlderCount(data.olderCount ?? 0);
+      setTotalLogs(data.totalLogs ?? 0);
+      setOlderLogsCount(data.olderLogsCount ?? 0);
     } catch {
       setError({
         title: "Gagal Memeriksa Storage",
@@ -319,6 +323,8 @@ export function CleanupTab() {
         setError(null);
         setTotalTickets(data.totalTickets ?? 0);
         setOlderCount(data.olderCount ?? 0);
+        setTotalLogs(data.totalLogs ?? 0);
+        setOlderLogsCount(data.olderLogsCount ?? 0);
       })
       .catch(() => {
         if (!cancelled) {
@@ -372,8 +378,10 @@ export function CleanupTab() {
         return;
       }
 
+      const deletedTickets = Number(data.deletedCount ?? 0);
+      const deletedLogs = Number(data.deletedLogsCount ?? 0);
       setSuccessMsg(
-        `Berhasil membersihkan ${(data.deletedCount ?? 0).toLocaleString("id-ID")} baris data lama sebelum ${beforeDate}.`
+        `Berhasil membersihkan ${deletedTickets.toLocaleString("id-ID")} baris tiket & ${deletedLogs.toLocaleString("id-ID")} log TemPad lama sebelum ${beforeDate}.`
       );
       setConfirmText("");
       void loadStats(beforeDate);
@@ -1069,7 +1077,7 @@ export function CleanupTab() {
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-3 pt-0">
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-xl border-2 border-zinc-900 bg-white p-4">
               <p className="text-xs font-bold text-zinc-500">Total Tiket di Database</p>
               <p className="mt-1 text-2xl font-black text-zinc-900">
@@ -1082,13 +1090,35 @@ export function CleanupTab() {
 
             <div className="rounded-xl border-2 border-zinc-900 bg-[#FFD100]/60 p-4">
               <p className="text-xs font-bold text-zinc-800">
-                Tiket Sebelum Tanggal {beforeDate}
+                Tiket Sebelum {beforeDate}
               </p>
               <p className="mt-1 text-2xl font-black text-zinc-900">
                 {loadingStats
                   ? "..."
                   : (olderCount ?? 0).toLocaleString("id-ID")}{" "}
                 <span className="text-sm font-bold text-zinc-700">baris</span>
+              </p>
+            </div>
+
+            <div className="rounded-xl border-2 border-zinc-900 bg-white p-4">
+              <p className="text-xs font-bold text-zinc-500">Total Log TemPad</p>
+              <p className="mt-1 text-2xl font-black text-zinc-900">
+                {loadingStats
+                  ? "..."
+                  : (totalLogs ?? 0).toLocaleString("id-ID")}{" "}
+                <span className="text-sm font-bold text-zinc-500">log</span>
+              </p>
+            </div>
+
+            <div className="rounded-xl border-2 border-zinc-900 bg-[#DBEAFE]/70 p-4">
+              <p className="text-xs font-bold text-zinc-800">
+                Log TemPad Sebelum {beforeDate}
+              </p>
+              <p className="mt-1 text-2xl font-black text-zinc-900">
+                {loadingStats
+                  ? "..."
+                  : (olderLogsCount ?? 0).toLocaleString("id-ID")}{" "}
+                <span className="text-sm font-bold text-zinc-700">log</span>
               </p>
             </div>
           </div>
@@ -1128,7 +1158,7 @@ export function CleanupTab() {
                 disabled={
                   deleting ||
                   confirmText !== "HAPUS" ||
-                  (olderCount ?? 0) === 0
+                  ((olderCount ?? 0) === 0 && (olderLogsCount ?? 0) === 0)
                 }
                 className="h-8 w-full"
               >

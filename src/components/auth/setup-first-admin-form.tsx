@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, ShieldPlus } from "lucide-react";
+import { useHoAuth } from "@/components/layout/ho-app-shell";
 import { AlertBanner } from "@/components/ui/alert-banner";
 import { Button } from "@/components/ui/button";
 import { InfoPopup } from "@/components/ui/info-popup";
@@ -11,6 +12,7 @@ import type { FriendlyError } from "@/lib/error-messages";
 
 export function SetupFirstAdminForm() {
   const router = useRouter();
+  const { refreshAuth } = useHoAuth();
   const [nama, setNama] = useState("");
   const [pin, setPin] = useState("");
   const [confirmPin, setConfirmPin] = useState("");
@@ -42,8 +44,8 @@ export function SetupFirstAdminForm() {
         return;
       }
 
-      router.push("/");
-      router.refresh();
+      await refreshAuth();
+      router.replace("/");
     } catch {
       setError({
         title: "Koneksi Terputus",

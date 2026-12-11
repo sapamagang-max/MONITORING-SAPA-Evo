@@ -136,3 +136,129 @@ export interface PicRecapItem {
   pending_tiket: number;
   selesai_tiket: number;
 }
+
+export interface SessionUser {
+  userId: string;
+  nama: string;
+  role: UserRole;
+}
+
+export interface QuickPicProfile {
+  id: string;
+  nama: string;
+  role: UserRole;
+  nama_panggilan: string | null;
+  no_kantor: string | null;
+  jam_shift: string | null;
+  preferensi: PicPreferences;
+}
+
+export interface PicBranchItem {
+  cabang: string;
+  region: string | null;
+  totalToko: number;
+  dsToko: number;
+  regToko: number;
+}
+
+export interface PicSlaBreakdownItem {
+  sla: string;
+  pendingCount: number;
+}
+
+export interface PicBentoSummary {
+  tanggal: string;
+  picName: string;
+  myTotalTickets: number;
+  myPendingTickets: number;
+  myDoneTickets: number;
+  myDsTickets: number;
+  myRegTickets: number;
+  myCriticalSlaPending: number;
+  mySlaBreakdown: PicSlaBreakdownItem[];
+  nationalTotalTickets: number;
+  nationalPendingTickets: number;
+  myBranches: PicBranchItem[];
+  myTotalStores: number;
+}
+
+export type GroupedDropdownOptions = Record<string, string[]>;
+
+export interface InitialDashboardData {
+  tanggal: string;
+  tickets: MonitoringTicket[];
+  totalCount: number;
+  pageSize: number;
+  totalPages: number;
+  recap: PicRecapItem[];
+  dropdowns: GroupedDropdownOptions;
+  activePics: string[];
+}
+
+export interface AcRecapRow {
+  nama_ac: string;
+  no_ac: string | null;
+  cabang: string;
+  pic: string;
+  total_toko: number;
+  total_shipment: number;
+  pending_shipment: number;
+  selesai_shipment: number;
+  ds_shipment: number;
+  reg_shipment: number;
+  max_sla: string | null;
+  first_jam?: string | null;
+  last_jam?: string | null;
+}
+
+export interface StoreRecapRow {
+  kode_toko: string;
+  nama_toko: string;
+  cabang: string;
+  nama_ac: string;
+  no_ac: string | null;
+  nama_am: string;
+  no_am: string | null;
+  pic: string;
+  total_shipment: number;
+  pending_shipment: number;
+  selesai_shipment: number;
+  ds_shipment: number;
+  reg_shipment: number;
+  max_sla: string | null;
+  first_jam?: string | null;
+  last_jam?: string | null;
+}
+
+export interface StoreGroupDetail {
+  kode_toko: string;
+  nama_toko: string;
+  no_toko: string | null;
+  nama_ac: string | null;
+  no_ac: string | null;
+  nama_am: string | null;
+  no_am: string | null;
+  total_shipment: number;
+  pending_shipment: number;
+  selesai_shipment: number;
+  max_sla: string | null;
+  first_jam: string | null;
+  last_jam: string | null;
+  tickets: MonitoringTicket[];
+}
+
+export interface TempadSubmissionLog {
+  id: number;
+  tanggal: string;
+  shipment: string;
+  kode_toko: string | null;
+  actor_role: "TOKO" | "AC" | "AM" | string;
+  actor_name: string | null;
+  actor_position: string | null;
+  submitted_status: string | null;
+  submitted_kondisi_motor: string | null;
+  submitted_jumlah_personil: number | null;
+  submitted_grouping: string | null;
+  submitted_kendala: string | null;
+  created_at: string;
+}

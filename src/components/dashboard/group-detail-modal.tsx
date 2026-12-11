@@ -16,7 +16,7 @@ import {
   UserCheck,
   X,
 } from "lucide-react";
-import type { StoreGroupDetail } from "@/app/api/monitoring/group-detail/route";
+import type { StoreGroupDetail } from "@/types/database";
 import type { DashboardFilters } from "@/components/dashboard/filter-bar";
 import type { WaChatTarget } from "@/components/dashboard/wa-chat-modal";
 import { AlertBanner } from "@/components/ui/alert-banner";

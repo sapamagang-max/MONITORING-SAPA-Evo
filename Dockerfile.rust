@@ -1,0 +1,52 @@
+# Multi-stage Dockerfile untuk Unified Rust Backend + 2 Static Frontend (HO & TemPad) dalam 1 Container
+# Jalankan dari parent folder (yang berisi MONITORING-SAPA-Evo/ dan TemPad-SAPA/):
+#   docker build -f MONITORING-SAPA-Evo/Dockerfile.rust -t sapa-unified .
+
+# ── Stage 1: Build Static Frontend MONITORING-SAPA-Evo (HO) ──
+FROM node:22-alpine AS ho-builder
+WORKDIR /src/ho
+ARG NEXT_PUBLIC_TEMPAD_URL=""
+ENV NEXT_PUBLIC_TEMPAD_URL=$NEXT_PUBLIC_TEMPAD_URL
+COPY MONITORING-SAPA-Evo/package.json MONITORING-SAPA-Evo/package-lock.json ./
+RUN npm ci
+COPY MONITORING-SAPA-Evo/ .
+RUN npm run build
+
+# ── Stage 2: Build Static Frontend TemPad-SAPA (Toko & AC/AM) ──
+FROM node:22-alpine AS tempad-builder
+WORKDIR /src/tempad
+COPY TemPad-SAPA/package.json TemPad-SAPA/package-lock.json ./
+RUN npm ci
+COPY TemPad-SAPA/ .
+RUN npm run build
+
+# ── Stage 3: Build Rust Backend Binary (--release) ──
+FROM rust:slim-bookworm AS rust-builder
+WORKDIR /src/backend
+RUN apt-get update && apt-get install -y --no-install-recommends pkg-config && rm -rf /var/lib/apt/lists/*
+COPY MONITORING-SAPA-Evo/backend-rust/Cargo.toml MONITORING-SAPA-Evo/backend-rust/Cargo.lock* ./
+RUN mkdir -p src && printf 'fn main() {}\n' > src/main.rs && cargo build --release && rm -rf src
+COPY MONITORING-SAPA-Evo/backend-rust/src ./src
+RUN touch src/main.rs && cargo build --release
+
+# ── Stage 4: Minimal Runtime Image (TANPA Node.js, ~25-45 MB RAM!) ──
+FROM debian:bookworm-slim AS runtime
+WORKDIR /app
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates tzdata \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV TZ=Asia/Jakarta
+ENV APP_MODE=dual
+ENV HO_BIND=0.0.0.0:8080
+ENV TEMPAD_BIND=0.0.0.0:8081
+ENV HO_STATIC_DIR=/app/static/ho
+ENV TEMPAD_STATIC_DIR=/app/static/tempad
+ENV RUST_LOG=sapa_backend=info,tower_http=warn
+
+COPY --from=rust-builder /src/backend/target/release/sapa-backend /app/sapa-backend
+COPY --from=ho-builder /src/ho/out /app/static/ho
+COPY --from=tempad-builder /src/tempad/out /app/static/tempad
+
+EXPOSE 8080 8081
+CMD ["/app/sapa-backend"]

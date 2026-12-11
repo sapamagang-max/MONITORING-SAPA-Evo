@@ -6,6 +6,7 @@
   "permissions": ["scripting"],
   "host_permissions": [
     "https://web.whatsapp.com/*",
+    "https://*.up.railway.app/*",
     "https://monitoring-sapa-evo.vercel.app/*",
     "https://timsapa.vercel.app/*",
     "http://localhost/*",
@@ -33,6 +34,7 @@
       "matches": [
         "http://localhost/*",
         "http://127.0.0.1/*",
+        "https://*.up.railway.app/*",
         "https://monitoring-sapa-evo.vercel.app/*",
         "https://timsapa.vercel.app/*"
       ],

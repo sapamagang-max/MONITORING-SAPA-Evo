@@ -1,15 +1,14 @@
-import { Suspense } from "react";
-import { redirect } from "next/navigation";
-import { connection } from "next/server";
+"use client";
+
+import { Suspense, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { AdminWorkspace } from "@/components/admin/admin-workspace";
 import type { BranchStoreStat } from "@/components/admin/branches-tab";
-import { AppHeader } from "@/components/layout/app-header";
+import { useHoAuth } from "@/components/layout/ho-app-shell";
 import { AlertBanner } from "@/components/ui/alert-banner";
 import { PageLoader } from "@/components/ui/page-loader";
-import { getSession } from "@/lib/auth/session";
-import { translateErrorToFriendly } from "@/lib/error-messages";
-import { getSupabaseAdmin } from "@/lib/supabase/server";
-import { getTodayDateWIB } from "@/lib/utils";
+import { readDeviceCache, writeDeviceCache } from "@/lib/device-cache";
+import type { FriendlyError } from "@/lib/error-messages";
 import type {
   DropdownOption,
   MasterCabangPic,
@@ -17,138 +16,152 @@ import type {
   UserRole,
 } from "@/types/database";
 
-interface AdminPageProps {
-  searchParams: Promise<{ tab?: string }>;
+type AdminTab = "users" | "branches" | "stores" | "dropdowns" | "cleanup";
+
+const VALID_TABS = new Set<AdminTab>([
+  "users",
+  "branches",
+  "stores",
+  "dropdowns",
+  "cleanup",
+]);
+
+interface AdminInitPayload {
+  users: UserPic[];
+  branches: MasterCabangPic[];
+  storeStats: BranchStoreStat[];
+  dropdowns: DropdownOption[];
 }
 
-const VALID_TABS = new Set(["users", "branches", "stores", "dropdowns", "cleanup"]);
+const ADMIN_CACHE_KEY = "ho:admin_init_v1";
+const ADMIN_CACHE_TTL_MS = 3 * 60 * 1000;
 
-async function AdminPageContent({ searchParams }: AdminPageProps) {
-  await connection();
-  const resolvedParams = await searchParams;
-  const session = await getSession();
+function AdminPageContent() {
+  const { user, refreshAuth } = useHoAuth();
+  const router = useRouter();
+  const searchParams = useSearchParams();
 
-  if (!session) {
-    redirect("/login?reason=auth_required&next=/admin");
-  }
-
-  if (session.role !== "super_admin") {
-    redirect("/?error=forbidden");
-  }
-
-  const initialTab = VALID_TABS.has(resolvedParams.tab ?? "")
-    ? (resolvedParams.tab as "users" | "branches" | "stores" | "dropdowns" | "cleanup")
+  const rawTab = searchParams.get("tab") ?? "users";
+  const initialTab: AdminTab = VALID_TABS.has(rawTab as AdminTab)
+    ? (rawTab as AdminTab)
     : "users";
 
-  let initialUsers: UserPic[] = [];
-  let initialBranches: MasterCabangPic[] = [];
-  let initialStoreStats: BranchStoreStat[] = [];
-  let initialDropdowns: DropdownOption[] = [];
-  let loadError: ReturnType<typeof translateErrorToFriendly> | null = null;
+  const [data, setData] = useState<AdminInitPayload | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<FriendlyError | null>(null);
 
-  try {
-    const supabase = getSupabaseAdmin();
-    const today = getTodayDateWIB();
+  useEffect(() => {
+    if (!user) return;
+    if (user.role !== "super_admin") {
+      router.replace("/?error=forbidden");
+      return;
+    }
 
-    const [usersRes, dropdownsRes, statsRpc] = await Promise.all([
-      supabase
-        .from("users_pic")
-        .select("id, nama, role, is_active, created_at")
-        .order("nama", { ascending: true }),
-      supabase
-        .from("dropdown_options")
-        .select("id, kategori, label, urutan, is_active")
-        .order("kategori", { ascending: true })
-        .order("urutan", { ascending: true }),
-      supabase.rpc("get_branch_store_stats", { p_tanggal: today }),
-    ]);
+    let cancelled = false;
 
-    const branchRes = await supabase
-      .from("master_cabang_pic")
-      .select("id, cabang, region, koordinator, pic_utama, pic_default")
-      .order("region", { ascending: true })
-      .order("cabang", { ascending: true });
-
-    if (branchRes.error) {
-      if (branchRes.error.message.toLowerCase().includes("pic_utama")) {
-        const fbBranchRes = await supabase
-          .from("master_cabang_pic")
-          .select("id, cabang, region, koordinator, pic_default")
-          .order("region", { ascending: true })
-          .order("cabang", { ascending: true });
-        if (fbBranchRes.error) throw new Error(fbBranchRes.error.message);
-        initialBranches = (fbBranchRes.data ?? []) as MasterCabangPic[];
-      } else {
-        throw new Error(branchRes.error.message);
+    void Promise.resolve().then(() => {
+      if (cancelled) return;
+      const cached = readDeviceCache<AdminInitPayload>(
+        ADMIN_CACHE_KEY,
+        ADMIN_CACHE_TTL_MS
+      );
+      if (cached) {
+        setData(cached);
+        setLoading(false);
       }
-    } else {
-      initialBranches = (branchRes.data ?? []) as MasterCabangPic[];
-    }
 
-    if (usersRes.error) throw new Error(usersRes.error.message);
-    if (dropdownsRes.error) throw new Error(dropdownsRes.error.message);
+      fetch("/api/admin/init", { cache: "no-store" })
+        .then(async (res) => {
+          if (res.status === 401) {
+            await refreshAuth();
+            return null;
+          }
+          if (res.status === 403) {
+            router.replace("/?error=forbidden");
+            return null;
+          }
+          return res.json();
+        })
+        .then((resData) => {
+          if (cancelled || !resData) return;
+          if (!resData.ok) {
+            setError(
+              resData.error ?? {
+                title: "Gagal Memuat Panel Super Admin",
+                reason: "Server tidak mengembalikan data admin.",
+                action: "Muat ulang halaman.",
+              }
+            );
+            return;
+          }
+          const payload: AdminInitPayload = {
+            users: ((resData.users ?? []) as UserPic[]).map((u) => ({
+              ...u,
+              role: u.role as UserRole,
+            })),
+            branches: (resData.branches ?? []) as MasterCabangPic[],
+            storeStats: (resData.storeStats ?? []) as BranchStoreStat[],
+            dropdowns: (resData.dropdowns ?? []) as DropdownOption[],
+          };
+          setData(payload);
+          setError(null);
+          writeDeviceCache<AdminInitPayload>(ADMIN_CACHE_KEY, payload);
+        })
+        .catch(() => {
+          if (!cancelled && !cached) {
+            setError({
+              title: "Koneksi Terputus",
+              reason: "Gagal menghubungi server Panel Super Admin.",
+              action: "Cek koneksi lalu muat ulang halaman.",
+            });
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+    });
 
-    initialUsers = (usersRes.data ?? []).map((u) => ({
-      ...u,
-      role: u.role as UserRole,
-    }));
-    initialDropdowns = (dropdownsRes.data ?? []) as DropdownOption[];
+    return () => {
+      cancelled = true;
+    };
+  }, [user, router, refreshAuth]);
 
-    if (!statsRpc.error && Array.isArray(statsRpc.data)) {
-      initialStoreStats = statsRpc.data.map((s) => ({
-        cabang: s.cabang,
-        total_toko: Number(s.total_toko ?? 0),
-        ds_toko: Number(s.ds_toko ?? 0),
-        reg_toko: Number(s.reg_toko ?? 0),
-        total_tiket: Number(s.total_tiket ?? 0),
-        pending_tiket: Number(s.pending_tiket ?? 0),
-      }));
-    }
-  } catch (err) {
-    loadError = translateErrorToFriendly(err, "memuat Panel Super Admin");
+  if (!user || user.role !== "super_admin" || (loading && !data)) {
+    return <PageLoader variant="admin" withHeaderSkeleton={false} />;
   }
 
   return (
-    <>
-      <AppHeader
-        user={session}
-        activePath="/admin"
-        activeAdminTab={initialTab}
-      />
-      <main className="mx-auto w-full max-w-6xl space-y-6 px-4 py-6 sm:px-6">
-        <h1 className="text-xl font-black uppercase tracking-tight text-zinc-900 sm:text-2xl">
-          Panel Super Admin
-        </h1>
+    <main className="mx-auto w-full max-w-6xl space-y-6 px-4 py-6 sm:px-6">
+      <h1 className="text-xl font-black uppercase tracking-tight text-zinc-900 sm:text-2xl">
+        Panel Super Admin
+      </h1>
 
-        {loadError ? (
-          <AlertBanner
-            variant="error"
-            title={loadError.title}
-            description={loadError.reason}
-            actionHint={loadError.action}
-          />
-        ) : (
-          <AdminWorkspace
-            key={initialTab}
-            currentUserId={session.userId}
-            initialTab={initialTab}
-            initialUsers={initialUsers}
-            initialBranches={initialBranches}
-            initialStoreStats={initialStoreStats}
-            initialDropdowns={initialDropdowns}
-          />
-        )}
-      </main>
-    </>
+      {error && !data ? (
+        <AlertBanner
+          variant="error"
+          title={error.title}
+          description={error.reason}
+          actionHint={error.action}
+        />
+      ) : data ? (
+        <AdminWorkspace
+          key={initialTab}
+          currentUserId={user.userId}
+          initialTab={initialTab}
+          initialUsers={data.users}
+          initialBranches={data.branches}
+          initialStoreStats={data.storeStats}
+          initialDropdowns={data.dropdowns}
+        />
+      ) : null}
+    </main>
   );
 }
 
-export default function AdminPage(props: AdminPageProps) {
+export default function AdminPage() {
   return (
-    <div className="min-h-screen bg-[#FFFDF5]">
-      <Suspense fallback={<PageLoader variant="admin" />}>
-        <AdminPageContent searchParams={props.searchParams} />
-      </Suspense>
-    </div>
+    <Suspense fallback={<PageLoader variant="admin" withHeaderSkeleton={false} />}>
+      <AdminPageContent />
+    </Suspense>
   );
 }

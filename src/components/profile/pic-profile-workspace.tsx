@@ -21,6 +21,8 @@ import {
   UserCheck,
   Users,
 } from "lucide-react";
+import { useHoAuth } from "@/components/layout/ho-app-shell";
+import { clearDeviceCacheByPrefix } from "@/lib/device-cache";
 import { AlertBanner } from "@/components/ui/alert-banner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -521,6 +523,7 @@ function ProfileEditorForm({
   onSwitchTarget: (userId: string) => void;
   onSaved: (updatedDirectory: PicProfileDetail[], missingFlag: boolean) => void;
 }) {
+  const { refreshAuth } = useHoAuth();
   const [namaPanggilan, setNamaPanggilan] = useState(
     profile.nama_panggilan ?? ""
   );
@@ -625,6 +628,10 @@ function ProfileEditorForm({
         (data.directory ?? []) as PicProfileDetail[],
         Boolean(data.profileColumnsMissing)
       );
+      clearDeviceCacheByPrefix("ho:profile:");
+      clearDeviceCacheByPrefix("ho:mon_init:");
+      clearDeviceCacheByPrefix("ho:bento:");
+      void refreshAuth();
       setSuccessMsg(
         `Profil & settingan pribadi untuk ${namaPanggilan.trim() || profile.nama} berhasil disimpan!`
       );

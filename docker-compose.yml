@@ -1,0 +1,20 @@
+services:
+  sapa-unified:
+    build:
+      context: ..
+      dockerfile: MONITORING-SAPA-Evo/Dockerfile.rust
+      args:
+        NEXT_PUBLIC_TEMPAD_URL: ${NEXT_PUBLIC_TEMPAD_URL:-}
+    container_name: sapa-unified-rust
+    restart: unless-stopped
+    env_file:
+      - ./backend-rust/.env
+    environment:
+      HO_BIND: 0.0.0.0:8080
+      TEMPAD_BIND: 0.0.0.0:8081
+      HO_STATIC_DIR: /app/static/ho
+      TEMPAD_STATIC_DIR: /app/static/tempad
+    ports:
+      - "${HO_PORT:-8080}:8080"
+      - "${TEMPAD_PORT:-8081}:8081"
+    mem_limit: 256m

@@ -1,6 +1,7 @@
-import { Suspense } from "react";
-import { redirect } from "next/navigation";
-import { connection } from "next/server";
+"use client";
+
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   LoginPinForm,
   type PublicPicUser,
@@ -9,74 +10,101 @@ import { SetupFirstAdminForm } from "@/components/auth/setup-first-admin-form";
 import { AlertBanner } from "@/components/ui/alert-banner";
 import { Card, CardContent } from "@/components/ui/card";
 import { PageLoader } from "@/components/ui/page-loader";
-import { getSession } from "@/lib/auth/session";
-import { translateErrorToFriendly } from "@/lib/error-messages";
-import { getSupabaseAdmin, getSupabaseConfigStatus } from "@/lib/supabase/server";
-import type { UserRole } from "@/types/database";
+import { readDeviceCache, writeDeviceCache } from "@/lib/device-cache";
+import type { FriendlyError } from "@/lib/error-messages";
 
-interface LoginPageProps {
-  searchParams: Promise<{ next?: string; reason?: string }>;
+interface CachedLoginUsers {
+  users: PublicPicUser[];
+  totalUsersCount: number;
 }
 
-async function LoginContent({ searchParams }: LoginPageProps) {
-  await connection();
-  const resolvedParams = await searchParams;
-  const session = await getSession();
+const LOGIN_USERS_CACHE_KEY = "ho:login_users_v1";
 
-  if (session) {
-    redirect("/");
+function LoginContent() {
+  const searchParams = useSearchParams();
+  const nextParam = searchParams.get("next");
+  const safeRedirect =
+    nextParam && nextParam.startsWith("/") && !nextParam.startsWith("/login")
+      ? nextParam
+      : "/";
+
+  const [users, setUsers] = useState<PublicPicUser[]>([]);
+  const [totalUsersCount, setTotalUsersCount] = useState<number | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<FriendlyError | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    void Promise.resolve().then(() => {
+      if (cancelled) return;
+      const cached = readDeviceCache<CachedLoginUsers>(
+        LOGIN_USERS_CACHE_KEY,
+        5 * 60 * 1000
+      );
+      if (cached) {
+        setUsers(cached.users);
+        setTotalUsersCount(cached.totalUsersCount);
+        setLoading(false);
+      }
+
+      fetch("/api/auth/users", { cache: "no-store" })
+        .then((res) => res.json())
+        .then((data) => {
+          if (cancelled) return;
+          if (!data.ok) {
+            setError(
+              data.error ?? {
+                title: "Gagal Memuat Daftar Akun",
+                reason: "Server belum merespons daftar PIC.",
+                action: "Coba muat ulang halaman.",
+              }
+            );
+            return;
+          }
+          const nextUsers = (data.users ?? []) as PublicPicUser[];
+          const nextTotal = Number(data.totalUsersCount ?? nextUsers.length);
+          setUsers(nextUsers);
+          setTotalUsersCount(nextTotal);
+          setError(null);
+          writeDeviceCache<CachedLoginUsers>(LOGIN_USERS_CACHE_KEY, {
+            users: nextUsers,
+            totalUsersCount: nextTotal,
+          });
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setError({
+              title: "Koneksi Terputus",
+              reason: "Tidak dapat menghubungi server backend Rust.",
+              action: "Pastikan server backend aktif lalu muat ulang halaman.",
+            });
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (loading && totalUsersCount === null) {
+    return <PageLoader variant="login" withHeaderSkeleton={false} />;
   }
 
-  const config = getSupabaseConfigStatus();
-  if (!config.configured) {
-    return (
-      <AlertBanner
-        variant="warning"
-        title="Pengaturan .env.local Belum Lengkap"
-        description={`Variabel ${config.missingVars.join(", ")} belum diisi.`}
-        actionHint="Salin .env.example menjadi .env.local, isi kredensial Supabase + AUTH_SECRET, lalu restart server."
-      />
-    );
-  }
-
-  let users: PublicPicUser[] = [];
-  let totalUsersCount = 0;
-
-  try {
-    const supabase = getSupabaseAdmin();
-    const { data, count, error } = await supabase
-      .from("users_pic")
-      .select("id, nama, role, is_active", { count: "exact" })
-      .order("nama", { ascending: true });
-
-    if (error) {
-      throw new Error(error.message);
-    }
-
-    totalUsersCount = count ?? (data?.length ?? 0);
-    users = (data ?? [])
-      .filter((u) => u.is_active)
-      .map((u) => ({
-        id: u.id,
-        nama: u.nama,
-        role: u.role as UserRole,
-      }));
-  } catch (error) {
-    const friendly = translateErrorToFriendly(error, "memuat daftar akun PIC");
+  if (error) {
     return (
       <AlertBanner
         variant="error"
-        title={friendly.title}
-        description={friendly.reason}
-        actionHint={friendly.action}
+        title={error.title}
+        description={error.reason}
+        actionHint={error.action}
       />
     );
   }
-
-  const safeRedirect =
-    resolvedParams.next && resolvedParams.next.startsWith("/")
-      ? resolvedParams.next
-      : "/";
 
   return (
     <div className="space-y-4">
@@ -95,7 +123,7 @@ async function LoginContent({ searchParams }: LoginPageProps) {
   );
 }
 
-export default function LoginPage(props: LoginPageProps) {
+export default function LoginPage() {
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-[#FFFDF5] px-4 py-10">
       <div className="w-full max-w-md space-y-5">
@@ -132,7 +160,7 @@ export default function LoginPage(props: LoginPageProps) {
                 <PageLoader variant="login" withHeaderSkeleton={false} />
               }
             >
-              <LoginContent searchParams={props.searchParams} />
+              <LoginContent />
             </Suspense>
           </CardContent>
         </Card>

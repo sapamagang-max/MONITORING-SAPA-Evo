@@ -1,93 +1,169 @@
-import { Suspense } from "react";
-import { redirect } from "next/navigation";
-import { connection } from "next/server";
+"use client";
+
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { MonitoringDashboard } from "@/components/dashboard/monitoring-dashboard";
-import { AppHeader } from "@/components/layout/app-header";
+import { useHoAuth } from "@/components/layout/ho-app-shell";
 import { AlertBanner } from "@/components/ui/alert-banner";
 import { PageLoader } from "@/components/ui/page-loader";
-import { getSession } from "@/lib/auth/session";
-import { getInitialDashboardData } from "@/lib/dashboard/queries";
-import { translateErrorToFriendly } from "@/lib/error-messages";
-import { getMyPicQuickProfile } from "@/lib/pic/profile";
+import { readDeviceCache, writeDeviceCache } from "@/lib/device-cache";
+import type { FriendlyError } from "@/lib/error-messages";
+import type {
+  GroupedDropdownOptions,
+  InitialDashboardData,
+  QuickPicProfile,
+} from "@/types/database";
 
-interface MonitoringPageProps {
-  searchParams: Promise<{ pic?: string; sla?: string; error?: string }>;
+interface MonitoringInitPayload {
+  tanggal: string;
+  dropdowns: GroupedDropdownOptions;
+  activePics: string[];
+  profile: QuickPicProfile | null;
 }
 
-async function MonitoringPageContent({ searchParams }: MonitoringPageProps) {
-  await connection();
-  const resolvedParams = await searchParams;
-  const session = await getSession();
+const MON_INIT_CACHE_TTL_MS = 5 * 60 * 1000;
 
-  if (!session) {
-    redirect("/login?reason=auth_required&next=/monitoring");
+function MonitoringPageContent() {
+  const { user, refreshAuth } = useHoAuth();
+  const searchParams = useSearchParams();
+
+  const urlPic = searchParams.get("pic")?.trim() || "";
+  const initialSla = searchParams.get("sla")?.trim() || "ALL";
+  const forbiddenNotice = searchParams.get("error") === "forbidden";
+
+  const [initPayload, setInitPayload] = useState<MonitoringInitPayload | null>(
+    null
+  );
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<FriendlyError | null>(null);
+
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    const cacheKey = `ho:mon_init:${user.userId}`;
+
+    void Promise.resolve().then(() => {
+      if (cancelled) return;
+      const cached = readDeviceCache<MonitoringInitPayload>(
+        cacheKey,
+        MON_INIT_CACHE_TTL_MS
+      );
+      if (cached) {
+        setInitPayload(cached);
+        setLoading(false);
+      }
+
+      fetch("/api/monitoring/init", { cache: "no-store" })
+        .then(async (res) => {
+          if (res.status === 401) {
+            await refreshAuth();
+            return null;
+          }
+          return res.json();
+        })
+        .then((data) => {
+          if (cancelled || !data) return;
+          if (!data.ok) {
+            setError(
+              data.error ?? {
+                title: "Gagal Memuat Monitoring",
+                reason: "Tidak dapat mengambil konfigurasi dropdown & PIC.",
+                action: "Muat ulang halaman.",
+              }
+            );
+            return;
+          }
+          const payload: MonitoringInitPayload = {
+            tanggal: data.tanggal,
+            dropdowns: data.dropdowns ?? {},
+            activePics: data.activePics ?? [],
+            profile: data.profile ?? null,
+          };
+          setInitPayload(payload);
+          setError(null);
+          writeDeviceCache<MonitoringInitPayload>(cacheKey, payload);
+        })
+        .catch(() => {
+          if (!cancelled && !cached) {
+            setError({
+              title: "Koneksi Terputus",
+              reason: "Gagal menghubungi server monitoring.",
+              action: "Cek koneksi lalu muat ulang halaman.",
+            });
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user, refreshAuth]);
+
+  if (!user || (loading && !initPayload)) {
+    return <PageLoader variant="monitoring" withHeaderSkeleton={false} />;
   }
 
-  const urlPic = resolvedParams.pic?.trim() || "";
-  const initialSla = resolvedParams.sla?.trim() || "ALL";
-
-  let profileData: Awaited<ReturnType<typeof getMyPicQuickProfile>> = null;
-  try {
-    profileData = await getMyPicQuickProfile(session.userId);
-  } catch {
-    // Gunakan default jika profil belum termuat
+  if (error && !initPayload) {
+    return (
+      <main className="mx-auto w-full max-w-7xl px-4 py-5 sm:px-6">
+        <AlertBanner
+          variant="error"
+          title={error.title}
+          description={error.reason}
+          actionHint={error.action}
+        />
+      </main>
+    );
   }
 
-  const initialViewMode = profileData?.preferensi.default_monitoring_view ?? "ac";
+  if (!initPayload) return null;
+
+  const profileData = initPayload.profile;
+  const initialViewMode = profileData?.preferensi?.default_monitoring_view ?? "ac";
+  const initialPageSize = profileData?.preferensi?.default_page_size ?? 25;
   const initialPic =
     urlPic ||
-    (profileData?.preferensi.auto_filter_my_pic ? session.nama : "ALL");
+    (profileData?.preferensi?.auto_filter_my_pic ? user.nama : "ALL");
 
-  let initialData: Awaited<ReturnType<typeof getInitialDashboardData>> | null =
-    null;
-  let loadError: ReturnType<typeof translateErrorToFriendly> | null = null;
-
-  try {
-    initialData = await getInitialDashboardData(initialPic, initialViewMode);
-  } catch (err) {
-    loadError = translateErrorToFriendly(err, "memuat halaman monitoring");
-  }
+  const initialData: InitialDashboardData = {
+    tanggal: initPayload.tanggal,
+    tickets: [],
+    totalCount: 0,
+    pageSize: initialPageSize,
+    totalPages: 1,
+    recap: [],
+    dropdowns: initPayload.dropdowns,
+    activePics: initPayload.activePics,
+  };
 
   return (
-    <>
-      <AppHeader
-        user={session}
-        activePath="/monitoring"
-        displayName={profileData?.nama_panggilan || undefined}
+    <main className="mx-auto w-full max-w-7xl px-4 py-5 sm:px-6">
+      <MonitoringDashboard
+        key={`${urlPic}:${initialSla}:${initPayload.tanggal}`}
+        initialData={initialData}
+        initialPicFilter={initialPic}
+        initialSlaFilter={initialSla}
+        initialViewMode={initialViewMode}
+        initialPageSize={initialPageSize}
+        picDisplayName={profileData?.nama_panggilan || undefined}
+        picOfficePhone={profileData?.no_kantor ?? null}
+        picSignature={profileData?.preferensi?.wa_signature ?? null}
+        forbiddenNotice={forbiddenNotice}
+        userName={user.nama}
       />
-      <main className="mx-auto w-full max-w-7xl px-4 py-5 sm:px-6">
-        {loadError ? (
-          <AlertBanner
-            variant="error"
-            title={loadError.title}
-            description={loadError.reason}
-            actionHint={loadError.action}
-          />
-        ) : initialData ? (
-          <MonitoringDashboard
-            initialData={initialData}
-            initialPicFilter={initialPic}
-            initialSlaFilter={initialSla}
-            initialViewMode={profileData?.preferensi.default_monitoring_view ?? "ac"}
-            initialPageSize={profileData?.preferensi.default_page_size ?? initialData.pageSize}
-            picDisplayName={profileData?.nama_panggilan || undefined}
-            picOfficePhone={profileData?.no_kantor ?? null}
-            picSignature={profileData?.preferensi.wa_signature ?? null}
-            forbiddenNotice={resolvedParams.error === "forbidden"}
-            userName={session.nama}
-          />
-        ) : null}
-      </main>
-    </>
+    </main>
   );
 }
 
-export default function MonitoringPage(props: MonitoringPageProps) {
+export default function MonitoringPage() {
   return (
-    <div className="min-h-screen bg-[#FFFDF5]">
-      <Suspense fallback={<PageLoader variant="monitoring" />}>
-        <MonitoringPageContent searchParams={props.searchParams} />
-      </Suspense>
-    </div>
+    <Suspense
+      fallback={<PageLoader variant="monitoring" withHeaderSkeleton={false} />}
+    >
+      <MonitoringPageContent />
+    </Suspense>
   );
 }

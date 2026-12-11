@@ -20,8 +20,11 @@ import {
 } from "lucide-react";
 import type {
   AcRecapRow,
+  InitialDashboardData,
+  MonitoringTicket,
+  PicRecapItem,
   StoreRecapRow,
-} from "@/app/api/monitoring/grouped/route";
+} from "@/types/database";
 import {
   FilterBar,
   type DashboardFilters,
@@ -40,7 +43,6 @@ import { AlertBanner } from "@/components/ui/alert-banner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { InfoPopup } from "@/components/ui/info-popup";
-import type { InitialDashboardData } from "@/lib/dashboard/queries";
 import {
   clearDeviceCacheByPrefix,
   readDeviceCache,
@@ -58,7 +60,6 @@ import {
   formatTanggalIndo,
   shiftDateWIB,
 } from "@/lib/utils";
-import type { MonitoringTicket, PicRecapItem } from "@/types/database";
 
 type MonitoringViewMode = "ac" | "store" | "shipment";
 
@@ -186,6 +187,7 @@ export function MonitoringDashboard({
     string | null
   >(null);
   const [yesterdayLoading, setYesterdayLoading] = useState(false);
+  const [yesterdayLoaded, setYesterdayLoaded] = useState(false);
 
   const hasMounted = useRef(false);
 
@@ -480,16 +482,35 @@ export function MonitoringDashboard({
         // Abaikan error minor saat cek data kemarin
       } finally {
         setYesterdayLoading(false);
+        setYesterdayLoaded(true);
       }
     },
     []
   );
 
+  // Fetch utama (hari terpilih) — tidak lagi memicu query kemarin saat awal buka!
   useEffect(() => {
     const delay = hasMounted.current && filters.q ? 350 : 0;
     hasMounted.current = true;
     const timer = setTimeout(() => {
       void fetchData(viewMode, filters, page, pageSize, hideSampaiTujuan);
+    }, delay);
+
+    return () => clearTimeout(timer);
+  }, [
+    viewMode,
+    filters,
+    page,
+    pageSize,
+    hideSampaiTujuan,
+    fetchData,
+  ]);
+
+  // Lazy-load Data Kemarin: hanya query saat panel "Data Kemarin" benar-benar dibuka
+  useEffect(() => {
+    if (!openYesterday) return;
+    const delay = filters.q ? 350 : 0;
+    const timer = setTimeout(() => {
       void fetchYesterdayData(
         viewMode,
         filters,
@@ -502,14 +523,13 @@ export function MonitoringDashboard({
 
     return () => clearTimeout(timer);
   }, [
+    openYesterday,
     viewMode,
     filters,
-    page,
     yesterdayPage,
     yesterdayDate,
     pageSize,
     hideSampaiTujuan,
-    fetchData,
     fetchYesterdayData,
   ]);
 
@@ -568,14 +588,16 @@ export function MonitoringDashboard({
     }
 
     void fetchData(viewMode, filters, page, pageSize, hideSampaiTujuan);
-    void fetchYesterdayData(
-      viewMode,
-      filters,
-      yesterdayDate,
-      yesterdayPage,
-      pageSize,
-      hideSampaiTujuan
-    );
+    if (openYesterday) {
+      void fetchYesterdayData(
+        viewMode,
+        filters,
+        yesterdayDate,
+        yesterdayPage,
+        pageSize,
+        hideSampaiTujuan
+      );
+    }
 
     setDrawerQueue((prev) => {
       if (!prev) return null;
@@ -806,6 +828,7 @@ export function MonitoringDashboard({
           sectionPendingGlobal: number;
           onPageChange: (nextPage: number) => void;
           isYesterday?: boolean;
+          sectionNotLoadedYet?: boolean;
         }) => {
           const secStart =
             cfg.sectionTotalCount === 0
@@ -1391,6 +1414,8 @@ export function MonitoringDashboard({
                   </span>
                   {cfg.sectionLoading ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin text-[#00529B]" />
+                  ) : cfg.sectionNotLoadedYet ? (
+                    <Badge variant="neutral">Klik untuk memuat</Badge>
                   ) : (
                     <>
                       <Badge variant="info">
@@ -1663,7 +1688,7 @@ export function MonitoringDashboard({
               onPageChange: (nextPage) => setPage(nextPage),
             })}
 
-            {(yesterdayTotalCount > 0 || yesterdayLoading) &&
+            {(!yesterdayLoaded || yesterdayTotalCount > 0 || yesterdayLoading || openYesterday) &&
               renderDaySection({
                 title: "Data Kemarin",
                 tanggal: yesterdayDate,
@@ -1680,6 +1705,7 @@ export function MonitoringDashboard({
                 sectionPendingGlobal: yesterdayPendingGlobal,
                 onPageChange: (nextPage) => setYesterdayPage(nextPage),
                 isYesterday: true,
+                sectionNotLoadedYet: !yesterdayLoaded && !yesterdayLoading,
               })}
           </div>
         );

@@ -3,6 +3,7 @@
 import { useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff, KeyRound, Loader2, LogIn, UserCheck } from "lucide-react";
+import { useHoAuth } from "@/components/layout/ho-app-shell";
 import { AlertBanner } from "@/components/ui/alert-banner";
 import { Button } from "@/components/ui/button";
 import type { FriendlyError } from "@/lib/error-messages";
@@ -21,6 +22,7 @@ interface LoginPinFormProps {
 
 export function LoginPinForm({ users, redirectTo = "/" }: LoginPinFormProps) {
   const router = useRouter();
+  const { refreshAuth } = useHoAuth();
   const [selectedUserId, setSelectedUserId] = useState<string>(
     users.length === 1 ? users[0].id : ""
   );
@@ -75,8 +77,8 @@ export function LoginPinForm({ users, redirectTo = "/" }: LoginPinFormProps) {
         return;
       }
 
-      router.push(redirectTo);
-      router.refresh();
+      await refreshAuth();
+      router.replace(redirectTo);
     } catch {
       setError({
         title: "Koneksi Terputus",

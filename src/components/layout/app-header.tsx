@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import type { SessionUser } from "@/lib/auth/session";
+import type { SessionUser } from "@/types/database";
 import { cn } from "@/lib/utils";
 
 export type AppActivePath = "/" | "/monitoring" | "/upload" | "/profil" | "/admin";
@@ -25,6 +25,7 @@ interface AppHeaderProps {
   activePath: AppActivePath;
   activeAdminTab?: string;
   displayName?: string;
+  onLogout?: () => Promise<void>;
 }
 
 export function AppHeader({
@@ -32,6 +33,7 @@ export function AppHeader({
   activePath,
   activeAdminTab,
   displayName,
+  onLogout,
 }: AppHeaderProps) {
   const router = useRouter();
   const [loggingOut, setLoggingOut] = useState(false);
@@ -39,10 +41,14 @@ export function AppHeader({
   async function handleLogout() {
     setLoggingOut(true);
     try {
-      await fetch("/api/auth/logout", { method: "POST" });
+      if (onLogout) {
+        await onLogout();
+      } else {
+        await fetch("/api/auth/logout", { method: "POST" });
+        router.replace("/login");
+      }
     } finally {
-      router.push("/login");
-      router.refresh();
+      setLoggingOut(false);
     }
   }
 

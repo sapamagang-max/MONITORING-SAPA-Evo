@@ -1,4 +1,4 @@
-import type { StoreGroupDetail } from "@/app/api/monitoring/group-detail/route";
+import type { StoreGroupDetail } from "@/types/database";
 import {
   formatJamColon,
   formatJamRange,

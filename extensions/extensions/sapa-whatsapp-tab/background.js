@@ -2,16 +2,21 @@ const ALLOWED_ORIGINS = new Set([
   'https://monitoring-sapa-evo.vercel.app',
   'https://timsapa.vercel.app',
 ])
-const ALLOWED_LOCAL_PORTS = new Set(['3000', '3001', '5173', '4173'])
+const ALLOWED_LOCAL_PORTS = new Set(['3000', '3001', '5173', '4173', '8080', '8081'])
 const SAPA_TAB_PATTERNS = [
+  'https://*.up.railway.app/*',
   'https://monitoring-sapa-evo.vercel.app/*',
   'https://timsapa.vercel.app/*',
   'http://localhost:3000/*',
   'http://localhost:3001/*',
+  'http://localhost:8080/*',
+  'http://localhost:8081/*',
   'http://localhost:5173/*',
   'http://localhost:4173/*',
   'http://127.0.0.1:3000/*',
   'http://127.0.0.1:3001/*',
+  'http://127.0.0.1:8080/*',
+  'http://127.0.0.1:8081/*',
   'http://127.0.0.1:5173/*',
   'http://127.0.0.1:4173/*',
 ]
@@ -20,6 +25,7 @@ const allowedSender = (raw) => {
   try {
     const url = new URL(raw)
     if (ALLOWED_ORIGINS.has(url.origin)) return true
+    if (url.protocol === 'https:' && url.hostname.endsWith('.up.railway.app')) return true
     return (
       url.protocol === 'http:' &&
       ['localhost', '127.0.0.1'].includes(url.hostname) &&

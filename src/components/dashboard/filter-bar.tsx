@@ -3,7 +3,7 @@
 import { RotateCcw, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { InfoTip } from "@/components/ui/info-tip";
-import { SLA_OPTIONS, STANDARD_HOURS } from "@/lib/dashboard/queries";
+import { SLA_OPTIONS, STANDARD_HOURS } from "@/lib/dashboard/constants";
 
 export type TicketSourceFilter =
   | "ALL"

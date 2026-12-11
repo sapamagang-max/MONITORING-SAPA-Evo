@@ -32,6 +32,11 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+!.env.example
+!backend-rust/.env.example
+
+# rust build artifacts
+/backend-rust/target/
 
 # vercel
 .vercel
