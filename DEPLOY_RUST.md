@@ -72,12 +72,14 @@ Pastikan semua perubahan terbaru di kedua folder sudah di-commit & di-push ke Gi
    PG_MIN_CONNECTIONS=1
    HO_AUTH_SECRET=isi_secret_ho_minimal_32_karakter_sama_seperti_dulu
    TEMPAD_AUTH_SECRET=isi_secret_tempad_minimal_32_karakter
-   CACHE_REFRESH_SECONDS=120
+   CACHE_REFRESH_SECONDS=300
+   STORE_REFRESH_SECONDS=1800
+   RAILWAY_CACHE_DIR=/data
    COOKIE_SECURE=true
    ```
+   > **Sangat Disarankan (0 Egress saat Restart/Redeploy):** Pasang **Railway Volume** pada service HO dengan Mount Path **`/data`**. Dengan `RAILWAY_CACHE_DIR=/data`, `master_toko` (21k+ toko) dan hari historis dipulihkan langsung dari disk Volume lalu cukup dicek header 32-byte ke Supabase!
 6. Masuk ke tab **Settings → Networking → Public Networking → Generate Domain**.
-   - Anda akan mendapatkan domain HTTPS, misalnya:
-     `https://sapa-ho-production.up.railway.app`
+   - Domain aktif saat ini: `https://monitoring-sapa-evo-production.up.railway.app`
 
 ---
 
@@ -93,13 +95,14 @@ Pastikan semua perubahan terbaru di kedua folder sudah di-commit & di-push ke Gi
    PG_MIN_CONNECTIONS=1
    HO_AUTH_SECRET=isi_secret_ho_minimal_32_karakter_sama_seperti_dulu
    TEMPAD_AUTH_SECRET=isi_secret_tempad_minimal_32_karakter
-   CACHE_REFRESH_SECONDS=120
+   CACHE_REFRESH_SECONDS=300
+   STORE_REFRESH_SECONDS=1800
+   RAILWAY_CACHE_DIR=/data
    COOKIE_SECURE=true
    ```
-   *(Catatan: `DATABASE_URL` menggunakan database Supabase yang sama persis dengan Service HO).*
+   *(Catatan: `DATABASE_URL` menggunakan database Supabase yang sama persis dengan Service HO. Pasang juga **Railway Volume** di `/data` agar `master_toko` 21k+ toko tidak perlu ditarik ulang tiap redeploy).*
 4. Masuk ke tab **Settings → Networking → Public Networking → Generate Domain**.
-   - Anda akan mendapatkan domain HTTPS kedua, misalnya:
-     `https://tempad-sapa-production.up.railway.app`
+   - Domain aktif saat ini: `https://tempad-sapa-production.up.railway.app`
 
 ---
 
@@ -124,7 +127,11 @@ Pastikan semua perubahan terbaru di kedua folder sudah di-commit & di-push ke Gi
 
 ## Tips Penting Saat Update Kode Rust di Masa Depan
 Jika Anda mengubah kode di `MONITORING-SAPA-Evo/backend-rust/src`, jalankan skrip sinkronisasi sebelum `git push` kedua repo:
-```bash
-cd MONITORING-SAPA-Evo
-./scripts/sync-rust-backend.sh
-```
+- **Windows (PowerShell):**
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File .\scripts\sync-rust-backend.ps1
+  ```
+- **macOS / Linux:**
+  ```bash
+  ./scripts/sync-rust-backend.sh
+  ```

@@ -201,7 +201,7 @@ export function FocusWorkspace({ user }: FocusWorkspaceProps) {
         if (opts?.fresh) params.set("fresh", "1");
 
         const res = await fetch(`/api/monitoring/focus?${params.toString()}`, {
-          cache: "no-store",
+          cache: "no-cache",
         });
         const data = await res.json();
         if (!res.ok || !data.ok) {
@@ -251,13 +251,26 @@ export function FocusWorkspace({ user }: FocusWorkspaceProps) {
   }, [fetchFocus]);
 
   useEffect(() => {
+    let debounceTimer: number | null = null;
     function onSse() {
-      if (document.visibilityState === "visible") {
-        void fetchFocus({ silent: true, fresh: false });
+      if (document.visibilityState !== "visible") return;
+      if (debounceTimer !== null) {
+        window.clearTimeout(debounceTimer);
       }
+      debounceTimer = window.setTimeout(() => {
+        debounceTimer = null;
+        if (document.visibilityState === "visible") {
+          void fetchFocus({ silent: true, fresh: false });
+        }
+      }, 350);
     }
     window.addEventListener("sapa:sse-update", onSse);
-    return () => window.removeEventListener("sapa:sse-update", onSse);
+    return () => {
+      window.removeEventListener("sapa:sse-update", onSse);
+      if (debounceTimer !== null) {
+        window.clearTimeout(debounceTimer);
+      }
+    };
   }, [fetchFocus]);
 
   async function saveRowPatch(

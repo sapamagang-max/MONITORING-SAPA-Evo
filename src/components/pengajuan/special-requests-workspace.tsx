@@ -321,7 +321,7 @@ export function SpecialRequestsWorkspace({
         }
 
         const res = await fetch(`/api/special-requests?${params.toString()}`, {
-          cache: "no-store",
+          cache: "no-cache",
           signal: ctrl.signal,
         });
         const data = await res.json();
@@ -364,24 +364,46 @@ export function SpecialRequestsWorkspace({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fetchData]);
 
-  // Dengarkan SSE global (dari HoAppShell) + fallback interval
+  // Dengarkan SSE global (dari HoAppShell) + fallback ringan hemat Egress (tanpa fresh=1!)
   useEffect(() => {
     if (!autoRefresh) return;
-    function onSseUpdate() {
-      if (document.visibilityState === "visible") {
-        void fetchData({ silent: true, fresh: false });
-      }
+    let sseConnected = false;
+    let debounceTimer: number | null = null;
+
+    function onSseStatus(ev: Event) {
+      sseConnected = Boolean((ev as CustomEvent<boolean>).detail);
     }
+
+    function onSseUpdate() {
+      sseConnected = true;
+      if (document.visibilityState !== "visible") return;
+      if (debounceTimer !== null) {
+        window.clearTimeout(debounceTimer);
+      }
+      debounceTimer = window.setTimeout(() => {
+        debounceTimer = null;
+        if (document.visibilityState === "visible") {
+          void fetchData({ silent: true, fresh: false });
+        }
+      }, 350);
+    }
+
+    window.addEventListener("sapa:sse-status", onSseStatus);
     window.addEventListener("sapa:sse-update", onSseUpdate);
 
+    // Fallback 2 menit (fresh: false -> pakai RAM cache + Smart Header Check + ETag 304) hanya jika SSE putus
     const interval = window.setInterval(() => {
-      if (document.visibilityState === "visible") {
-        void fetchData({ silent: true, fresh: true });
+      if (document.visibilityState === "visible" && !sseConnected) {
+        void fetchData({ silent: true, fresh: false });
       }
-    }, 30_000);
+    }, 120_000);
     return () => {
+      window.removeEventListener("sapa:sse-status", onSseStatus);
       window.removeEventListener("sapa:sse-update", onSseUpdate);
       window.clearInterval(interval);
+      if (debounceTimer !== null) {
+        window.clearTimeout(debounceTimer);
+      }
     };
   }, [autoRefresh, fetchData]);
 

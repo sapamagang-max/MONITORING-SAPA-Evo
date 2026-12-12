@@ -31,7 +31,10 @@ function HomeContent() {
     if (!user) return;
     let cancelled = false;
     const cacheKey = `ho:bento:${user.userId}`;
-    let pollCleanup: (() => void) | null = null;
+    let sseConnected = false;
+    let lastFetchAt = 0;
+    let sseDebounceTimer: number | null = null;
+    let cleanupListeners: (() => void) | null = null;
 
     void Promise.resolve().then(() => {
       if (cancelled) return;
@@ -46,7 +49,8 @@ function HomeContent() {
       }
 
       const fetchFresh = () => {
-        fetch("/api/home/bento", { cache: "no-store" })
+        lastFetchAt = Date.now();
+        fetch("/api/home/bento", { cache: "no-cache" })
           .then(async (res) => {
             if (res.status === 401) {
               await refreshAuth();
@@ -90,18 +94,59 @@ function HomeContent() {
           });
       };
 
-      fetchFresh();
-      const pollId = window.setInterval(() => {
-        if (document.visibilityState === "visible") {
+      const onSseStatus = (ev: Event) => {
+        sseConnected = Boolean((ev as CustomEvent<boolean>).detail);
+      };
+
+      const onSseUpdate = () => {
+        sseConnected = true;
+        if (document.visibilityState !== "visible") return;
+        if (sseDebounceTimer !== null) {
+          window.clearTimeout(sseDebounceTimer);
+        }
+        sseDebounceTimer = window.setTimeout(() => {
+          sseDebounceTimer = null;
+          if (!cancelled && document.visibilityState === "visible") {
+            fetchFresh();
+          }
+        }, 400);
+      };
+
+      const onVisibilityChange = () => {
+        if (
+          document.visibilityState === "visible" &&
+          Date.now() - lastFetchAt >= 60_000
+        ) {
           fetchFresh();
         }
-      }, 20_000);
-      pollCleanup = () => window.clearInterval(pollId);
+      };
+
+      fetchFresh();
+      window.addEventListener("sapa:sse-status", onSseStatus);
+      window.addEventListener("sapa:sse-update", onSseUpdate);
+      document.addEventListener("visibilitychange", onVisibilityChange);
+
+      // Fallback ringan (3 menit) HANYA jika SSE sedang terputus agar mode idle backoff server tetap efektif
+      const pollId = window.setInterval(() => {
+        if (document.visibilityState === "visible" && !sseConnected) {
+          fetchFresh();
+        }
+      }, 180_000);
+
+      cleanupListeners = () => {
+        window.removeEventListener("sapa:sse-status", onSseStatus);
+        window.removeEventListener("sapa:sse-update", onSseUpdate);
+        document.removeEventListener("visibilitychange", onVisibilityChange);
+        window.clearInterval(pollId);
+        if (sseDebounceTimer !== null) {
+          window.clearTimeout(sseDebounceTimer);
+        }
+      };
     });
 
     return () => {
       cancelled = true;
-      pollCleanup?.();
+      cleanupListeners?.();
     };
   }, [user, refreshAuth]);
 

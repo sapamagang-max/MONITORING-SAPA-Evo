@@ -330,7 +330,7 @@ export function MonitoringDashboard({
             : `/api/monitoring/grouped?mode=${viewMode}&${params.toString()}`;
 
         const res = await fetch(endpoint, {
-          cache: "no-store",
+          cache: "no-cache",
           signal: ctrl.signal,
         });
         const data = await res.json();
@@ -388,24 +388,35 @@ export function MonitoringDashboard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fetchData]);
 
-  // Real-time Server-Sent Events (SSE) terpusat dari HoAppShell — Zero Polling!
+  // Real-time Server-Sent Events (SSE) terpusat dari HoAppShell — Zero Polling + Debounce!
   useEffect(() => {
     const syncSseInit = window.setTimeout(() => setSseConnected(true), 500);
+    let sseDebounce: number | null = null;
     function onSseStatus(ev: Event) {
       const custom = ev as CustomEvent<boolean>;
       setSseConnected(Boolean(custom.detail));
     }
     function onSseUpdate() {
       setSseConnected(true);
-      if (document.visibilityState === "visible") {
-        void fetchData({ silent: true, fresh: false });
-        setGroupRefreshTrigger((n) => n + 1);
+      if (document.visibilityState !== "visible") return;
+      if (sseDebounce !== null) {
+        window.clearTimeout(sseDebounce);
       }
+      sseDebounce = window.setTimeout(() => {
+        sseDebounce = null;
+        if (document.visibilityState === "visible") {
+          void fetchData({ silent: true, fresh: false });
+          setGroupRefreshTrigger((n) => n + 1);
+        }
+      }, 350);
     }
     window.addEventListener("sapa:sse-status", onSseStatus);
     window.addEventListener("sapa:sse-update", onSseUpdate);
     return () => {
       window.clearTimeout(syncSseInit);
+      if (sseDebounce !== null) {
+        window.clearTimeout(sseDebounce);
+      }
       window.removeEventListener("sapa:sse-status", onSseStatus);
       window.removeEventListener("sapa:sse-update", onSseUpdate);
     };
