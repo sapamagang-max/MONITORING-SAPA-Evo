@@ -134,7 +134,7 @@ function AdminPageContent() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-6xl space-y-6 px-4 py-6 sm:px-6">
+    <main className="w-full space-y-5 px-3 py-4 sm:px-5 lg:px-6">
       <h1 className="text-xl font-black uppercase tracking-tight text-zinc-900 sm:text-2xl">
         Panel Super Admin
       </h1>

@@ -32,6 +32,7 @@ import {
   getCurrentHourWIB,
   getTodayDateWIB,
 } from "@/lib/utils";
+import type { TodayUploadSchedule } from "@/types/database";
 
 const QUICK_HOURS = [
   "07.00",
@@ -49,6 +50,8 @@ const BATCH_SIZE = 800;
 interface TicketsUploaderProps {
   cabangPicMap: Record<string, string>;
   masterTokoCount: number;
+  todaySchedule?: TodayUploadSchedule | null;
+  currentUserName?: string;
 }
 
 interface UploadSummary {
@@ -147,6 +150,8 @@ function getSummaryMeta(summary: UploadSummary) {
 export function TicketsUploader({
   cabangPicMap,
   masterTokoCount,
+  todaySchedule = null,
+  currentUserName = "",
 }: TicketsUploaderProps) {
   const [todayDate] = useState<string>(() => getTodayDateWIB());
   const [autoJam] = useState<string>(() => getCurrentHourWIB());
@@ -242,6 +247,10 @@ export function TicketsUploader({
 
     const rows = parseResult.rows;
     const totalBatches = Math.ceil(rows.length / BATCH_SIZE);
+    const uploadSessionId =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `upl-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
     let totalInserted = 0;
     let totalUpdated = 0;
@@ -273,6 +282,7 @@ export function TicketsUploader({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             jam: activeJam,
+            uploadSessionId,
             isLastBatch,
             rows: batch,
           }),
@@ -337,6 +347,46 @@ export function TicketsUploader({
 
   return (
     <div className="space-y-3.5">
+      {todaySchedule && (todaySchedule.pagiPic || todaySchedule.siangPic) ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-zinc-900 bg-[#FFFDF5] px-3.5 py-2.5 shadow-[2px_2px_0px_#18181B]">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-zinc-800">
+            <span className="rounded-md border border-zinc-900 bg-[#FFD100] px-2 py-0.5 text-[10px] font-black uppercase text-zinc-900">
+              Piket Upload Hari Ini
+            </span>
+            <span>
+              Shift Pagi (07:00–16:00):{" "}
+              <strong
+                className={
+                  todaySchedule.pagiPic?.toUpperCase() ===
+                  currentUserName.toUpperCase()
+                    ? "text-[#00529B] underline"
+                    : "text-zinc-900"
+                }
+              >
+                {todaySchedule.pagiPic || "-"}
+              </strong>
+            </span>
+            <span className="text-zinc-400">•</span>
+            <span>
+              Shift Siang (17:00–21:00):{" "}
+              <strong
+                className={
+                  todaySchedule.siangPic?.toUpperCase() ===
+                  currentUserName.toUpperCase()
+                    ? "text-[#00529B] underline"
+                    : "text-zinc-900"
+                }
+              >
+                {todaySchedule.siangPic || "-"}
+              </strong>
+            </span>
+          </div>
+          <span className="text-[11px] font-extrabold text-emerald-800">
+            Setiap upload otomatis tercatat di Audit Jadwal PIC
+          </span>
+        </div>
+      ) : null}
+
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant={masterTokoCount > 0 ? "success" : "warning"}>

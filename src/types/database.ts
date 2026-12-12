@@ -398,3 +398,120 @@ export interface TempadSubmissionLog {
   submitted_kendala: string | null;
   created_at: string;
 }
+
+export interface TodayUploadSchedule {
+  tanggal: string;
+  pagiPic: string | null;
+  pagiKategori: string | null;
+  siangPic: string | null;
+  siangKategori: string | null;
+}
+
+export interface UploadScheduleMember {
+  id: string;
+  userId: string | null;
+  nama: string;
+  kategori: "PIC" | "MAGANG" | string;
+  activeFrom: string;
+  inactiveFrom: string | null;
+  isActive: boolean;
+  urutan: number;
+}
+
+export interface DailyShiftAuditRow {
+  tanggal: string;
+  dayNum: number;
+  dayShort: string;
+  isToday: boolean;
+  isFuture: boolean;
+  isWeekend: boolean;
+  pagiPic: string | null;
+  pagiKategori: string | null;
+  pagiCatatan: string | null;
+  pagiStatus: string;
+  pagiElapsed: boolean;
+  pagiUploadCount: number;
+  pagiOtherCount: number;
+  pagiJams: string[];
+  pagiUploaders: string[];
+  pagiRows: number;
+  siangPic: string | null;
+  siangKategori: string | null;
+  siangCatatan: string | null;
+  siangStatus: string;
+  siangElapsed: boolean;
+  siangUploadCount: number;
+  siangOtherCount: number;
+  siangJams: string[];
+  siangUploaders: string[];
+  siangRows: number;
+  ticketJams: string[];
+}
+
+export interface PicComplianceRow {
+  nama: string;
+  kategori: "PIC" | "MAGANG" | string;
+  isActive: boolean;
+  activeFrom: string | null;
+  inactiveFrom: string | null;
+  jadwalPagiBulan: number;
+  jadwalSiangBulan: number;
+  jadwalTotalBulan: number;
+  jadwalElapsed: number;
+  terlaksanaCount: number;
+  lengkapCount: number;
+  minimCount: number;
+  kelewatCount: number;
+  totalUploadSesuai: number;
+  totalUploadBantu: number;
+  totalRowsUploaded: number;
+  compliancePct: number;
+  rating: string;
+  ratingLabel: string;
+}
+
+export interface UploadActivityLogItem {
+  id: number;
+  tanggal: string;
+  jam: string;
+  shiftCode: "PAGI" | "SIANG" | string;
+  uploadedBy: string;
+  totalRows: number;
+  insertedCount: number;
+  updatedCount: number;
+  unchangedCount: number;
+  dsCount: number;
+  regCount: number;
+  createdAt: string;
+}
+
+export interface UploadSchedulePayload {
+  ok: boolean;
+  month: string;
+  startDate: string;
+  endDate: string;
+  todayWib: string;
+  currentHourWib: string;
+  members: UploadScheduleMember[];
+  registeredUsers: Array<{ id: string; nama: string; role: string }>;
+  dailyRows: DailyShiftAuditRow[];
+  complianceByPic: PicComplianceRow[];
+  activityLogs: UploadActivityLogItem[];
+  todaySummary: {
+    pagiPic: string | null;
+    pagiKategori: string | null;
+    pagiStatus: string | null;
+    pagiUploadCount: number;
+    siangPic: string | null;
+    siangKategori: string | null;
+    siangStatus: string | null;
+    siangUploadCount: number;
+  };
+  summary: {
+    totalElapsedShifts: number;
+    totalPatuhShifts: number;
+    totalMissedShifts: number;
+    totalUploadsInMonth: number;
+    activeMemberCount: number;
+  };
+}

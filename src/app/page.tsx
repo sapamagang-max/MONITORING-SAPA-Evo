@@ -110,7 +110,7 @@ function HomeContent() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-7xl px-4 py-5 sm:px-6">
+    <main className="w-full px-3 py-4 sm:px-5 lg:px-6">
       {error && !summary ? (
         <AlertBanner
           variant="error"

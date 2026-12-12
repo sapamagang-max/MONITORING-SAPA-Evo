@@ -1,23 +1,35 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useHoAuth } from "@/components/layout/ho-app-shell";
 import { AlertBanner } from "@/components/ui/alert-banner";
 import { PageLoader } from "@/components/ui/page-loader";
 import { UploadWorkspace } from "@/components/upload/upload-workspace";
 import { readDeviceCache, writeDeviceCache } from "@/lib/device-cache";
 import type { FriendlyError } from "@/lib/error-messages";
+import type { TodayUploadSchedule } from "@/types/database";
 
 interface UploadInitPayload {
   cabangPicMap: Record<string, string>;
   masterTokoCount: number;
+  todaySchedule: TodayUploadSchedule | null;
 }
 
-const UPLOAD_CACHE_KEY = "ho:upload_init_v1";
-const UPLOAD_CACHE_TTL_MS = 5 * 60 * 1000;
+const UPLOAD_CACHE_KEY = "ho:upload_init_v2";
+const UPLOAD_CACHE_TTL_MS = 3 * 60 * 1000;
 
-export default function UploadPage() {
+function UploadPageContent() {
   const { user, refreshAuth } = useHoAuth();
+  const searchParams = useSearchParams();
+  const rawTab = searchParams.get("tab") ?? "tickets";
+  const initialTab =
+    rawTab === "schedule"
+      ? "schedule"
+      : rawTab === "contacts"
+        ? "contacts"
+        : "tickets";
+
   const [data, setData] = useState<UploadInitPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<FriendlyError | null>(null);
@@ -60,6 +72,7 @@ export default function UploadPage() {
           const payload: UploadInitPayload = {
             cabangPicMap: resData.cabangPicMap ?? {},
             masterTokoCount: Number(resData.masterTokoCount ?? 0),
+            todaySchedule: resData.todaySchedule ?? null,
           };
           setData(payload);
           setError(null);
@@ -89,9 +102,9 @@ export default function UploadPage() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-5xl space-y-6 px-4 py-6 sm:px-6">
-      <h1 className="text-xl font-black uppercase tracking-tight text-zinc-900 sm:text-2xl">
-        Upload Data Monitoring &amp; Kontak AC/AM
+    <main className="w-full space-y-5 px-3 py-4 sm:px-5 lg:px-6">
+      <h1 className="text-lg font-black uppercase tracking-tight text-zinc-900 sm:text-xl">
+        Upload Data Monitoring, Jadwal Piket PIC &amp; Kontak AC/AM
       </h1>
 
       {error && !data ? (
@@ -103,11 +116,23 @@ export default function UploadPage() {
         />
       ) : data ? (
         <UploadWorkspace
+          key={initialTab}
           userRole={user.role}
+          currentUserName={user.nama}
           cabangPicMap={data.cabangPicMap}
           masterTokoCount={data.masterTokoCount}
+          todaySchedule={data.todaySchedule}
+          initialTab={initialTab}
         />
       ) : null}
     </main>
+  );
+}
+
+export default function UploadPage() {
+  return (
+    <Suspense fallback={<PageLoader variant="upload" withHeaderSkeleton={false} />}>
+      <UploadPageContent />
+    </Suspense>
   );
 }

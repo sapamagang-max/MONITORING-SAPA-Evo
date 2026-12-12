@@ -362,6 +362,12 @@ export function PicBentoGrid({
                 Upload Data
               </Button>
             </Link>
+            <Link href="/upload/?tab=schedule" prefetch={false}>
+              <Button variant="outline" size="sm">
+                <Clock className="h-3.5 w-3.5" />
+                Jadwal Upload PIC
+              </Button>
+            </Link>
             {userRole === "super_admin" ? (
               <Link href="/admin/?tab=branches" prefetch={false}>
                 <Button variant="outline" size="sm">

@@ -119,7 +119,7 @@ export function PageLoader({
       {/* Header Skeleton yang langsung matching AppHeader */}
       {withHeaderSkeleton ? (
         <div className="border-b-2 border-zinc-900 bg-white">
-          <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
+          <div className="flex w-full items-center justify-between gap-4 px-3 py-3 sm:px-5 lg:px-6">
             <div className="flex items-center gap-3">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
@@ -151,7 +151,7 @@ export function PageLoader({
         </div>
       ) : null}
 
-      <div className="mx-auto w-full max-w-7xl space-y-6 px-4 py-6 sm:px-6">
+      <div className="w-full space-y-6 px-3 py-4 sm:px-5 lg:px-6">
         {/* Kartu Animasi Utama Neo-Brutalism */}
         <div className="mx-auto max-w-xl rounded-2xl border-2 border-zinc-900 bg-white p-5 shadow-[5px_5px_0px_#18181B]">
           <div className="flex items-start gap-4">

@@ -389,7 +389,7 @@ export function FocusWorkspace({ user }: FocusWorkspaceProps) {
 
   if (!kodeToko && !namaAc) {
     return (
-      <main className="mx-auto w-full max-w-5xl px-4 py-8">
+      <main className="w-full px-3 py-4 sm:px-5 lg:px-6">
         <AlertBanner
           variant="warning"
           title="Belum Ada Toko atau AC yang Dipilih"

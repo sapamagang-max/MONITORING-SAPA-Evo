@@ -110,18 +110,9 @@ export function AppHeader({
     },
   ];
 
-  const isFullWidth = activePath === "/monitoring";
-
   return (
     <header className="sticky top-0 z-30 border-b-2 border-zinc-900 bg-white">
-      <div
-        className={cn(
-          "mx-auto flex flex-wrap items-center justify-between gap-3 py-3",
-          isFullWidth
-            ? "w-full px-3 sm:px-5 lg:px-6"
-            : "max-w-7xl px-4 sm:px-6",
-        )}
-      >
+      <div className="flex w-full flex-wrap items-center justify-between gap-3 px-3 py-3 sm:px-5 lg:px-6">
         <div className="flex flex-wrap items-center gap-4 sm:gap-6">
           <Link href="/" prefetch={false} className="flex items-center gap-2.5">
             {/* eslint-disable-next-line @next/next/no-img-element */}
