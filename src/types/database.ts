@@ -468,6 +468,7 @@ export interface PicComplianceRow {
   compliancePct: number;
   rating: string;
   ratingLabel: string;
+  regionLabel?: string | null;
 }
 
 export interface UploadActivityLogItem {
