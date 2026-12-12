@@ -1,34 +1,27 @@
 import type { DailyShiftAuditRow } from "@/types/database";
 
-export interface ScheduleMatrixMemberRow {
+export interface ScheduleCalendarMemberSummary {
   nama: string;
   kategori: string;
-  regionLabel: string;
-  isActive: boolean;
-  activeFrom: string | null;
-  inactiveFrom: string | null;
+  pagiCount: number;
+  siangCount: number;
 }
 
-export interface ScheduleMatrixExportInput {
+export interface ScheduleCalendarExportInput {
   month: string;
   dailyRows: DailyShiftAuditRow[];
-  members: ScheduleMatrixMemberRow[];
+  highlightPic?: string | null;
 }
 
-export type ScheduleCellCode = "P7" | "S13" | "L" | "-";
-
-export function getScheduleCellCode(
-  member: ScheduleMatrixMemberRow,
-  day: DailyShiftAuditRow
-): ScheduleCellCode {
-  const upper = member.nama.trim().toUpperCase();
-  if (day.pagiPic?.trim().toUpperCase() === upper) return "P7";
-  if (day.siangPic?.trim().toUpperCase() === upper) return "S13";
-  if (member.activeFrom && day.tanggal < member.activeFrom) return "-";
-  if (member.inactiveFrom && day.tanggal >= member.inactiveFrom) return "-";
-  if (!member.isActive && !member.inactiveFrom) return "-";
-  return "L";
-}
+const WEEKDAY_HEADERS = [
+  "SENIN",
+  "SELASA",
+  "RABU",
+  "KAMIS",
+  "JUMAT",
+  "SABTU",
+  "MINGGU",
+] as const;
 
 function formatMonthTitleIndo(ym: string): string {
   const [yStr, mStr] = ym.split("-");
@@ -43,92 +36,133 @@ function formatMonthTitleIndo(ym: string): string {
   }).format(d);
 }
 
-function shortDayIndo2(dayShort: string): string {
-  switch (dayShort.trim().toUpperCase()) {
-    case "SEN":
-      return "SN";
-    case "SEL":
-      return "SL";
-    case "RAB":
-      return "RB";
-    case "KAM":
-      return "KM";
-    case "JUM":
-      return "JM";
-    case "SAB":
-      return "SB";
-    case "MIN":
-      return "MG";
-    default:
-      return dayShort.slice(0, 2).toUpperCase();
-  }
+/**
+ * Returns 0 for Monday (Senin) ... 6 for Sunday (Minggu).
+ */
+export function getMondayFirstWeekdayIndex(dateStr: string): number {
+  const [yStr, mStr, dStr] = dateStr.split("-");
+  const y = Number(yStr);
+  const m = Number(mStr);
+  const d = Number(dStr);
+  if (!y || !m || !d) return 0;
+  const jsDay = new Date(Date.UTC(y, m - 1, d)).getUTCDay(); // 0=Sun..6=Sat
+  return (jsDay + 6) % 7;
 }
 
-function drawCell(
+export function buildCalendarWeeks(
+  dailyRows: DailyShiftAuditRow[]
+): Array<Array<DailyShiftAuditRow | null>> {
+  if (dailyRows.length === 0) return [];
+  const firstOffset = getMondayFirstWeekdayIndex(dailyRows[0].tanggal);
+  const cells: Array<DailyShiftAuditRow | null> = [];
+  for (let i = 0; i < firstOffset; i += 1) {
+    cells.push(null);
+  }
+  for (const row of dailyRows) {
+    cells.push(row);
+  }
+  while (cells.length % 7 !== 0) {
+    cells.push(null);
+  }
+
+  const weeks: Array<Array<DailyShiftAuditRow | null>> = [];
+  for (let i = 0; i < cells.length; i += 7) {
+    weeks.push(cells.slice(i, i + 7));
+  }
+  return weeks;
+}
+
+function drawRoundedRect(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
   w: number,
   h: number,
-  bg: string,
-  text: string,
-  fg: string,
-  font: string,
-  borderColor = "#94A3B8",
-  align: "center" | "left" = "center"
+  r: number
 ) {
-  ctx.fillStyle = bg;
-  ctx.fillRect(x, y, w, h);
-  ctx.strokeStyle = borderColor;
-  ctx.lineWidth = 1;
-  ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
-
-  if (!text) return;
-  ctx.fillStyle = fg;
-  ctx.font = font;
-  ctx.textBaseline = "middle";
-  if (align === "left") {
-    ctx.textAlign = "left";
-    ctx.fillText(text, x + 8, y + h / 2, w - 14);
-  } else {
-    ctx.textAlign = "center";
-    ctx.fillText(text, x + w / 2, y + h / 2, w - 4);
-  }
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + w, y, x + w, y + h, radius);
+  ctx.arcTo(x + w, y + h, x, y + h, radius);
+  ctx.arcTo(x, y + h, x, y, radius);
+  ctx.arcTo(x, y, x + w, y, radius);
+  ctx.closePath();
 }
 
-export async function renderScheduleMatrixPngBlob(
-  input: ScheduleMatrixExportInput
+function summarizePicsFromDailyRows(
+  dailyRows: DailyShiftAuditRow[]
+): Array<{ nama: string; pagi: number; siang: number; total: number }> {
+  const map = new Map<string, { pagi: number; siang: number }>();
+  for (const day of dailyRows) {
+    if (day.pagiPic?.trim()) {
+      const k = day.pagiPic.trim().toUpperCase();
+      const cur = map.get(k) ?? { pagi: 0, siang: 0 };
+      cur.pagi += 1;
+      map.set(k, cur);
+    }
+    if (day.siangPic?.trim()) {
+      const k = day.siangPic.trim().toUpperCase();
+      const cur = map.get(k) ?? { pagi: 0, siang: 0 };
+      cur.siang += 1;
+      map.set(k, cur);
+    }
+  }
+  return Array.from(map.entries())
+    .map(([nama, c]) => ({
+      nama,
+      pagi: c.pagi,
+      siang: c.siang,
+      total: c.pagi + c.siang,
+    }))
+    .sort((a, b) => a.nama.localeCompare(b.nama));
+}
+
+export async function renderScheduleCalendarPngBlob(
+  input: ScheduleCalendarExportInput
 ): Promise<Blob> {
-  const { month, dailyRows, members } = input;
-  const dayCount = dailyRows.length;
+  const { month, dailyRows, highlightPic } = input;
+  const weeks = buildCalendarWeeks(dailyRows);
+  const weekCount = Math.max(weeks.length, 1);
+  const picTotals = summarizePicsFromDailyRows(dailyRows);
+  const highlightUpper =
+    highlightPic && highlightPic !== "ALL"
+      ? highlightPic.trim().toUpperCase()
+      : null;
 
-  const pad = 16;
-  const regW = 68;
-  const nameW = 132;
-  const leftSummaryW = regW + nameW; // 200px (juga dipakai label baris ringkasan bawah)
-  const dayW = 34;
-  const totW = 66;
-  const rowH = 26;
-  const headerTopH = 26;
-  const headerDayH = 22;
-  const headerDowH = 22;
-  const footerH = 26;
-
-  const totalDaysW = dayCount * dayW;
-  const rightTotalsW = totW * 4;
-  const tableW = leftSummaryW + totalDaysW + rightTotalsW;
-  const summaryRowsCount = 4; // Pagi, Siang, Masuk, Libur
-  const bodyRowsCount = Math.max(members.length, 1);
-  const tableH =
-    headerTopH +
-    headerDayH +
-    headerDowH +
-    bodyRowsCount * rowH +
-    summaryRowsCount * rowH;
-
-  const width = tableW + pad * 2;
-  const height = tableH + pad * 2 + footerH;
+  // Ultra-HD 4:3-ish calendar canvas (logical 1680px * scale 2 = 3360px wide!)
+  // Aspect ratio stays WhatsApp-friendly so mobile WhatsApp compression preserves crisp text.
   const scale = 2;
+  const padX = 36;
+  const padY = 32;
+  const colGap = 12;
+  const rowGap = 12;
+  const cellW = 220;
+  const cellH = 148;
+  const gridW = cellW * 7 + colGap * 6; // 1612px
+  const width = gridW + padX * 2; // 1684px
+
+  const headerH = 112;
+  const weekdayBarH = 44;
+  const gridH = weekCount * cellH + (weekCount - 1) * rowGap;
+
+  // Footer chips layout calculation (5 chips per row)
+  const chipsPerRow = 5;
+  const summaryRows =
+    picTotals.length > 0 ? Math.ceil(picTotals.length / chipsPerRow) : 0;
+  const summarySectionH =
+    summaryRows > 0 ? 44 + summaryRows * 44 + 16 : 36;
+
+  const height =
+    padY +
+    headerH +
+    18 +
+    weekdayBarH +
+    12 +
+    gridH +
+    24 +
+    summarySectionH +
+    padY;
 
   const canvas = document.createElement("canvas");
   canvas.width = width * scale;
@@ -140,324 +174,330 @@ export async function renderScheduleMatrixPngBlob(
   }
 
   ctx.scale(scale, scale);
-  ctx.fillStyle = "#FFFFFF";
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+
+  // Clean soft canvas background
+  ctx.fillStyle = "#F8FAFC";
   ctx.fillRect(0, 0, width, height);
 
-  const fontBold = '700 11px "Segoe UI", system-ui, -apple-system, sans-serif';
-  const fontHeavy = '800 11px "Segoe UI", system-ui, -apple-system, sans-serif';
-  const fontSmallBold =
-    '700 10px "Segoe UI", system-ui, -apple-system, sans-serif';
-  const fontTitle = '800 13px "Segoe UI", system-ui, -apple-system, sans-serif';
+  const fontFamily = '"Segoe UI", "Inter", system-ui, -apple-system, sans-serif';
 
-  const startX = pad;
-  const startY = pad;
+  // 1. Header Card
+  drawRoundedRect(ctx, padX, padY, gridW, headerH, 20);
+  ctx.fillStyle = "#0F172A";
+  ctx.fill();
 
-  // Row 0: Judul Pojok Kiri + Banner Bulan + Header Total Kanan
-  drawCell(
-    ctx,
-    startX,
-    startY,
-    leftSummaryW,
-    headerTopH,
-    "#FFFDF5",
-    "JADWAL PIKET UPLOAD SAPA",
-    "#18181B",
-    fontBold,
-    "#334155"
-  );
-  drawCell(
-    ctx,
-    startX + leftSummaryW,
-    startY,
-    totalDaysW,
-    headerTopH,
-    "#B91C1C",
-    formatMonthTitleIndo(month).toUpperCase(),
-    "#FFFFFF",
-    fontTitle,
-    "#7F1D1D"
+  // Accent bar on left of header
+  drawRoundedRect(ctx, padX + 20, padY + 22, 8, headerH - 44, 4);
+  ctx.fillStyle = "#FFD100";
+  ctx.fill();
+
+  // Title & Month
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#94A3B8";
+  ctx.font = `700 15px ${fontFamily}`;
+  ctx.fillText(
+    "HO MONITORING SAPA  •  JADWAL PIKET HARIAN (2 SHIFT)",
+    padX + 44,
+    padY + 34
   );
 
-  // Header Total Kanan (span 3 baris header = 70px)
-  const rightStartX = startX + leftSummaryW + totalDaysW;
-  const rightHeaders = [
-    { label: "Total Pagi (P7)", bg: "#DBEAFE", fg: "#1E3A8A" },
-    { label: "Total Siang (S13)", bg: "#FFEDD5", fg: "#9A3412" },
-    { label: "Total Libur (L)", bg: "#4D7C0F", fg: "#FFFFFF" },
-    { label: "Total Masuk", bg: "#6D28D9", fg: "#FFFFFF" },
-  ];
-  const fullHeaderH = headerTopH + headerDayH + headerDowH;
-  rightHeaders.forEach((rh, idx) => {
-    const rx = rightStartX + idx * totW;
-    ctx.fillStyle = rh.bg;
-    ctx.fillRect(rx, startY, totW, fullHeaderH);
-    ctx.strokeStyle = "#334155";
-    ctx.lineWidth = 1;
-    ctx.strokeRect(rx + 0.5, startY + 0.5, totW - 1, fullHeaderH - 1);
+  ctx.fillStyle = "#FFFFFF";
+  ctx.font = `800 32px ${fontFamily}`;
+  const titleText = `JADWAL UPLOAD DATA — ${formatMonthTitleIndo(month).toUpperCase()}`;
+  ctx.fillText(titleText, padX + 44, padY + 74, gridW - 520);
 
-    ctx.fillStyle = rh.fg;
-    ctx.font = fontSmallBold;
+  // Legend pills on right side of header
+  const legendY = padY + 34;
+  const pillH = 44;
+
+  // Pagi legend
+  const pagiLegendW = 210;
+  const siangLegendW = 220;
+  const siangLegendX = padX + gridW - 24 - siangLegendW;
+  const pagiLegendX = siangLegendX - 14 - pagiLegendW;
+
+  drawRoundedRect(ctx, pagiLegendX, legendY, pagiLegendW, pillH, 12);
+  ctx.fillStyle = "#DBEAFE";
+  ctx.fill();
+  drawRoundedRect(ctx, pagiLegendX + 10, legendY + 9, 28, 26, 7);
+  ctx.fillStyle = "#1D4ED8";
+  ctx.fill();
+  ctx.fillStyle = "#FFFFFF";
+  ctx.font = `800 15px ${fontFamily}`;
+  ctx.textAlign = "center";
+  ctx.fillText("P", pagiLegendX + 24, legendY + 23);
+  ctx.fillStyle = "#0F172A";
+  ctx.font = `800 15px ${fontFamily}`;
+  ctx.textAlign = "left";
+  ctx.fillText("PAGI (07–16 WIB)", pagiLegendX + 48, legendY + 23);
+
+  // Siang legend
+  drawRoundedRect(ctx, siangLegendX, legendY, siangLegendW, pillH, 12);
+  ctx.fillStyle = "#FFEDD5";
+  ctx.fill();
+  drawRoundedRect(ctx, siangLegendX + 10, legendY + 9, 28, 26, 7);
+  ctx.fillStyle = "#C2410C";
+  ctx.fill();
+  ctx.fillStyle = "#FFFFFF";
+  ctx.font = `800 15px ${fontFamily}`;
+  ctx.textAlign = "center";
+  ctx.fillText("S", siangLegendX + 24, legendY + 23);
+  ctx.fillStyle = "#0F172A";
+  ctx.font = `800 15px ${fontFamily}`;
+  ctx.textAlign = "left";
+  ctx.fillText("SIANG (17–21 WIB)", siangLegendX + 48, legendY + 23);
+
+  // 2. Weekday Headers
+  const weekdayY = padY + headerH + 18;
+  WEEKDAY_HEADERS.forEach((dayName, colIdx) => {
+    const cx = padX + colIdx * (cellW + colGap);
+    const isWeekend = colIdx >= 5;
+    drawRoundedRect(ctx, cx, weekdayY, cellW, weekdayBarH, 12);
+    ctx.fillStyle = isWeekend ? "#B91C1C" : "#1E293B";
+    ctx.fill();
+
+    ctx.fillStyle = "#FFFFFF";
+    ctx.font = `800 16px ${fontFamily}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    const words = rh.label.split(" ");
-    if (words.length >= 3) {
-      const line1 = words.slice(0, 2).join(" ");
-      const line2 = words.slice(2).join(" ");
-      ctx.fillText(line1, rx + totW / 2, startY + fullHeaderH / 2 - 8, totW - 6);
-      ctx.fillText(line2, rx + totW / 2, startY + fullHeaderH / 2 + 8, totW - 6);
-    } else {
-      ctx.fillText(rh.label, rx + totW / 2, startY + fullHeaderH / 2, totW - 6);
-    }
+    ctx.fillText(dayName, cx + cellW / 2, weekdayY + weekdayBarH / 2 + 1);
   });
 
-  // Row 1 & Row 2 Left: Regional & Nama PIC
-  const row1Y = startY + headerTopH;
-  const row2Y = row1Y + headerDayH;
-  drawCell(
-    ctx,
-    startX,
-    row1Y,
-    regW,
-    headerDayH + headerDowH,
-    "#B91C1C",
-    "Regional",
-    "#FFFFFF",
-    fontBold,
-    "#7F1D1D"
-  );
-  drawCell(
-    ctx,
-    startX + regW,
-    row1Y,
-    nameW,
-    headerDayH + headerDowH,
-    "#B91C1C",
-    "Nama PIC",
-    "#FFFFFF",
-    fontBold,
-    "#7F1D1D"
-  );
+  // 3. Calendar Grid Cells
+  const gridStartY = weekdayY + weekdayBarH + 12;
 
-  // Day Headers (1..N + Hari)
-  dailyRows.forEach((day, dIdx) => {
-    const dx = startX + leftSummaryW + dIdx * dayW;
-    drawCell(
-      ctx,
-      dx,
-      row1Y,
-      dayW,
-      headerDayH,
-      day.isToday ? "#FFD100" : "#B91C1C",
-      String(day.dayNum),
-      day.isToday ? "#18181B" : "#FFFFFF",
-      fontHeavy,
-      "#7F1D1D"
-    );
-    drawCell(
-      ctx,
-      dx,
-      row2Y,
-      dayW,
-      headerDowH,
-      day.isWeekend ? "#DC2626" : "#09090B",
-      shortDayIndo2(day.dayShort),
-      "#FFFFFF",
-      fontSmallBold,
-      "#334155"
-    );
+  weeks.forEach((week, wIdx) => {
+    const cy = gridStartY + wIdx * (cellH + rowGap);
+
+    week.forEach((day, colIdx) => {
+      const cx = padX + colIdx * (cellW + colGap);
+
+      if (!day) {
+        drawRoundedRect(ctx, cx, cy, cellW, cellH, 14);
+        ctx.fillStyle = "#F1F5F9";
+        ctx.fill();
+        ctx.strokeStyle = "#E2E8F0";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        return;
+      }
+
+      const pagiName = day.pagiPic?.trim().toUpperCase() || "";
+      const siangName = day.siangPic?.trim().toUpperCase() || "";
+      const isPagiHighlighted = Boolean(
+        highlightUpper && pagiName === highlightUpper
+      );
+      const isSiangHighlighted = Boolean(
+        highlightUpper && siangName === highlightUpper
+      );
+      const isDayHighlighted = isPagiHighlighted || isSiangHighlighted;
+      const isDimmed = Boolean(highlightUpper && !isDayHighlighted);
+
+      // Card background & border
+      drawRoundedRect(ctx, cx, cy, cellW, cellH, 14);
+      if (isDayHighlighted) {
+        ctx.fillStyle = "#FEFCE8";
+      } else if (day.isToday) {
+        ctx.fillStyle = "#FFFBEB";
+      } else if (day.isWeekend) {
+        ctx.fillStyle = "#FFF5F5";
+      } else {
+        ctx.fillStyle = "#FFFFFF";
+      }
+      ctx.fill();
+
+      ctx.lineWidth = isDayHighlighted || day.isToday ? 3 : 1.5;
+      ctx.strokeStyle = isDayHighlighted
+        ? "#0284C7"
+        : day.isToday
+          ? "#EAB308"
+          : day.isWeekend
+            ? "#FECACA"
+            : "#CBD5E1";
+      ctx.stroke();
+
+      ctx.save();
+      if (isDimmed) {
+        ctx.globalAlpha = 0.32;
+      }
+
+      // Date number top-left
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = day.isWeekend ? "#DC2626" : "#0F172A";
+      ctx.font = `900 24px ${fontFamily}`;
+      ctx.fillText(String(day.dayNum), cx + 14, cy + 25);
+
+      // Badge HARI INI or weekend tag top-right
+      if (day.isToday) {
+        drawRoundedRect(ctx, cx + cellW - 86, cy + 12, 74, 24, 8);
+        ctx.fillStyle = "#FFD100";
+        ctx.fill();
+        ctx.fillStyle = "#0F172A";
+        ctx.font = `800 11px ${fontFamily}`;
+        ctx.textAlign = "center";
+        ctx.fillText("HARI INI", cx + cellW - 49, cy + 24);
+      } else if (isDayHighlighted) {
+        drawRoundedRect(ctx, cx + cellW - 82, cy + 12, 70, 24, 8);
+        ctx.fillStyle = "#0284C7";
+        ctx.fill();
+        ctx.fillStyle = "#FFFFFF";
+        ctx.font = `800 11px ${fontFamily}`;
+        ctx.textAlign = "center";
+        ctx.fillText("JADWAL", cx + cellW - 47, cy + 24);
+      }
+
+      // Shift Pagi Pill
+      const shiftX = cx + 12;
+      const shiftW = cellW - 24;
+      const shiftH = 40;
+      const pagiY = cy + 48;
+
+      drawRoundedRect(ctx, shiftX, pagiY, shiftW, shiftH, 10);
+      ctx.fillStyle = isPagiHighlighted
+        ? "#1D4ED8"
+        : pagiName
+          ? "#DBEAFE"
+          : "#F1F5F9";
+      ctx.fill();
+      if (isPagiHighlighted) {
+        ctx.strokeStyle = "#1E3A8A";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+
+      // P badge
+      drawRoundedRect(ctx, shiftX + 7, pagiY + 7, 26, 26, 7);
+      ctx.fillStyle = isPagiHighlighted
+        ? "#FFFFFF"
+        : pagiName
+          ? "#1D4ED8"
+          : "#94A3B8";
+      ctx.fill();
+      ctx.fillStyle = isPagiHighlighted ? "#1D4ED8" : "#FFFFFF";
+      ctx.font = `900 14px ${fontFamily}`;
+      ctx.textAlign = "center";
+      ctx.fillText("P", shiftX + 20, pagiY + 21);
+
+      ctx.textAlign = "left";
+      ctx.fillStyle = isPagiHighlighted
+        ? "#FFFFFF"
+        : pagiName
+          ? "#0F172A"
+          : "#94A3B8";
+      ctx.font = `800 17px ${fontFamily}`;
+      ctx.fillText(
+        pagiName || "—",
+        shiftX + 42,
+        pagiY + 21,
+        shiftW - 50
+      );
+
+      // Shift Siang Pill
+      const siangY = pagiY + shiftH + 8;
+      drawRoundedRect(ctx, shiftX, siangY, shiftW, shiftH, 10);
+      ctx.fillStyle = isSiangHighlighted
+        ? "#C2410C"
+        : siangName
+          ? "#FFEDD5"
+          : "#F1F5F9";
+      ctx.fill();
+      if (isSiangHighlighted) {
+        ctx.strokeStyle = "#9A3412";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+
+      // S badge
+      drawRoundedRect(ctx, shiftX + 7, siangY + 7, 26, 26, 7);
+      ctx.fillStyle = isSiangHighlighted
+        ? "#FFFFFF"
+        : siangName
+          ? "#C2410C"
+          : "#94A3B8";
+      ctx.fill();
+      ctx.fillStyle = isSiangHighlighted ? "#C2410C" : "#FFFFFF";
+      ctx.font = `900 14px ${fontFamily}`;
+      ctx.textAlign = "center";
+      ctx.fillText("S", shiftX + 20, siangY + 21);
+
+      ctx.textAlign = "left";
+      ctx.fillStyle = isSiangHighlighted
+        ? "#FFFFFF"
+        : siangName
+          ? "#0F172A"
+          : "#94A3B8";
+      ctx.font = `800 17px ${fontFamily}`;
+      ctx.fillText(
+        siangName || "—",
+        shiftX + 42,
+        siangY + 21,
+        shiftW - 50
+      );
+
+      ctx.restore();
+    });
   });
 
-  // Member Rows
-  const bodyStartY = startY + fullHeaderH;
-  const pagiCounts = new Array<number>(dayCount).fill(0);
-  const siangCounts = new Array<number>(dayCount).fill(0);
-  const liburCounts = new Array<number>(dayCount).fill(0);
+  // 4. Summary Footer: Total Piket per PIC
+  const footerY = gridStartY + gridH + 24;
+  drawRoundedRect(ctx, padX, footerY, gridW, summarySectionH, 16);
+  ctx.fillStyle = "#FFFFFF";
+  ctx.fill();
+  ctx.strokeStyle = "#CBD5E1";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
 
-  if (members.length === 0) {
-    drawCell(
-      ctx,
-      startX,
-      bodyStartY,
-      tableW,
-      rowH,
-      "#FAFAFA",
-      "Belum ada peserta piket pada bulan ini.",
-      "#71717A",
-      fontBold
-    );
-  } else {
-    members.forEach((m, rIdx) => {
-      const ry = bodyStartY + rIdx * rowH;
-      drawCell(
-        ctx,
-        startX,
-        ry,
-        regW,
-        rowH,
-        "#FFFFFF",
-        m.regionLabel || m.kategori,
-        "#18181B",
-        fontSmallBold,
-        "#CBD5E1"
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#334155";
+  ctx.font = `800 14px ${fontFamily}`;
+  const footerTitle = highlightUpper
+    ? `REKAP TOTAL PIKET BULAN INI  •  SOROTAN: ${highlightUpper}`
+    : "REKAP TOTAL PIKET UPLOAD PER PIC BULAN INI";
+  ctx.fillText(footerTitle, padX + 20, footerY + 24);
+
+  if (picTotals.length > 0) {
+    const chipGap = 12;
+    const innerW = gridW - 40;
+    const chipW = (innerW - chipGap * (chipsPerRow - 1)) / chipsPerRow;
+    const chipH = 34;
+
+    picTotals.forEach((item, idx) => {
+      const r = Math.floor(idx / chipsPerRow);
+      const c = idx % chipsPerRow;
+      const x = padX + 20 + c * (chipW + chipGap);
+      const y = footerY + 44 + r * (chipH + 10);
+      const isHl = highlightUpper === item.nama;
+
+      drawRoundedRect(ctx, x, y, chipW, chipH, 9);
+      ctx.fillStyle = isHl ? "#0284C7" : "#F1F5F9";
+      ctx.fill();
+
+      ctx.textAlign = "left";
+      ctx.fillStyle = isHl ? "#FFFFFF" : "#0F172A";
+      ctx.font = `800 14px ${fontFamily}`;
+      ctx.fillText(item.nama, x + 12, y + chipH / 2 + 1, chipW - 118);
+
+      ctx.textAlign = "right";
+      ctx.fillStyle = isHl ? "#E0F2FE" : "#334155";
+      ctx.font = `700 13px ${fontFamily}`;
+      ctx.fillText(
+        `${item.pagi}P · ${item.siang}S (${item.total}x)`,
+        x + chipW - 12,
+        y + chipH / 2 + 1
       );
-      drawCell(
-        ctx,
-        startX + regW,
-        ry,
-        nameW,
-        rowH,
-        "#FFFFFF",
-        m.nama,
-        "#09090B",
-        fontBold,
-        "#CBD5E1",
-        "left"
-      );
-
-      let cntPagi = 0;
-      let cntSiang = 0;
-      let cntLibur = 0;
-
-      dailyRows.forEach((day, dIdx) => {
-        const dx = startX + leftSummaryW + dIdx * dayW;
-        const code = getScheduleCellCode(m, day);
-        let bg = "#F4F4F5";
-        let fg = "#A1A1AA";
-
-        if (code === "P7") {
-          bg = "#DBEAFE";
-          fg = "#1E3A8A";
-          cntPagi += 1;
-          pagiCounts[dIdx] += 1;
-        } else if (code === "S13") {
-          bg = "#FFEDD5";
-          fg = "#9A3412";
-          cntSiang += 1;
-          siangCounts[dIdx] += 1;
-        } else if (code === "L") {
-          bg = "#558B2F";
-          fg = "#FFFFFF";
-          cntLibur += 1;
-          liburCounts[dIdx] += 1;
-        }
-
-        drawCell(ctx, dx, ry, dayW, rowH, bg, code, fg, fontHeavy, "#CBD5E1");
-      });
-
-      const masuk = cntPagi + cntSiang;
-      const totals = [cntPagi, cntSiang, cntLibur, masuk];
-      totals.forEach((val, tIdx) => {
-        drawCell(
-          ctx,
-          rightStartX + tIdx * totW,
-          ry,
-          totW,
-          rowH,
-          tIdx === 3 ? "#F5F3FF" : "#FFFFFF",
-          String(val),
-          tIdx === 3 ? "#5B21B6" : "#0F172A",
-          fontHeavy,
-          "#CBD5E1"
-        );
-      });
     });
   }
 
-  // Bottom Summary Rows
-  const sumStartY = bodyStartY + bodyRowsCount * rowH;
-  const summaryRows = [
-    {
-      label: "Jumlah Shift Pagi (P7)",
-      values: pagiCounts,
-      rowBg: "#EFF6FF",
-      zeroBg: "#FECACA",
-      zeroFg: "#991B1B",
-    },
-    {
-      label: "Jumlah Shift Siang (S13)",
-      values: siangCounts,
-      rowBg: "#FFF7ED",
-      zeroBg: "#FECACA",
-      zeroFg: "#991B1B",
-    },
-    {
-      label: "Jumlah Personel Masuk",
-      values: pagiCounts.map((p, i) => p + siangCounts[i]),
-      rowBg: "#F8FAFC",
-      zeroBg: "#FECACA",
-      zeroFg: "#991B1B",
-    },
-    {
-      label: "Jumlah Libur (L)",
-      values: liburCounts,
-      rowBg: "#F1F5F9",
-      zeroBg: "#F1F5F9",
-      zeroFg: "#334155",
-    },
-  ];
-
-  summaryRows.forEach((sr, sIdx) => {
-    const sy = sumStartY + sIdx * rowH;
-    drawCell(
-      ctx,
-      startX,
-      sy,
-      leftSummaryW,
-      rowH,
-      "#E2E8F0",
-      sr.label,
-      "#0F172A",
-      fontSmallBold,
-      "#94A3B8"
-    );
-    sr.values.forEach((v, dIdx) => {
-      const dx = startX + leftSummaryW + dIdx * dayW;
-      const isZero = v === 0;
-      drawCell(
-        ctx,
-        dx,
-        sy,
-        dayW,
-        rowH,
-        isZero ? sr.zeroBg : sr.rowBg,
-        String(v),
-        isZero ? sr.zeroFg : "#0F172A",
-        fontBold,
-        "#CBD5E1"
-      );
-    });
-    const sumTotal = sr.values.reduce((acc, v) => acc + v, 0);
-    drawCell(
-      ctx,
-      rightStartX,
-      sy,
-      rightTotalsW,
-      rowH,
-      sIdx === 2 ? "#EDE9FE" : "#F8FAFC",
-      sIdx === 3 ? `Total: ${sumTotal}` : `${sumTotal} shift`,
-      "#334155",
-      fontSmallBold,
-      "#CBD5E1"
-    );
-  });
-
-  // Footer legend
-  const footerY = sumStartY + summaryRowsCount * rowH + 6;
-  ctx.fillStyle = "#475569";
-  ctx.font = fontSmallBold;
-  ctx.textAlign = "left";
-  ctx.textBaseline = "middle";
-  ctx.fillText(
-    "Keterangan: P7 = Shift Pagi (07:00–16:00 WIB)  |  S13 = Shift Siang (17:00–21:00 WIB)  |  L = Libur Shift Upload  |  HO SAPA Monitoring",
-    startX,
-    footerY + 10
-  );
-
-  return new Promise<Blob>((resolve, reject) => {
+  return await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(
       (blob) => {
         if (blob) resolve(blob);
-        else reject(new Error("Gagal merender gambar jadwal."));
+        else reject(new Error("Gagal membuat file PNG jadwal."));
       },
       "image/png",
       1
@@ -465,42 +505,44 @@ export async function renderScheduleMatrixPngBlob(
   });
 }
 
-function triggerBlobDownload(blob: Blob, fileName: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = fileName;
-  a.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-export async function copyScheduleMatrixAsImage(
-  input: ScheduleMatrixExportInput
+export async function copyScheduleCalendarAsImage(
+  input: ScheduleCalendarExportInput
 ): Promise<"copied" | "downloaded"> {
-  const blob = await renderScheduleMatrixPngBlob(input);
-  const canCopyImage =
-    typeof navigator !== "undefined" &&
-    Boolean(navigator.clipboard?.write) &&
-    typeof ClipboardItem !== "undefined";
+  const blob = await renderScheduleCalendarPngBlob(input);
 
-  if (canCopyImage) {
+  if (
+    typeof navigator !== "undefined" &&
+    navigator.clipboard &&
+    typeof ClipboardItem !== "undefined"
+  ) {
     try {
       await navigator.clipboard.write([
         new ClipboardItem({ "image/png": blob }),
       ]);
       return "copied";
     } catch {
-      // Fallback otomatis ke download PNG jika clipboard diblokir browser
+      // Fall back to direct PNG download if browser blocks ClipboardItem
     }
   }
 
-  triggerBlobDownload(blob, `Jadwal-Piket-Upload-SAPA-${input.month}.png`);
+  triggerPngDownload(blob, `Jadwal-Upload-SAPA-${input.month}.png`);
   return "downloaded";
 }
 
-export async function downloadScheduleMatrixAsImage(
-  input: ScheduleMatrixExportInput
+export async function downloadScheduleCalendarAsImage(
+  input: ScheduleCalendarExportInput
 ): Promise<void> {
-  const blob = await renderScheduleMatrixPngBlob(input);
-  triggerBlobDownload(blob, `Jadwal-Piket-Upload-SAPA-${input.month}.png`);
+  const blob = await renderScheduleCalendarPngBlob(input);
+  triggerPngDownload(blob, `Jadwal-Upload-SAPA-${input.month}.png`);
+}
+
+function triggerPngDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

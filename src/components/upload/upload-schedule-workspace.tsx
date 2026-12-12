@@ -19,6 +19,9 @@ import {
   Plus,
   RefreshCw,
   Sparkles,
+  Star,
+  Sun,
+  Sunset,
   Trash2,
   UserMinus,
   UserPlus,
@@ -30,14 +33,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { FriendlyError } from "@/lib/error-messages";
 import {
-  copyScheduleMatrixAsImage,
-  downloadScheduleMatrixAsImage,
-  getScheduleCellCode,
-  type ScheduleMatrixMemberRow,
+  buildCalendarWeeks,
+  copyScheduleCalendarAsImage,
+  downloadScheduleCalendarAsImage,
 } from "@/lib/schedule-image-export";
 import { formatTanggalIndo, getTodayDateWIB } from "@/lib/utils";
 import type {
-  PicComplianceRow,
   UploadActivityLogItem,
   UploadScheduleMember,
   UploadSchedulePayload,
@@ -57,11 +58,15 @@ interface DragPayload {
   picNama: string;
 }
 
-interface ActiveCellPopover {
-  memberNama: string;
-  tanggal: string;
-  code: "P7" | "S13" | "L" | "-";
-}
+const WEEKDAY_LABELS = [
+  { short: "Senin", weekend: false },
+  { short: "Selasa", weekend: false },
+  { short: "Rabu", weekend: false },
+  { short: "Kamis", weekend: false },
+  { short: "Jumat", weekend: false },
+  { short: "Sabtu", weekend: true },
+  { short: "Minggu", weekend: true },
+] as const;
 
 function currentMonthWib(): string {
   return getTodayDateWIB().slice(0, 7);
@@ -86,27 +91,6 @@ function formatMonthTitleIndo(ym: string): string {
     year: "numeric",
     timeZone: "UTC",
   }).format(new Date(Date.UTC(y, m - 1, 1)));
-}
-
-function shortDayIndo2(dayShort: string): string {
-  switch (dayShort.trim().toUpperCase()) {
-    case "SEN":
-      return "SN";
-    case "SEL":
-      return "SL";
-    case "RAB":
-      return "RB";
-    case "KAM":
-      return "KM";
-    case "JUM":
-      return "JM";
-    case "SAB":
-      return "SB";
-    case "MIN":
-      return "MG";
-    default:
-      return dayShort.slice(0, 2).toUpperCase();
-  }
 }
 
 function formatWibTimestamp(iso: string): string {
@@ -221,11 +205,20 @@ function ratingMeta(rating: string): {
   }
 }
 
+function shiftStatusDot(status: string): string | null {
+  if (status === "PATUH" || status === "SUDAH_UPDATE") return "bg-emerald-500";
+  if (status === "KELEWAT") return "bg-[#E31E24]";
+  if (status === "MINIM") return "bg-amber-500";
+  if (status === "DIGANTIKAN") return "bg-purple-600";
+  return null;
+}
+
 export function UploadScheduleWorkspace({
   userRole,
   currentUserName,
 }: UploadScheduleWorkspaceProps) {
   const isAdmin = userRole === "super_admin";
+  const currentUserUpper = currentUserName.trim().toUpperCase();
 
   const [month, setMonth] = useState<string>(() => currentMonthWib());
   const [payload, setPayload] = useState<UploadSchedulePayload | null>(null);
@@ -241,28 +234,24 @@ export function UploadScheduleWorkspace({
   const sheetContainerRef = useRef<HTMLDivElement | null>(null);
   const [fullHeight, setFullHeight] = useState<number | null>(null);
 
-  // Modal Detail Riwayat Update PIC per Tanggal (klik tanggal)
+  // Modal Detail Riwayat Update PIC per Tanggal
   const [selectedDetailDate, setSelectedDetailDate] = useState<string | null>(
     null
   );
 
-  // Popover cepat edit sel Spreadsheet (khusus Admin)
-  const [cellPopover, setCellPopover] = useState<ActiveCellPopover | null>(
-    null
-  );
-
-  // Salin / Unduh Gambar Jadwal
+  // Salin / Unduh Gambar HD Jadwal
   const [copyingImage, setCopyingImage] = useState(false);
   const [copiedImageDone, setCopiedImageDone] = useState(false);
 
-  // Toggle Panel Kelola Roster (ringkas, tertutup secara default agar tak makan tempat)
+  // Admin Collapsible Panels
   const [showRosterPanel, setShowRosterPanel] = useState(false);
+  const [showGenerateBox, setShowGenerateBox] = useState(false);
 
-  // Drag & Drop tukar jadwal
+  // Admin Drag & Drop tukar jadwal antar shift
   const [draggingSlot, setDraggingSlot] = useState<DragPayload | null>(null);
   const [dragOverTarget, setDragOverTarget] = useState<string | null>(null);
 
-  // Form Tambah PIC / Anak Magang tengah bulan
+  // Form Tambah PIC / Anak Magang
   const [showAddMember, setShowAddMember] = useState(false);
   const [newNama, setNewNama] = useState("");
   const [newUserId, setNewUserId] = useState("");
@@ -281,8 +270,7 @@ export function UploadScheduleWorkspace({
   const [deactivateClearFuture, setDeactivateClearFuture] = useState(true);
   const [deactivateRebalance, setDeactivateRebalance] = useState(true);
 
-  // Panel Generate Jadwal Adil
-  const [showGenerateBox, setShowGenerateBox] = useState(false);
+  // Generate Jadwal Adil
   const [genFromDate, setGenFromDate] = useState<string>(() =>
     getTodayDateWIB()
   );
@@ -340,14 +328,13 @@ export function UploadScheduleWorkspace({
       const el = sheetContainerRef.current;
       if (!el) return;
       const top = el.getBoundingClientRect().top;
-      setFullHeight(Math.max(380, Math.floor(window.innerHeight - top - 16)));
+      setFullHeight(Math.max(420, Math.floor(window.innerHeight - top - 16)));
     }
     const raf = window.requestAnimationFrame(measure);
     window.addEventListener("resize", measure);
     function onEsc(e: KeyboardEvent) {
       if (e.key === "Escape") {
-        if (cellPopover) setCellPopover(null);
-        else if (selectedDetailDate) setSelectedDetailDate(null);
+        if (selectedDetailDate) setSelectedDetailDate(null);
         else setIsFullMode(false);
       }
     }
@@ -357,19 +344,7 @@ export function UploadScheduleWorkspace({
       window.removeEventListener("resize", measure);
       window.removeEventListener("keydown", onEsc);
     };
-  }, [isFullMode, cellPopover, selectedDetailDate]);
-
-  useEffect(() => {
-    if (!cellPopover) return;
-    function closeOutside(e: MouseEvent) {
-      const el = e.target as HTMLElement | null;
-      if (!el?.closest("[data-schedule-popover]")) {
-        setCellPopover(null);
-      }
-    }
-    document.addEventListener("mousedown", closeOutside);
-    return () => document.removeEventListener("mousedown", closeOutside);
-  }, [cellPopover]);
+  }, [isFullMode, selectedDetailDate]);
 
   const members = useMemo(() => payload?.members ?? [], [payload]);
   const dailyRows = useMemo(() => payload?.dailyRows ?? [], [payload]);
@@ -379,61 +354,10 @@ export function UploadScheduleWorkspace({
   );
   const activityLogs = useMemo(() => payload?.activityLogs ?? [], [payload]);
 
-  const complianceByName = useMemo(() => {
-    const map = new Map<string, PicComplianceRow>();
-    for (const c of complianceRows) {
-      map.set(c.nama.toUpperCase(), c);
-    }
-    return map;
-  }, [complianceRows]);
-
-  const matrixMembers = useMemo<ScheduleMatrixMemberRow[]>(() => {
-    const seen = new Set<string>();
-    const list: ScheduleMatrixMemberRow[] = [];
-
-    for (const m of members) {
-      const key = m.nama.trim().toUpperCase();
-      seen.add(key);
-      const comp = complianceByName.get(key);
-      list.push({
-        nama: key,
-        kategori: m.kategori,
-        regionLabel:
-          comp?.regionLabel || (m.kategori === "MAGANG" ? "MAGANG" : "HO"),
-        isActive: m.isActive,
-        activeFrom: m.activeFrom,
-        inactiveFrom: m.inactiveFrom,
-      });
-    }
-
-    for (const c of complianceRows) {
-      const key = c.nama.trim().toUpperCase();
-      if (seen.has(key)) continue;
-      seen.add(key);
-      list.push({
-        nama: key,
-        kategori: c.kategori,
-        regionLabel:
-          c.regionLabel || (c.kategori === "MAGANG" ? "MAGANG" : "HO"),
-        isActive: c.isActive,
-        activeFrom: c.activeFrom,
-        inactiveFrom: c.inactiveFrom,
-      });
-    }
-
-    list.sort((a, b) => {
-      if (a.isActive !== b.isActive) return a.isActive ? -1 : 1;
-      const rCmp = a.regionLabel.localeCompare(b.regionLabel);
-      if (rCmp !== 0) return rCmp;
-      return a.nama.localeCompare(b.nama);
-    });
-    return list;
-  }, [members, complianceRows, complianceByName]);
-
-  const displayedMatrixMembers = useMemo(() => {
-    if (filterPic === "ALL") return matrixMembers;
-    return matrixMembers.filter((m) => m.nama.toUpperCase() === filterPic);
-  }, [matrixMembers, filterPic]);
+  const calendarWeeks = useMemo(
+    () => buildCalendarWeeks(dailyRows),
+    [dailyRows]
+  );
 
   const logsByDate = useMemo(() => {
     const map = new Map<string, UploadActivityLogItem[]>();
@@ -445,38 +369,90 @@ export function UploadScheduleWorkspace({
     return map;
   }, [activityLogs]);
 
-  const dailySummaryStats = useMemo(() => {
-    const pagiCounts: number[] = [];
-    const siangCounts: number[] = [];
-    const masukCounts: number[] = [];
-    const liburCounts: number[] = [];
-    const uploadCounts: number[] = [];
+  // Ringkasan cepat tiap PIC untuk pil "Sorot Jadwal Saya"
+  const picQuickStats = useMemo(() => {
+    const map = new Map<
+      string,
+      { nama: string; pagi: number; siang: number; total: number }
+    >();
 
-    for (const day of dailyRows) {
-      let p = 0;
-      let s = 0;
-      let l = 0;
-      for (const m of displayedMatrixMembers) {
-        const code = getScheduleCellCode(m, day);
-        if (code === "P7") p += 1;
-        else if (code === "S13") s += 1;
-        else if (code === "L") l += 1;
+    for (const m of members) {
+      const k = m.nama.trim().toUpperCase();
+      if (!k) continue;
+      if (!map.has(k)) {
+        map.set(k, { nama: k, pagi: 0, siang: 0, total: 0 });
       }
-      pagiCounts.push(p);
-      siangCounts.push(s);
-      masukCounts.push(p + s);
-      liburCounts.push(l);
-      uploadCounts.push((logsByDate.get(day.tanggal) ?? []).length);
     }
 
-    return {
-      pagiCounts,
-      siangCounts,
-      masukCounts,
-      liburCounts,
-      uploadCounts,
-    };
-  }, [dailyRows, displayedMatrixMembers, logsByDate]);
+    for (const d of dailyRows) {
+      if (d.pagiPic?.trim()) {
+        const k = d.pagiPic.trim().toUpperCase();
+        const cur = map.get(k) ?? { nama: k, pagi: 0, siang: 0, total: 0 };
+        cur.pagi += 1;
+        cur.total += 1;
+        map.set(k, cur);
+      }
+      if (d.siangPic?.trim()) {
+        const k = d.siangPic.trim().toUpperCase();
+        const cur = map.get(k) ?? { nama: k, pagi: 0, siang: 0, total: 0 };
+        cur.siang += 1;
+        cur.total += 1;
+        map.set(k, cur);
+      }
+    }
+
+    return Array.from(map.values())
+      .filter((x) => x.total > 0 || x.nama === currentUserUpper)
+      .sort((a, b) => {
+        if (a.nama === currentUserUpper) return -1;
+        if (b.nama === currentUserUpper) return 1;
+        return a.nama.localeCompare(b.nama);
+      });
+  }, [members, dailyRows, currentUserUpper]);
+
+  const hasMyScheduleOption = useMemo(
+    () =>
+      Boolean(currentUserUpper) &&
+      picQuickStats.some((p) => p.nama === currentUserUpper),
+    [picQuickStats, currentUserUpper]
+  );
+
+  // Daftar tanggal spesifik saat user memilih 1 PIC ("Jadwal Saya" atau nama PIC lain)
+  const focusedPicShifts = useMemo(() => {
+    if (filterPic === "ALL") return [];
+    const target = filterPic.trim().toUpperCase();
+    const list: Array<{
+      tanggal: string;
+      dayNum: number;
+      dayShort: string;
+      shift: "PAGI" | "SIANG";
+      isToday: boolean;
+      status: string;
+    }> = [];
+    for (const d of dailyRows) {
+      if (d.pagiPic?.trim().toUpperCase() === target) {
+        list.push({
+          tanggal: d.tanggal,
+          dayNum: d.dayNum,
+          dayShort: d.dayShort,
+          shift: "PAGI",
+          isToday: d.isToday,
+          status: d.pagiStatus,
+        });
+      }
+      if (d.siangPic?.trim().toUpperCase() === target) {
+        list.push({
+          tanggal: d.tanggal,
+          dayNum: d.dayNum,
+          dayShort: d.dayShort,
+          shift: "SIANG",
+          isToday: d.isToday,
+          status: d.siangStatus,
+        });
+      }
+    }
+    return list;
+  }, [dailyRows, filterPic]);
 
   const selectedDayRow = useMemo(
     () =>
@@ -516,7 +492,6 @@ export function UploadScheduleWorkspace({
     if (!isAdmin) return;
     setError(null);
     setNotice(null);
-    setCellPopover(null);
     const key = `${tanggal}:${shiftCode}`;
     setBusyKey(key);
     try {
@@ -547,8 +522,8 @@ export function UploadScheduleWorkspace({
       }
       setNotice(
         picNama
-          ? `Jadwal ${tanggal} (${shiftCode === "PAGI" ? "P7 Pagi" : "S13 Siang"}) diatur ke ${picNama}.`
-          : `Slot ${tanggal} (${shiftCode}) dikosongkan (Libur).`
+          ? `Jadwal ${tanggal} (Shift ${shiftCode === "PAGI" ? "Pagi" : "Siang"}) diatur ke ${picNama}.`
+          : `Slot ${tanggal} (Shift ${shiftCode === "PAGI" ? "Pagi" : "Siang"}) dikosongkan.`
       );
       await fetchSchedule({ silent: true });
     } finally {
@@ -582,15 +557,15 @@ export function UploadScheduleWorkspace({
       if (!res.ok || !data.ok) {
         setError(
           data.error ?? {
-            title: "Gagal Memindahkan Jadwal",
+            title: "Gagal Menukar Jadwal",
             reason: "Gagal menukar posisi jadwal PIC.",
-            action: "Coba seret ulang atau klik sel langsung.",
+            action: "Coba seret ulang atau ubah dari modal tanggal.",
           }
         );
         return;
       }
       setNotice(
-        `Jadwal ${from.picNama} (${from.tanggal} ${from.shiftCode}) dipindah/ditukar ke ${toTanggal} (${toShift}).`
+        `Jadwal ${from.picNama} (${from.tanggal} ${from.shiftCode}) ditukar ke ${toTanggal} (${toShift}).`
       );
       await fetchSchedule({ silent: true });
     } finally {
@@ -605,26 +580,26 @@ export function UploadScheduleWorkspace({
     setCopyingImage(true);
     setError(null);
     try {
-      const res = await copyScheduleMatrixAsImage({
+      const res = await copyScheduleCalendarAsImage({
         month,
         dailyRows,
-        members: displayedMatrixMembers,
+        highlightPic: filterPic !== "ALL" ? filterPic : null,
       });
       if (res === "copied") {
         setCopiedImageDone(true);
         setNotice(
-          "Gambar jadwal tersalin ke clipboard! Tekan Ctrl+V di grup WhatsApp untuk membagikan."
+          "Gambar kalender HD (3360px) tersalin ke clipboard! Tekan Ctrl+V di grup WhatsApp."
         );
-        window.setTimeout(() => setCopiedImageDone(false), 2500);
+        window.setTimeout(() => setCopiedImageDone(false), 2600);
       } else {
         setNotice(
-          "Browser membatasi salin gambar otomatis — file PNG jadwal langsung diunduh agar siap dikirim ke grup."
+          "Browser membatasi salin gambar otomatis — file PNG HD jadwal langsung diunduh."
         );
       }
     } catch {
       setError({
         title: "Gagal Membuat Gambar Jadwal",
-        reason: "Terjadi kendala saat merender PNG jadwal piket.",
+        reason: "Terjadi kendala saat merender gambar HD jadwal.",
         action: "Coba klik Unduh PNG atau muat ulang halaman.",
       });
     } finally {
@@ -636,12 +611,14 @@ export function UploadScheduleWorkspace({
     if (!payload) return;
     setCopyingImage(true);
     try {
-      await downloadScheduleMatrixAsImage({
+      await downloadScheduleCalendarAsImage({
         month,
         dailyRows,
-        members: displayedMatrixMembers,
+        highlightPic: filterPic !== "ALL" ? filterPic : null,
       });
-      setNotice(`Gambar PNG jadwal ${formatMonthTitleIndo(month)} diunduh.`);
+      setNotice(
+        `Gambar PNG HD jadwal ${formatMonthTitleIndo(month)} berhasil diunduh.`
+      );
     } finally {
       setCopyingImage(false);
     }
@@ -765,7 +742,9 @@ export function UploadScheduleWorkspace({
       setDeactivatingMember(null);
       setNotice(
         `${targetName} dinonaktifkan mulai ${deactivateDate} (histori sebelumnya tetap tersimpan${
-          deactivateRebalance ? ", slot kosong otomatis dibagi adil ke peserta lain" : ""
+          deactivateRebalance
+            ? ", slot kosong otomatis dibagi adil ke peserta lain"
+            : ""
         }).`
       );
       await fetchSchedule({ silent: true });
@@ -851,8 +830,8 @@ export function UploadScheduleWorkspace({
       Status: c.isActive ? "Aktif" : "Keluar / Nonaktif",
       "Masuk Mulai": c.activeFrom ?? "-",
       "Keluar Mulai": c.inactiveFrom ?? "-",
-      "Jadwal Pagi (P7)": c.jadwalPagiBulan,
-      "Jadwal Siang (S13)": c.jadwalSiangBulan,
+      "Jadwal Pagi": c.jadwalPagiBulan,
+      "Jadwal Siang": c.jadwalSiangBulan,
       "Total Jadwal Bulan": c.jadwalTotalBulan,
       "Shift Sudah Berlalu": c.jadwalElapsed,
       "Shift Terlaksana": c.terlaksanaCount,
@@ -871,11 +850,11 @@ export function UploadScheduleWorkspace({
     const sheet2Rows = dailyRows.map((d) => ({
       Tanggal: d.tanggal,
       Hari: d.dayShort,
-      "PIC Shift Pagi (P7)": d.pagiPic ?? "-",
+      "PIC Shift Pagi": d.pagiPic ?? "-",
       "Status Pagi": statusMeta(d.pagiStatus).label,
       "Upload Pagi (Sesuai/Bantu)": `${d.pagiUploadCount}/${d.pagiOtherCount}`,
       "Jam Upload Pagi": d.pagiJams.join(", ") || "-",
-      "PIC Shift Siang (S13)": d.siangPic ?? "-",
+      "PIC Shift Siang": d.siangPic ?? "-",
       "Status Siang": statusMeta(d.siangStatus).label,
       "Upload Siang (Sesuai/Bantu)": `${d.siangUploadCount}/${d.siangOtherCount}`,
       "Jam Upload Siang": d.siangJams.join(", ") || "-",
@@ -904,7 +883,7 @@ export function UploadScheduleWorkspace({
     );
     XLSX.utils.book_append_sheet(wb, ws3, "Log Upload Detail");
 
-    XLSX.writeFile(wb, `Audit-Jadwal-Upload-SAPA-${payload.month}.xlsx`);
+    XLSX.writeFile(wb, `Jadwal-Upload-Monitoring-${payload.month}.xlsx`);
   }
 
   function handleExportCsv() {
@@ -921,8 +900,8 @@ export function UploadScheduleWorkspace({
       "Region",
       "Kategori",
       "Status",
-      "Jadwal Pagi (P7)",
-      "Jadwal Siang (S13)",
+      "Jadwal Pagi",
+      "Jadwal Siang",
       "Total Jadwal Berlalu",
       "Terlaksana",
       "Kurang Rutin (1x)",
@@ -966,7 +945,7 @@ export function UploadScheduleWorkspace({
     <div className="space-y-3">
       {!isFullMode && (
         <>
-          {/* Compact Single-Row Toolbar */}
+          {/* Compact Top Toolbar */}
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-zinc-900 bg-white px-3 py-2.5 shadow-[3px_3px_0px_#18181B]">
             <div className="flex flex-wrap items-center gap-1.5">
               <Button
@@ -1009,45 +988,33 @@ export function UploadScheduleWorkspace({
               </Button>
 
               {payload && (
-                <div className="hidden items-center gap-2 rounded-xl border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-[11px] font-bold text-zinc-700 2xl:flex">
-                  <span className="inline-flex items-center gap-1 text-[#1E3A8A]">
-                    <span className="inline-block rounded bg-[#DBEAFE] px-1.5 py-0.5 font-black">
-                      P7
-                    </span>
-                    {payload.todaySummary.pagiPic || "—"} (
-                    {payload.todaySummary.pagiUploadCount}x)
+                <div className="hidden items-center gap-2 rounded-xl border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-[11px] font-bold text-zinc-700 xl:flex">
+                  <span className="text-zinc-500">Hari Ini:</span>
+                  <span className="inline-flex items-center gap-1 text-[#1D4ED8]">
+                    <Sun className="h-3.5 w-3.5" />
+                    <strong className="text-zinc-900">
+                      {payload.todaySummary.pagiPic || "—"}
+                    </strong>
                   </span>
                   <span className="text-zinc-300">|</span>
-                  <span className="inline-flex items-center gap-1 text-[#9A3412]">
-                    <span className="inline-block rounded bg-[#FFEDD5] px-1.5 py-0.5 font-black">
-                      S13
-                    </span>
-                    {payload.todaySummary.siangPic || "—"} (
-                    {payload.todaySummary.siangUploadCount}x)
+                  <span className="inline-flex items-center gap-1 text-[#C2410C]">
+                    <Sunset className="h-3.5 w-3.5" />
+                    <strong className="text-zinc-900">
+                      {payload.todaySummary.siangPic || "—"}
+                    </strong>
                   </span>
-                  <span className="text-zinc-300">|</span>
-                  <span className="text-emerald-700">
-                    Patuh {payload.summary.totalPatuhShifts}/
-                    {payload.summary.totalElapsedShifts}
-                  </span>
-                  {payload.summary.totalMissedShifts > 0 && (
-                    <span className="rounded bg-[#FFE4E6] px-1.5 py-0.5 font-black text-[#9F1239]">
-                      {payload.summary.totalMissedShifts} kelewat
-                    </span>
-                  )}
                 </div>
               )}
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
-              {/* Tombol Salin Gambar (Share WA Grup) + Download PNG */}
               <Button
                 type="button"
                 size="sm"
                 variant="yellow"
                 onClick={() => void handleCopyAsImage()}
                 disabled={!payload || copyingImage}
-                title="Salin matriks jadwal jadi gambar PNG agar bisa langsung ditempel (Ctrl+V) ke WhatsApp grup"
+                title="Salin kalender jadwal resolusi HD (3360px) ke clipboard agar tajam saat ditempel di grup WhatsApp"
               >
                 {copyingImage ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1056,7 +1023,7 @@ export function UploadScheduleWorkspace({
                 ) : (
                   <Camera className="h-3.5 w-3.5" />
                 )}
-                <span>{copiedImageDone ? "Tersalin!" : "Salin Gambar"}</span>
+                <span>{copiedImageDone ? "Tersalin HD!" : "Salin Gambar HD"}</span>
               </Button>
 
               <Button
@@ -1065,7 +1032,7 @@ export function UploadScheduleWorkspace({
                 variant="outline"
                 onClick={() => void handleDownloadPng()}
                 disabled={!payload || copyingImage}
-                title="Unduh gambar jadwal PNG"
+                title="Unduh gambar kalender HD (PNG)"
               >
                 <ImageIcon className="h-3.5 w-3.5" />
                 <span className="hidden md:inline">PNG</span>
@@ -1132,48 +1099,7 @@ export function UploadScheduleWorkspace({
 
           {notice && <AlertBanner variant="success" title={notice} />}
 
-          {/* Ringkasan Cepat Hari Ini (khusus layar < 2xl agar tetap ringkas 1 baris) */}
-          {payload && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-zinc-900 bg-[#FFFDF5] px-3 py-1.5 text-[11px] font-bold text-zinc-700 2xl:hidden">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span className="inline-flex items-center gap-1 text-[#1E3A8A]">
-                  <span className="rounded bg-[#DBEAFE] px-1.5 py-0.5 font-black">
-                    P7 Pagi (07–16)
-                  </span>
-                  <strong className="text-zinc-900">
-                    {payload.todaySummary.pagiPic || "Belum Diatur"}
-                  </strong>
-                  <span>({payload.todaySummary.pagiUploadCount}x)</span>
-                </span>
-                <span className="inline-flex items-center gap-1 text-[#9A3412]">
-                  <span className="rounded bg-[#FFEDD5] px-1.5 py-0.5 font-black">
-                    S13 Siang (17–21)
-                  </span>
-                  <strong className="text-zinc-900">
-                    {payload.todaySummary.siangPic || "Belum Diatur"}
-                  </strong>
-                  <span>({payload.todaySummary.siangUploadCount}x)</span>
-                </span>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-md bg-emerald-100 px-2 py-0.5 font-black text-emerald-900">
-                  Patuh: {payload.summary.totalPatuhShifts}/
-                  {payload.summary.totalElapsedShifts}
-                </span>
-                <span className="rounded-md bg-zinc-100 px-2 py-0.5 font-black text-zinc-800">
-                  {payload.summary.totalUploadsInMonth} upload bulan ini
-                </span>
-                {payload.summary.totalMissedShifts > 0 && (
-                  <span className="rounded-md bg-[#FFE4E6] px-2 py-0.5 font-black text-[#9F1239]">
-                    {payload.summary.totalMissedShifts} kelewat
-                  </span>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* Panel Generate Jadwal Adil (Collapsible) */}
+          {/* Panel Generate Jadwal Adil (Admin Collapsible) */}
           {isAdmin && showGenerateBox && (
             <form
               onSubmit={(e) => void handleGenerateFair(e)}
@@ -1181,7 +1107,7 @@ export function UploadScheduleWorkspace({
             >
               <div className="space-y-1">
                 <label className="block text-[11px] font-black uppercase text-zinc-700">
-                  Mulai Tanggal (Fleksibel Tengah Bulan)
+                  Mulai Tanggal
                 </label>
                 <input
                   type="date"
@@ -1221,7 +1147,7 @@ export function UploadScheduleWorkspace({
             </form>
           )}
 
-          {/* Panel Kelola Roster (Collapsible) */}
+          {/* Panel Kelola Roster (Admin Collapsible) */}
           {isAdmin && showRosterPanel && (
             <div className="space-y-3 rounded-2xl border-2 border-zinc-900 bg-white p-3.5 shadow-[3px_3px_0px_#18181B]">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1495,7 +1421,7 @@ export function UploadScheduleWorkspace({
                 <div className="flex items-center gap-2">
                   <Calendar className="h-4 w-4 text-[#FFD100]" />
                   <h3 className="text-sm font-black sm:text-base">
-                    Riwayat Update &amp; Jadwal: {selectedDayRow.dayShort},{" "}
+                    Jadwal &amp; Riwayat Upload: {selectedDayRow.dayShort},{" "}
                     {formatTanggalIndo(selectedDayRow.tanggal)}
                   </h3>
                   {selectedDayRow.isToday && (
@@ -1505,8 +1431,8 @@ export function UploadScheduleWorkspace({
                   )}
                 </div>
                 <p className="mt-0.5 text-[11px] font-semibold text-blue-100">
-                  Klik panah untuk berpindah tanggal • Data audit langsung dari
-                  aktivitas upload PIC
+                  Detail tugas Shift Pagi &amp; Siang beserta riwayat update data
+                  PIC hari ini
                 </p>
               </div>
 
@@ -1559,13 +1485,12 @@ export function UploadScheduleWorkspace({
             </div>
 
             <div className="flex-1 space-y-4 overflow-y-auto p-4">
-              {/* 2 Kartu Shift Hari Ini (Pagi P7 & Siang S13) */}
+              {/* 2 Kartu Shift Hari Ini (Pagi & Siang) */}
               <div className="grid gap-3 sm:grid-cols-2">
                 {(
                   [
                     {
                       shiftCode: "PAGI" as const,
-                      code: "P7",
                       title: "Shift Pagi (07:00 – 16:00 WIB)",
                       pic: selectedDayRow.pagiPic,
                       status: selectedDayRow.pagiStatus,
@@ -1575,11 +1500,10 @@ export function UploadScheduleWorkspace({
                       uploaders: selectedDayRow.pagiUploaders,
                       rows: selectedDayRow.pagiRows,
                       cardBg: "bg-[#EFF6FF]",
-                      badgeBg: "bg-[#DBEAFE] text-[#1E3A8A]",
+                      badgeBg: "bg-[#1D4ED8] text-white",
                     },
                     {
                       shiftCode: "SIANG" as const,
-                      code: "S13",
                       title: "Shift Siang (17:00 – 21:00 WIB)",
                       pic: selectedDayRow.siangPic,
                       status: selectedDayRow.siangStatus,
@@ -1589,7 +1513,7 @@ export function UploadScheduleWorkspace({
                       uploaders: selectedDayRow.siangUploaders,
                       rows: selectedDayRow.siangRows,
                       cardBg: "bg-[#FFF7ED]",
-                      badgeBg: "bg-[#FFEDD5] text-[#9A3412]",
+                      badgeBg: "bg-[#C2410C] text-white",
                     },
                   ] as const
                 ).map((s) => {
@@ -1606,7 +1530,7 @@ export function UploadScheduleWorkspace({
                         <span
                           className={`rounded-md px-2 py-0.5 text-[11px] font-black ${s.badgeBg}`}
                         >
-                          {s.code} • {s.title}
+                          {s.title}
                         </span>
                         <span
                           className={`rounded border px-1.5 py-0.5 text-[10px] font-black ${sm.className}`}
@@ -1639,9 +1563,9 @@ export function UploadScheduleWorkspace({
                               )
                             }
                             aria-label={`Ubah PIC ${s.shiftCode}`}
-                            className="h-8 max-w-[155px] rounded-lg border-2 border-zinc-900 bg-white px-2 text-xs font-bold"
+                            className="h-8 max-w-[160px] rounded-lg border-2 border-zinc-900 bg-white px-2 text-xs font-bold"
                           >
-                            <option value="">— Liburkan —</option>
+                            <option value="">— Kosongkan —</option>
                             {s.pic &&
                               !selectable.some(
                                 (m) =>
@@ -1685,8 +1609,8 @@ export function UploadScheduleWorkspace({
               {/* Jam Data DB yang Masuk Hari Ini */}
               <div className="rounded-xl border border-zinc-200 bg-[#FFFDF5] p-3">
                 <p className="text-[11px] font-black uppercase text-zinc-600">
-                  Jam Tarikan Tercatat di Database ({selectedDayRow.ticketJams.length}{" "}
-                  sesi)
+                  Jam Tarikan Tercatat di Database (
+                  {selectedDayRow.ticketJams.length} sesi)
                 </p>
                 {selectedDayRow.ticketJams.length > 0 ? (
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -1708,14 +1632,12 @@ export function UploadScheduleWorkspace({
 
               {/* Riwayat Update Data PIC Hari Ini */}
               <div>
-                <div className="mb-2 flex items-center justify-between">
-                  <h4 className="flex items-center gap-1.5 text-xs font-black uppercase text-zinc-900">
-                    <History className="h-4 w-4 text-[#00529B]" />
-                    <span>
-                      Riwayat Update Data PIC ({selectedDayLogs.length} sesi)
-                    </span>
-                  </h4>
-                </div>
+                <h4 className="mb-2 flex items-center gap-1.5 text-xs font-black uppercase text-zinc-900">
+                  <History className="h-4 w-4 text-[#00529B]" />
+                  <span>
+                    Riwayat Update Data PIC ({selectedDayLogs.length} sesi)
+                  </span>
+                </h4>
 
                 {selectedDayLogs.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-zinc-300 bg-zinc-50 p-5 text-center text-xs font-semibold text-zinc-500">
@@ -1793,7 +1715,7 @@ export function UploadScheduleWorkspace({
         </div>
       )}
 
-      {/* Workbook Spreadsheet Utama */}
+      {/* Main Schedule Card */}
       <div
         ref={sheetContainerRef}
         style={
@@ -1803,24 +1725,24 @@ export function UploadScheduleWorkspace({
         }
         className="flex flex-col overflow-hidden rounded-2xl border-2 border-zinc-900 bg-white shadow-[4px_4px_0px_#18181B]"
       >
-        {/* Top Sheet Bar */}
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b-2 border-zinc-900 bg-zinc-100 px-3 py-1.5">
+        {/* Clean Navigation Tabs Bar */}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b-2 border-zinc-900 bg-zinc-100 px-3 py-2">
           <div className="flex flex-wrap items-center gap-1.5">
             {(
               [
                 {
                   id: "schedule",
-                  label: "Sheet1: Matriks Jadwal (1–31)",
+                  label: `Kalender Jadwal (${formatMonthTitleIndo(month)})`,
                   icon: Calendar,
                 },
                 {
                   id: "compliance",
-                  label: "Sheet2: Rekap Kepatuhan PIC",
+                  label: "Rekap Kepatuhan PIC",
                   icon: Award,
                 },
                 {
                   id: "logs",
-                  label: `Sheet3: Riwayat Upload (${activityLogs.length})`,
+                  label: `Riwayat Upload (${activityLogs.length})`,
                   icon: FileSpreadsheet,
                 },
               ] as const
@@ -1847,45 +1769,33 @@ export function UploadScheduleWorkspace({
 
           <div className="flex flex-wrap items-center gap-1.5">
             {subView === "schedule" && (
-              <>
-                <div className="hidden items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-2 py-1 text-[10.5px] font-bold text-zinc-700 md:flex">
-                  <span className="rounded bg-[#DBEAFE] px-1 font-black text-[#1E3A8A]">
-                    P7
+              <div className="hidden items-center gap-2 rounded-lg border border-zinc-300 bg-white px-2.5 py-1 text-[11px] font-bold text-zinc-700 md:flex">
+                <span className="inline-flex items-center gap-1">
+                  <span className="inline-flex h-4 w-4 items-center justify-center rounded bg-[#1D4ED8] text-[10px] font-black text-white">
+                    P
                   </span>
-                  <span>Pagi</span>
-                  <span className="rounded bg-[#FFEDD5] px-1 font-black text-[#9A3412]">
-                    S13
+                  <span>Pagi (07–16)</span>
+                </span>
+                <span className="text-zinc-300">•</span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="inline-flex h-4 w-4 items-center justify-center rounded bg-[#C2410C] text-[10px] font-black text-white">
+                    S
                   </span>
-                  <span>Siang</span>
-                  <span className="rounded bg-[#558B2F] px-1 font-black text-white">
-                    L
-                  </span>
-                  <span>Libur</span>
-                </div>
+                  <span>Siang (17–21)</span>
+                </span>
+              </div>
+            )}
 
-                {filterPic !== "ALL" && (
-                  <button
-                    type="button"
-                    onClick={() => setFilterPic("ALL")}
-                    className="inline-flex h-7 items-center gap-1 rounded-lg border border-zinc-900 bg-[#DBEAFE] px-2 text-[11px] font-black text-[#00529B]"
-                  >
-                    <span>PIC: {filterPic}</span>
-                    <X className="h-3 w-3" />
-                  </button>
-                )}
-
-                {isFullMode && (
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyAsImage()}
-                    disabled={!payload || copyingImage}
-                    className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border-2 border-zinc-900 bg-[#FFD100] px-2 text-[11px] font-black text-zinc-950"
-                  >
-                    <Copy className="h-3 w-3" />
-                    <span>Salin Gambar</span>
-                  </button>
-                )}
-              </>
+            {isFullMode && subView === "schedule" && (
+              <button
+                type="button"
+                onClick={() => void handleCopyAsImage()}
+                disabled={!payload || copyingImage}
+                className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border-2 border-zinc-900 bg-[#FFD100] px-2.5 text-[11px] font-black text-zinc-950"
+              >
+                <Copy className="h-3 w-3" />
+                <span>Salin Gambar HD</span>
+              </button>
             )}
 
             <button
@@ -1900,7 +1810,7 @@ export function UploadScheduleWorkspace({
               {isFullMode ? (
                 <>
                   <Minimize2 className="h-3 w-3" />
-                  <span>Keluar Mode Full</span>
+                  <span>Keluar Full</span>
                 </>
               ) : (
                 <>
@@ -1912,536 +1822,435 @@ export function UploadScheduleWorkspace({
           </div>
         </div>
 
-        {/* Hint bar ringkas */}
-        {subView === "schedule" && (
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-zinc-200 bg-[#FFFDF5] px-3 py-1 text-[11px] font-semibold text-zinc-600">
-            <span>
-              <strong>Klik angka tanggal (1–31)</strong> untuk lihat{" "}
-              <strong>Riwayat Update Data PIC</strong> hari itu.
-              {isAdmin
-                ? " Klik sel PIC untuk ubah P7/S13/L atau seret (drag) antar tanggal."
-                : ""}
-            </span>
-            <span className="hidden text-[10.5px] font-bold text-[#00529B] sm:inline">
-              Titik hijau/merah di sel menandakan status realisasi upload
-            </span>
-          </div>
-        )}
-
         {loading && !payload ? (
           <div className="flex items-center justify-center gap-2 p-12">
             <Loader2 className="h-5 w-5 animate-spin text-[#00529B]" />
             <span className="text-xs font-bold text-zinc-600">
-              Memuat matriks jadwal piket...
+              Memuat kalender jadwal piket...
             </span>
           </div>
         ) : subView === "schedule" ? (
-          <div className="relative flex-1 overflow-auto">
-            <table className="w-full border-collapse text-center text-[11px]">
-              <thead className="sticky top-0 z-20">
-                {/* Row 1: Judul Bulan Merah + Header Total */}
-                <tr>
-                  <th
-                    colSpan={2}
-                    className="sticky left-0 z-30 border border-zinc-400 bg-[#FFFDF5] px-2 py-1 text-left text-[10.5px] font-black uppercase text-zinc-900"
-                  >
-                    Jadwal Upload SAPA
-                  </th>
-                  <th
-                    colSpan={Math.max(dailyRows.length, 1)}
-                    className="border border-red-900 bg-[#B91C1C] px-2 py-1 text-center text-xs font-black uppercase tracking-wide text-white"
-                  >
-                    {formatMonthTitleIndo(month)}
-                  </th>
-                  <th
-                    rowSpan={3}
-                    className="min-w-[52px] border border-zinc-400 bg-[#DBEAFE] px-1.5 py-1 text-[10px] font-black leading-tight text-[#1E3A8A]"
-                  >
-                    Total Pagi
-                    <br />
-                    (P7)
-                  </th>
-                  <th
-                    rowSpan={3}
-                    className="min-w-[52px] border border-zinc-400 bg-[#FFEDD5] px-1.5 py-1 text-[10px] font-black leading-tight text-[#9A3412]"
-                  >
-                    Total Siang
-                    <br />
-                    (S13)
-                  </th>
-                  <th
-                    rowSpan={3}
-                    className="min-w-[50px] border border-zinc-400 bg-[#558B2F] px-1.5 py-1 text-[10px] font-black leading-tight text-white"
-                  >
-                    Total Libur
-                    <br />
-                    (L)
-                  </th>
-                  <th
-                    rowSpan={3}
-                    className="min-w-[48px] border border-zinc-400 bg-[#6D28D9] px-1.5 py-1 text-[10px] font-black leading-tight text-white"
-                  >
-                    Total
-                    <br />
-                    Masuk
-                  </th>
-                  <th
-                    rowSpan={3}
-                    className="min-w-[48px] border border-zinc-400 bg-zinc-900 px-1.5 py-1 text-[10px] font-black leading-tight text-[#FFD100]"
-                  >
-                    %
-                    <br />
-                    Patuh
-                  </th>
-                </tr>
+          <div className="flex flex-1 flex-col overflow-auto bg-[#F8FAFC]">
+            {/* Instant "Lihat Jadwal Saya / Sorot PIC" Strip */}
+            <div className="border-b border-zinc-200 bg-white px-3 py-2.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 text-[11px] font-black uppercase tracking-wide text-zinc-500">
+                  Sorot Jadwal:
+                </span>
 
-                {/* Row 2: Angka Tanggal 1..31 (Clickable!) */}
-                <tr>
-                  <th
-                    rowSpan={2}
-                    className="sticky left-0 z-30 min-w-[68px] border border-red-900 bg-[#B91C1C] px-2 py-1 text-[10.5px] font-black text-white"
+                <button
+                  type="button"
+                  onClick={() => setFilterPic("ALL")}
+                  className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-black transition ${
+                    filterPic === "ALL"
+                      ? "border-zinc-900 bg-zinc-900 text-white"
+                      : "border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-100"
+                  }`}
+                >
+                  Semua PIC
+                </button>
+
+                {hasMyScheduleOption && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFilterPic((cur) =>
+                        cur === currentUserUpper ? "ALL" : currentUserUpper
+                      )
+                    }
+                    className={`inline-flex cursor-pointer items-center gap-1 rounded-full border-2 px-2.5 py-0.5 text-xs font-black transition ${
+                      filterPic === currentUserUpper
+                        ? "border-zinc-900 bg-[#FFD100] text-zinc-950 shadow-[2px_2px_0px_#18181B]"
+                        : "border-amber-400 bg-amber-50 text-amber-950 hover:bg-[#FFD100]"
+                    }`}
                   >
-                    Regional
-                  </th>
-                  <th
-                    rowSpan={2}
-                    className="sticky left-[68px] z-30 min-w-[116px] border border-red-900 bg-[#B91C1C] px-2 py-1 text-left text-[10.5px] font-black text-white"
-                  >
-                    Nama PIC
-                  </th>
-                  {dailyRows.map((day) => {
-                    const logCount = (logsByDate.get(day.tanggal) ?? []).length;
-                    const hasIssue =
-                      day.pagiStatus === "KELEWAT" ||
-                      day.siangStatus === "KELEWAT";
+                    <Star className="h-3 w-3 fill-current" />
+                    <span>Jadwal Saya ({currentUserUpper})</span>
+                  </button>
+                )}
+
+                {picQuickStats
+                  .filter((p) => p.nama !== currentUserUpper)
+                  .map((p) => {
+                    const active = filterPic === p.nama;
                     return (
-                      <th
-                        key={day.tanggal}
-                        onClick={() => setSelectedDetailDate(day.tanggal)}
-                        title={`Klik untuk lihat riwayat update PIC tanggal ${day.tanggal}${logCount > 0 ? ` (${logCount} upload)` : ""}`}
-                        className={`min-w-[33px] cursor-pointer border border-red-900 px-0.5 py-1 text-[11px] font-black transition select-none ${
-                          day.isToday
-                            ? "bg-[#FFD100] text-zinc-950 ring-2 ring-inset ring-zinc-900"
-                            : "bg-[#B91C1C] text-white hover:bg-[#991B1B]"
+                      <button
+                        key={p.nama}
+                        type="button"
+                        onClick={() =>
+                          setFilterPic((cur) =>
+                            cur === p.nama ? "ALL" : p.nama
+                          )
+                        }
+                        className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-bold transition ${
+                          active
+                            ? "border-[#00529B] bg-[#00529B] text-white"
+                            : "border-zinc-200 bg-zinc-50 text-zinc-800 hover:border-zinc-400 hover:bg-white"
                         }`}
                       >
-                        <div className="flex flex-col items-center leading-none">
-                          <span>{day.dayNum}</span>
-                          {(logCount > 0 || hasIssue) && (
-                            <span
-                              className={`mt-0.5 h-1.5 w-1.5 rounded-full ${
-                                hasIssue
-                                  ? "bg-[#FECACA]"
-                                  : day.isToday
-                                    ? "bg-[#00529B]"
-                                    : "bg-emerald-300"
-                              }`}
-                            />
-                          )}
-                        </div>
-                      </th>
+                        <span>{p.nama}</span>
+                        <span
+                          className={`rounded-full px-1.5 text-[10px] font-black ${
+                            active
+                              ? "bg-white/20 text-white"
+                              : "bg-zinc-200 text-zinc-700"
+                          }`}
+                        >
+                          {p.total}x
+                        </span>
+                      </button>
                     );
                   })}
-                </tr>
+              </div>
 
-                {/* Row 3: Singkatan Hari (SN SL RB KM JM SB MG) */}
-                <tr>
-                  {dailyRows.map((day) => (
-                    <th
-                      key={`${day.tanggal}-dow`}
-                      onClick={() => setSelectedDetailDate(day.tanggal)}
-                      className={`cursor-pointer border border-zinc-700 px-0.5 py-0.5 text-[10px] font-black ${
-                        day.isWeekend
-                          ? "bg-[#DC2626] text-white"
-                          : "bg-zinc-950 text-white"
-                      }`}
+              {/* Ringkasan Jadwal 1 PIC (Sekali Lihat Langsung Tahu Tanggalnya!) */}
+              {filterPic !== "ALL" && (
+                <div className="mt-2.5 rounded-xl border-2 border-[#00529B] bg-[#EFF6FF] px-3 py-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className="font-black text-[#003B73]">
+                        Jadwal {filterPic} — {formatMonthTitleIndo(month)}:
+                      </span>
+                      <span className="rounded-md bg-[#1D4ED8] px-2 py-0.5 text-[11px] font-black text-white">
+                        {
+                          focusedPicShifts.filter((s) => s.shift === "PAGI")
+                            .length
+                        }{" "}
+                        Pagi
+                      </span>
+                      <span className="rounded-md bg-[#C2410C] px-2 py-0.5 text-[11px] font-black text-white">
+                        {
+                          focusedPicShifts.filter((s) => s.shift === "SIANG")
+                            .length
+                        }{" "}
+                        Siang
+                      </span>
+                      <span className="font-bold text-zinc-600">
+                        (Total {focusedPicShifts.length}x piket)
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setFilterPic("ALL")}
+                      className="inline-flex items-center gap-1 rounded-lg border border-blue-300 bg-white px-2 py-0.5 text-[11px] font-bold text-[#00529B] hover:bg-blue-50"
                     >
-                      {shortDayIndo2(day.dayShort)}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
+                      <X className="h-3 w-3" />
+                      Tampilkan Semua
+                    </button>
+                  </div>
 
-              <tbody>
-                {displayedMatrixMembers.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={7 + dailyRows.length}
-                      className="border border-zinc-300 p-8 text-center text-xs font-bold text-zinc-500"
-                    >
-                      Belum ada peserta piket terdaftar bulan ini.
-                    </td>
-                  </tr>
-                ) : (
-                  displayedMatrixMembers.map((member) => {
-                    const comp = complianceByName.get(
-                      member.nama.toUpperCase()
-                    );
-                    const isMine =
-                      member.nama.toUpperCase() ===
-                      currentUserName.toUpperCase();
-
-                    let rowPagi = 0;
-                    let rowSiang = 0;
-                    let rowLibur = 0;
-
-                    const dayCells = dailyRows.map((day) => {
-                      const code = getScheduleCellCode(member, day);
-                      if (code === "P7") rowPagi += 1;
-                      else if (code === "S13") rowSiang += 1;
-                      else if (code === "L") rowLibur += 1;
-
-                      const shiftCode: "PAGI" | "SIANG" | null =
-                        code === "P7"
-                          ? "PAGI"
-                          : code === "S13"
-                            ? "SIANG"
-                            : null;
-                      const shiftStatus =
-                        code === "P7"
-                          ? day.pagiStatus
-                          : code === "S13"
-                            ? day.siangStatus
-                            : null;
-
-                      const dropKey = shiftCode
-                        ? `${day.tanggal}:${shiftCode}`
-                        : `${day.tanggal}:ANY`;
-                      const isDropTarget =
-                        isAdmin &&
-                        draggingSlot &&
-                        dragOverTarget === dropKey;
-
-                      const isPopoverOpen =
-                        cellPopover?.memberNama === member.nama &&
-                        cellPopover?.tanggal === day.tanggal;
-
-                      let cellStyle =
-                        "bg-zinc-100 text-zinc-400 hover:bg-zinc-200";
-                      if (code === "P7") {
-                        cellStyle =
-                          "bg-[#DBEAFE] text-[#1E3A8A] hover:bg-blue-200";
-                      } else if (code === "S13") {
-                        cellStyle =
-                          "bg-[#FFEDD5] text-[#9A3412] hover:bg-orange-200";
-                      } else if (code === "L") {
-                        cellStyle =
-                          "bg-[#558B2F] text-white hover:bg-[#4B7B28]";
-                      }
-
-                      const statusDotClass =
-                        shiftStatus === "PATUH" ||
-                        shiftStatus === "SUDAH_UPDATE"
-                          ? "bg-emerald-500"
-                          : shiftStatus === "KELEWAT"
-                            ? "bg-[#E31E24]"
-                            : shiftStatus === "MINIM"
-                              ? "bg-amber-500"
-                              : shiftStatus === "DIGANTIKAN"
-                                ? "bg-purple-600"
-                                : null;
-
-                      return (
-                        <td
-                          key={`${member.nama}-${day.tanggal}`}
-                          onDragOver={(e) => {
-                            if (!isAdmin || !draggingSlot) return;
-                            e.preventDefault();
-                            if (dragOverTarget !== dropKey) {
-                              setDragOverTarget(dropKey);
-                            }
-                          }}
-                          onDragLeave={() => {
-                            if (dragOverTarget === dropKey) {
-                              setDragOverTarget(null);
-                            }
-                          }}
-                          onDrop={(e) => {
-                            if (!isAdmin || !draggingSlot) return;
-                            e.preventDefault();
-                            setDragOverTarget(null);
-                            const targetShift =
-                              shiftCode ?? draggingSlot.shiftCode;
-                            if (code === "L" || code === "-") {
-                              void assignShift(
-                                day.tanggal,
-                                draggingSlot.shiftCode,
-                                member.nama
-                              );
-                            } else {
-                              void swapShifts(
-                                draggingSlot,
-                                day.tanggal,
-                                targetShift
-                              );
-                            }
-                          }}
-                          className={`relative border border-zinc-300 p-0 ${
-                            day.isToday ? "ring-1 ring-inset ring-zinc-900" : ""
-                          } ${isDropTarget ? "ring-2 ring-[#00529B]" : ""}`}
+                  {focusedPicShifts.length === 0 ? (
+                    <p className="mt-1 text-xs font-semibold text-zinc-500">
+                      Tidak ada jadwal piket upload untuk {filterPic} pada bulan
+                      ini.
+                    </p>
+                  ) : (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {focusedPicShifts.map((item) => (
+                        <button
+                          key={`${item.tanggal}-${item.shift}`}
+                          type="button"
+                          onClick={() => setSelectedDetailDate(item.tanggal)}
+                          className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-bold transition hover:scale-[1.02] ${
+                            item.shift === "PAGI"
+                              ? "border-blue-300 bg-white text-[#1E3A8A] hover:bg-blue-50"
+                              : "border-orange-300 bg-white text-[#9A3412] hover:bg-orange-50"
+                          }`}
                         >
-                          <button
-                            type="button"
-                            draggable={isAdmin && Boolean(shiftCode)}
-                            onDragStart={(e) => {
-                              if (!isAdmin || !shiftCode) return;
-                              setDraggingSlot({
-                                tanggal: day.tanggal,
-                                shiftCode,
-                                picNama: member.nama,
-                              });
-                              e.dataTransfer.effectAllowed = "move";
-                            }}
-                            onDragEnd={() => {
-                              setDraggingSlot(null);
-                              setDragOverTarget(null);
-                            }}
-                            onClick={() => {
-                              if (isAdmin) {
-                                setCellPopover((cur) =>
-                                  cur?.memberNama === member.nama &&
-                                  cur?.tanggal === day.tanggal
-                                    ? null
-                                    : {
-                                        memberNama: member.nama,
-                                        tanggal: day.tanggal,
-                                        code,
-                                      }
-                                );
-                              } else {
+                          <span
+                            className={`inline-flex h-4 w-4 items-center justify-center rounded text-[10px] font-black text-white ${
+                              item.shift === "PAGI"
+                                ? "bg-[#1D4ED8]"
+                                : "bg-[#C2410C]"
+                            }`}
+                          >
+                            {item.shift === "PAGI" ? "P" : "S"}
+                          </span>
+                          <span>
+                            {item.dayShort}, {item.dayNum}
+                          </span>
+                          {item.isToday && (
+                            <span className="rounded bg-[#FFD100] px-1 text-[9px] font-black text-zinc-950">
+                              HARI INI
+                            </span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Monthly 7-Column Calendar Grid (Senin - Minggu) */}
+            <div className="p-3">
+              {/* Weekday Header Row */}
+              <div className="grid grid-cols-7 gap-2 pb-2">
+                {WEEKDAY_LABELS.map((wd) => (
+                  <div
+                    key={wd.short}
+                    className={`rounded-xl py-1.5 text-center text-[11px] font-black uppercase tracking-wider text-white ${
+                      wd.weekend ? "bg-[#B91C1C]" : "bg-zinc-900"
+                    }`}
+                  >
+                    <span className="hidden sm:inline">{wd.short}</span>
+                    <span className="sm:hidden">{wd.short.slice(0, 3)}</span>
+                  </div>
+                ))}
+              </div>
+
+              {/* Calendar Weeks */}
+              {calendarWeeks.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-zinc-300 bg-white p-10 text-center text-xs font-bold text-zinc-500">
+                  Belum ada data tanggal pada bulan ini.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {calendarWeeks.map((week, wIdx) => (
+                    <div key={`week-${wIdx}`} className="grid grid-cols-7 gap-2">
+                      {week.map((day, dIdx) => {
+                        if (!day) {
+                          return (
+                            <div
+                              key={`empty-${wIdx}-${dIdx}`}
+                              className="min-h-[92px] rounded-xl border border-dashed border-zinc-200/90 bg-zinc-100/50"
+                            />
+                          );
+                        }
+
+                        const logCount = (logsByDate.get(day.tanggal) ?? [])
+                          .length;
+                        const pagiName = day.pagiPic?.trim().toUpperCase() || "";
+                        const siangName =
+                          day.siangPic?.trim().toUpperCase() || "";
+
+                        const isPagiFocus =
+                          filterPic !== "ALL" && pagiName === filterPic;
+                        const isSiangFocus =
+                          filterPic !== "ALL" && siangName === filterPic;
+                        const isDayFocused = isPagiFocus || isSiangFocus;
+                        const isDimmed = filterPic !== "ALL" && !isDayFocused;
+
+                        const isPagiMine =
+                          filterPic === "ALL" &&
+                          Boolean(currentUserUpper) &&
+                          pagiName === currentUserUpper;
+                        const isSiangMine =
+                          filterPic === "ALL" &&
+                          Boolean(currentUserUpper) &&
+                          siangName === currentUserUpper;
+
+                        const hasMissed =
+                          day.pagiStatus === "KELEWAT" ||
+                          day.siangStatus === "KELEWAT";
+
+                        const pagiDot = shiftStatusDot(day.pagiStatus);
+                        const siangDot = shiftStatusDot(day.siangStatus);
+
+                        return (
+                          <div
+                            key={day.tanggal}
+                            onClick={() => setSelectedDetailDate(day.tanggal)}
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
                                 setSelectedDetailDate(day.tanggal);
                               }
                             }}
-                            title={`${member.nama} • ${day.tanggal} (${code})${
-                              shiftStatus
-                                ? ` — ${statusMeta(shiftStatus).label}`
-                                : ""
+                            title={`Klik untuk lihat detail & riwayat upload ${day.dayShort}, ${day.tanggal}`}
+                            className={`group flex min-h-[96px] cursor-pointer flex-col justify-between rounded-xl border p-2 text-left transition-all ${
+                              isDimmed ? "opacity-30 hover:opacity-80" : ""
+                            } ${
+                              isDayFocused
+                                ? "border-2 border-[#00529B] bg-[#FEFCE8] shadow-[2px_2px_0px_#00529B]"
+                                : day.isToday
+                                  ? "border-2 border-zinc-900 bg-[#FFFBEB] shadow-[2px_2px_0px_#18181B]"
+                                  : day.isWeekend
+                                    ? "border-rose-200 bg-rose-50/40 hover:border-rose-400 hover:bg-white"
+                                    : "border-zinc-200 bg-white hover:border-zinc-900 hover:shadow-xs"
                             }`}
-                            className={`relative flex h-[28px] w-full cursor-pointer items-center justify-center font-black transition select-none ${cellStyle}`}
                           >
-                            <span>{code}</span>
-                            {statusDotClass && (
-                              <span
-                                className={`absolute top-0.5 right-0.5 h-1.5 w-1.5 rounded-full ${statusDotClass}`}
-                              />
-                            )}
-                          </button>
-
-                          {/* Inline Popover Admin untuk ubah P7 / S13 / L atau lihat riwayat */}
-                          {isAdmin && isPopoverOpen && (
-                            <div
-                              data-schedule-popover
-                              className="absolute top-full left-1/2 z-40 mt-1 w-48 -translate-x-1/2 rounded-xl border-2 border-zinc-900 bg-white p-1.5 text-left shadow-[4px_4px_0px_#18181B]"
-                            >
-                              <p className="border-b border-zinc-200 px-2 py-1 text-[10px] font-black uppercase text-zinc-700">
-                                {member.nama} • {day.dayNum} {day.dayShort}
-                              </p>
-                              <div className="mt-1 space-y-1 text-[11px] font-bold">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    void assignShift(
-                                      day.tanggal,
-                                      "PAGI",
-                                      member.nama
-                                    )
-                                  }
-                                  className="flex w-full items-center justify-between rounded-lg px-2 py-1 text-[#1E3A8A] hover:bg-[#DBEAFE]"
+                            {/* Top Row: Date + Today/Log Indicator */}
+                            <div className="mb-1.5 flex items-center justify-between gap-1">
+                              <div className="flex items-center gap-1">
+                                <span
+                                  className={`text-sm font-black leading-none ${
+                                    day.isWeekend
+                                      ? "text-[#DC2626]"
+                                      : "text-zinc-900"
+                                  }`}
                                 >
-                                  <span>Jadikan Shift Pagi</span>
-                                  <span className="font-black">P7</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    void assignShift(
-                                      day.tanggal,
-                                      "SIANG",
-                                      member.nama
-                                    )
-                                  }
-                                  className="flex w-full items-center justify-between rounded-lg px-2 py-1 text-[#9A3412] hover:bg-[#FFEDD5]"
-                                >
-                                  <span>Jadikan Shift Siang</span>
-                                  <span className="font-black">S13</span>
-                                </button>
-                                {shiftCode && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      void assignShift(
-                                        day.tanggal,
-                                        shiftCode,
-                                        ""
-                                      )
-                                    }
-                                    className="flex w-full items-center justify-between rounded-lg px-2 py-1 text-[#4D7C0F] hover:bg-lime-100"
-                                  >
-                                    <span>Kosongkan / Libur</span>
-                                    <span className="font-black">L</span>
-                                  </button>
+                                  {day.dayNum}
+                                </span>
+                                {day.isToday && (
+                                  <span className="rounded bg-[#FFD100] px-1 py-0.5 text-[8.5px] font-black leading-none text-zinc-950">
+                                    HARI INI
+                                  </span>
                                 )}
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setCellPopover(null);
-                                    setSelectedDetailDate(day.tanggal);
-                                  }}
-                                  className="flex w-full items-center gap-1.5 border-t border-zinc-200 px-2 pt-1.5 pb-1 text-zinc-800 hover:text-[#00529B]"
-                                >
-                                  <History className="h-3 w-3" />
-                                  <span>Lihat Riwayat Tanggal Ini</span>
-                                </button>
+                              </div>
+
+                              <div className="flex items-center gap-1">
+                                {logCount > 0 && (
+                                  <span className="rounded bg-emerald-100 px-1 py-0.5 font-mono text-[9.5px] font-black leading-none text-emerald-800">
+                                    {logCount}x
+                                  </span>
+                                )}
+                                {hasMissed && (
+                                  <span
+                                    className="h-2 w-2 rounded-full bg-[#E31E24]"
+                                    title="Ada shift kelewat upload"
+                                  />
+                                )}
                               </div>
                             </div>
-                          )}
-                        </td>
-                      );
-                    });
 
-                    const rowMasuk = rowPagi + rowSiang;
-                    const pct = comp?.compliancePct ?? 100;
+                            {/* 2 Clean Shift Rows: Pagi & Siang */}
+                            <div className="space-y-1">
+                              {(
+                                [
+                                  {
+                                    shiftCode: "PAGI" as const,
+                                    letter: "P",
+                                    name: pagiName,
+                                    isFocused: isPagiFocus,
+                                    isMine: isPagiMine,
+                                    dot: pagiDot,
+                                    normalBg:
+                                      "bg-[#DBEAFE] text-[#0F172A] border-blue-200",
+                                    focusBg:
+                                      "bg-[#1D4ED8] text-white border-[#1E3A8A]",
+                                    badgeBg: "bg-[#1D4ED8] text-white",
+                                    badgeFocusBg: "bg-white text-[#1D4ED8]",
+                                  },
+                                  {
+                                    shiftCode: "SIANG" as const,
+                                    letter: "S",
+                                    name: siangName,
+                                    isFocused: isSiangFocus,
+                                    isMine: isSiangMine,
+                                    dot: siangDot,
+                                    normalBg:
+                                      "bg-[#FFEDD5] text-[#0F172A] border-orange-200",
+                                    focusBg:
+                                      "bg-[#C2410C] text-white border-[#9A3412]",
+                                    badgeBg: "bg-[#C2410C] text-white",
+                                    badgeFocusBg: "bg-white text-[#C2410C]",
+                                  },
+                                ] as const
+                              ).map((slot) => {
+                                const dropKey = `${day.tanggal}:${slot.shiftCode}`;
+                                const isDropHover =
+                                  isAdmin &&
+                                  Boolean(draggingSlot) &&
+                                  dragOverTarget === dropKey;
 
-                    return (
-                      <tr
-                        key={member.nama}
-                        className={
-                          isMine
-                            ? "bg-[#EFF6FF]/60"
-                            : !member.isActive
-                              ? "opacity-75"
-                              : "bg-white hover:bg-zinc-50"
-                        }
-                      >
-                        <td className="sticky left-0 z-10 border border-zinc-300 bg-white px-1.5 py-1 text-[10px] font-black text-zinc-700">
-                          {member.regionLabel}
-                        </td>
-                        <td
-                          onClick={() =>
-                            setFilterPic((cur) =>
-                              cur === member.nama.toUpperCase()
-                                ? "ALL"
-                                : member.nama.toUpperCase()
-                            )
-                          }
-                          title="Klik untuk fokus / filter baris PIC ini"
-                          className={`sticky left-[68px] z-10 cursor-pointer border border-zinc-300 px-2 py-1 text-left font-black ${
-                            isMine
-                              ? "bg-[#DBEAFE] text-[#00529B]"
-                              : "bg-white text-zinc-900 hover:bg-[#FFF8D6]"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="truncate">{member.nama}</span>
-                            {member.kategori === "MAGANG" && (
-                              <span className="rounded bg-[#FFD100] px-1 text-[8.5px] font-black text-zinc-900">
-                                MGG
-                              </span>
-                            )}
+                                return (
+                                  <div
+                                    key={slot.shiftCode}
+                                    draggable={isAdmin && Boolean(slot.name)}
+                                    onDragStart={(e) => {
+                                      if (!isAdmin || !slot.name) return;
+                                      e.stopPropagation();
+                                      setDraggingSlot({
+                                        tanggal: day.tanggal,
+                                        shiftCode: slot.shiftCode,
+                                        picNama: slot.name,
+                                      });
+                                      e.dataTransfer.effectAllowed = "move";
+                                    }}
+                                    onDragEnd={() => {
+                                      setDraggingSlot(null);
+                                      setDragOverTarget(null);
+                                    }}
+                                    onDragOver={(e) => {
+                                      if (!isAdmin || !draggingSlot) return;
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      if (dragOverTarget !== dropKey) {
+                                        setDragOverTarget(dropKey);
+                                      }
+                                    }}
+                                    onDragLeave={() => {
+                                      if (dragOverTarget === dropKey) {
+                                        setDragOverTarget(null);
+                                      }
+                                    }}
+                                    onDrop={(e) => {
+                                      if (!isAdmin || !draggingSlot) return;
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      setDragOverTarget(null);
+                                      void swapShifts(
+                                        draggingSlot,
+                                        day.tanggal,
+                                        slot.shiftCode
+                                      );
+                                    }}
+                                    className={`flex items-center justify-between gap-1 rounded-lg border px-1.5 py-1 text-[11px] font-extrabold transition ${
+                                      slot.isFocused
+                                        ? slot.focusBg
+                                        : slot.name
+                                          ? slot.normalBg
+                                          : "border-dashed border-zinc-200 bg-zinc-50 text-zinc-400"
+                                    } ${
+                                      slot.isMine
+                                        ? "ring-2 ring-zinc-900"
+                                        : ""
+                                    } ${
+                                      isDropHover
+                                        ? "ring-2 ring-[#00529B] scale-[1.03]"
+                                        : ""
+                                    }`}
+                                  >
+                                    <div className="flex min-w-0 items-center gap-1">
+                                      <span
+                                        className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-[9.5px] font-black ${
+                                          slot.isFocused
+                                            ? slot.badgeFocusBg
+                                            : slot.name
+                                              ? slot.badgeBg
+                                              : "bg-zinc-300 text-white"
+                                        }`}
+                                      >
+                                        {slot.letter}
+                                      </span>
+                                      <span className="truncate leading-tight">
+                                        {slot.name || "—"}
+                                      </span>
+                                    </div>
+                                    {slot.dot && (
+                                      <span
+                                        className={`h-1.5 w-1.5 shrink-0 rounded-full ${slot.dot}`}
+                                      />
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
                           </div>
-                        </td>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+              )}
 
-                        {dayCells}
-
-                        <td className="border border-zinc-300 bg-[#EFF6FF] px-1 py-1 font-mono font-black text-[#1E3A8A]">
-                          {rowPagi}
-                        </td>
-                        <td className="border border-zinc-300 bg-[#FFF7ED] px-1 py-1 font-mono font-black text-[#9A3412]">
-                          {rowSiang}
-                        </td>
-                        <td className="border border-zinc-300 bg-lime-50 px-1 py-1 font-mono font-black text-[#3F6212]">
-                          {rowLibur}
-                        </td>
-                        <td className="border border-zinc-300 bg-violet-50 px-1 py-1 font-mono font-black text-[#5B21B6]">
-                          {rowMasuk}
-                        </td>
-                        <td
-                          className={`border border-zinc-300 px-1 py-1 font-mono font-black ${
-                            (comp?.kelewatCount ?? 0) > 0
-                              ? "bg-[#FFE4E6] text-[#9F1239]"
-                              : "bg-emerald-50 text-emerald-800"
-                          }`}
-                        >
-                          {pct}%
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-
-                {/* Baris Ringkasan Bawah (persis seperti template gambar jadwal grup) */}
-                {dailyRows.length > 0 && (
-                  <>
-                    {[
-                      {
-                        label: "Jumlah Shift Pagi (P7)",
-                        values: dailySummaryStats.pagiCounts,
-                        bg: "bg-[#EFF6FF]",
-                      },
-                      {
-                        label: "Jumlah Shift Siang (S13)",
-                        values: dailySummaryStats.siangCounts,
-                        bg: "bg-[#FFF7ED]",
-                      },
-                      {
-                        label: "Jumlah Personel Masuk",
-                        values: dailySummaryStats.masukCounts,
-                        bg: "bg-zinc-50",
-                      },
-                      {
-                        label: "Jumlah Libur (L)",
-                        values: dailySummaryStats.liburCounts,
-                        bg: "bg-zinc-100",
-                      },
-                      {
-                        label: "Upload Tercatat (Klik)",
-                        values: dailySummaryStats.uploadCounts,
-                        bg: "bg-emerald-50/70",
-                        isUploadRow: true,
-                      },
-                    ].map((sr) => {
-                      const rowSum = sr.values.reduce((acc, v) => acc + v, 0);
-                      return (
-                        <tr key={sr.label}>
-                          <td
-                            colSpan={2}
-                            className="sticky left-0 z-10 border border-zinc-400 bg-zinc-200 px-2 py-1 text-left text-[10.5px] font-black text-zinc-900"
-                          >
-                            {sr.label}
-                          </td>
-                          {sr.values.map((val, dIdx) => {
-                            const day = dailyRows[dIdx];
-                            const warnZero = !sr.isUploadRow && sr.label !== "Jumlah Libur (L)" && val === 0;
-                            return (
-                              <td
-                                key={`${sr.label}-${day.tanggal}`}
-                                onClick={() => setSelectedDetailDate(day.tanggal)}
-                                title={`Klik untuk lihat detail ${day.tanggal}`}
-                                className={`cursor-pointer border border-zinc-300 px-0.5 py-1 font-mono font-black ${
-                                  warnZero
-                                    ? "bg-[#FECACA] text-[#991B1B]"
-                                    : sr.isUploadRow && val > 0
-                                      ? "bg-emerald-100 text-emerald-900 hover:bg-emerald-200"
-                                      : sr.bg
-                                }`}
-                              >
-                                {sr.isUploadRow && val > 0 ? `${val}x` : val}
-                              </td>
-                            );
-                          })}
-                          <td
-                            colSpan={5}
-                            className="border border-zinc-300 bg-zinc-100 px-2 py-1 text-right font-mono text-[10.5px] font-black text-zinc-800"
-                          >
-                            Total: {rowSum}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </>
-                )}
-              </tbody>
-            </table>
+              {/* Subtle Bottom Hint */}
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-[11px] font-semibold text-zinc-600">
+                <span>
+                  <strong>Klik kotak tanggal mana saja</strong> untuk melihat{" "}
+                  <strong>Riwayat Update Data PIC</strong> hari itu
+                  {isAdmin
+                    ? " atau mengubah PIC Pagi/Siang (bisa juga seret/drag nama PIC antar kotak untuk tukar jadwal)."
+                    : "."}
+                </span>
+                <span className="text-[10.5px] font-bold text-[#00529B]">
+                  Titik hijau = sudah upload • Titik merah = kelewat
+                </span>
+              </div>
+            </div>
           </div>
         ) : subView === "compliance" ? (
           <div className="flex-1 overflow-auto">
@@ -2458,10 +2267,10 @@ export function UploadScheduleWorkspace({
                     Periode Aktif
                   </th>
                   <th className="px-3 py-2.5 text-center text-[11px] font-black uppercase">
-                    Pagi (P7)
+                    Pagi
                   </th>
                   <th className="px-3 py-2.5 text-center text-[11px] font-black uppercase">
-                    Siang (S13)
+                    Siang
                   </th>
                   <th className="px-3 py-2.5 text-center text-[11px] font-black uppercase">
                     Berlalu
