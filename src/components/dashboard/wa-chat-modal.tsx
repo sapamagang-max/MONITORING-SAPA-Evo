@@ -25,8 +25,10 @@ import { Button } from "@/components/ui/button";
 import type { FriendlyError } from "@/lib/error-messages";
 import {
   checkExtensionWaStatus,
+  openOrFocusWaTab,
   SAPA_EXTENSION_STORE_URL,
   sendToOpenWaTab,
+  subscribeExtensionReady,
   type ExtensionWaStatus,
 } from "@/lib/wa/extension-bridge";
 import {
@@ -187,15 +189,30 @@ function WaChatModalInner({
 
   useEffect(() => {
     let active = true;
-    checkExtensionWaStatus()
-      .then((status) => {
-        if (active) setExtStatus(status);
-      })
-      .finally(() => {
-        if (active) setCheckingExt(false);
-      });
+    const syncStatus = () => {
+      void checkExtensionWaStatus()
+        .then((status) => {
+          if (active) setExtStatus(status);
+        })
+        .finally(() => {
+          if (active) setCheckingExt(false);
+        });
+    };
+
+    syncStatus();
+    const unsubReady = subscribeExtensionReady(() => syncStatus());
+    const onFocus = () => syncStatus();
+    const onVisChange = () => {
+      if (document.visibilityState === "visible") syncStatus();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisChange);
+
     return () => {
       active = false;
+      unsubReady();
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisChange);
     };
   }, []);
 
@@ -628,12 +645,32 @@ function WaChatModalInner({
                 Cek Ekstensi...
               </span>
             ) : extStatus?.extensionInstalled ? (
-              <Badge variant={extStatus.waTabOpen ? "success" : "warning"}>
-                <CheckCircle2 className="h-3 w-3" />
-                {extStatus.waTabOpen
-                  ? "Ekstensi Siap • Tab WA Terbuka"
-                  : "Ekstensi Aktif • Buka web.whatsapp.com dulu"}
-              </Badge>
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant={extStatus.waTabOpen ? "success" : "warning"}>
+                  <CheckCircle2 className="h-3 w-3" />
+                  {extStatus.waTabOpen
+                    ? `Ekstensi Siap${extStatus.version ? ` v${extStatus.version}` : ""} • Tab WA Terbuka`
+                    : `Ekstensi Aktif${extStatus.version ? ` v${extStatus.version}` : ""} • Tab WA Belum Terbuka`}
+                </Badge>
+                {!extStatus.waTabOpen && (
+                  <button
+                    type="button"
+                    onClick={() => void openOrFocusWaTab().then(() => void refreshExt())}
+                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-900 bg-[#DCFCE7] px-2 py-0.5 text-[11px] font-black text-emerald-950 hover:bg-emerald-200 cursor-pointer"
+                  >
+                    <ExternalLink className="h-3 w-3" />
+                    Buka Tab WA
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void refreshExt()}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-[#00529B] underline cursor-pointer"
+                >
+                  <RefreshCw className="h-3 w-3" />
+                  Cek
+                </button>
+              </div>
             ) : (
               <div className="flex flex-wrap items-center gap-2">
                 <a
@@ -643,7 +680,7 @@ function WaChatModalInner({
                   className="inline-flex items-center gap-1 rounded-lg border-2 border-zinc-900 bg-[#FFD100] px-2.5 py-1 text-[11px] font-black text-zinc-900 hover:bg-[#F2C600]"
                 >
                   <ExternalLink className="h-3 w-3" />
-                  Pasang Ekstensi Chrome
+                  Pasang / Update Ekstensi
                 </a>
                 <button
                   type="button"
@@ -651,7 +688,7 @@ function WaChatModalInner({
                   className="inline-flex items-center gap-1 text-[11px] font-bold text-[#00529B] underline cursor-pointer"
                 >
                   <RefreshCw className="h-3 w-3" />
-                  Cek
+                  Cek Ulang
                 </button>
               </div>
             )}

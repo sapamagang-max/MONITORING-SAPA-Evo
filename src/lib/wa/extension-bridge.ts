@@ -7,6 +7,7 @@ export interface ExtensionWaStatus {
   extensionInstalled: boolean;
   version?: string;
   waTabOpen: boolean;
+  waTabCount?: number;
 }
 
 export interface ExtensionSendResult {
@@ -70,14 +71,54 @@ function sendExtensionCommand<T extends { ok?: boolean; error?: string }>(
   });
 }
 
+export function subscribeExtensionReady(
+  onReady: (version?: string) => void
+): () => void {
+  if (typeof window === "undefined") return () => {};
+  function handleMessage(event: MessageEvent) {
+    if (event.source !== window || event.origin !== window.location.origin) {
+      return;
+    }
+    const data = event.data;
+    if (data?.source === SOURCE_EXT && data?.type === "SAPA_WA_READY") {
+      onReady(typeof data.version === "string" ? data.version : undefined);
+    }
+  }
+  window.addEventListener("message", handleMessage);
+  return () => window.removeEventListener("message", handleMessage);
+}
+
 export async function checkExtensionWaStatus(): Promise<ExtensionWaStatus> {
-  const res = await sendExtensionCommand<{
+  let res = await sendExtensionCommand<{
     ok?: boolean;
     waTabOpen?: boolean;
+    waTabCount?: number;
     version?: string;
   }>("SAPA_WA_PING", undefined, 1500);
 
+  // Jika Service Worker MV3 baru bangun atau content script baru menyuntikkan diri, coba ulang sekali lagi
+  if (!res) {
+    await new Promise((r) => window.setTimeout(r, 350));
+    res = await sendExtensionCommand<{
+      ok?: boolean;
+      waTabOpen?: boolean;
+      waTabCount?: number;
+      version?: string;
+    }>("SAPA_WA_PING", undefined, 1500);
+  }
+
   if (!res || !res.ok) {
+    const domVersion =
+      typeof document !== "undefined"
+        ? document.documentElement?.dataset?.sapaWaExt
+        : undefined;
+    if (domVersion) {
+      return {
+        extensionInstalled: true,
+        version: domVersion,
+        waTabOpen: false,
+      };
+    }
     return {
       extensionInstalled: false,
       waTabOpen: false,
@@ -87,8 +128,8 @@ export async function checkExtensionWaStatus(): Promise<ExtensionWaStatus> {
   return {
     extensionInstalled: true,
     version: res.version,
-    // Pada ekstensi v1.4 yang lama waTabOpen belum dikirim (undefined -> anggap mungkin terbuka)
     waTabOpen: res.waTabOpen !== undefined ? Boolean(res.waTabOpen) : true,
+    waTabCount: res.waTabCount,
   };
 }
 
@@ -98,7 +139,7 @@ export async function openOrFocusWaTab(): Promise<ExtensionSendResult> {
     "https://web.whatsapp.com/",
     4000
   );
-  if (!res) {
+  if (!res || !res.ok) {
     window.open("https://web.whatsapp.com/", "_blank", "noopener,noreferrer");
     return { ok: true };
   }
@@ -113,8 +154,8 @@ export async function sendToOpenWaTab(params: {
   const normalizedPhone = cleanPhone.startsWith("0")
     ? `62${cleanPhone.slice(1)}`
     : cleanPhone.startsWith("8")
-    ? `62${cleanPhone}`
-    : cleanPhone;
+      ? `62${cleanPhone}`
+      : cleanPhone;
 
   const targetUrl = `https://web.whatsapp.com/send?phone=${encodeURIComponent(
     normalizedPhone
@@ -130,7 +171,7 @@ export async function sendToOpenWaTab(params: {
     return {
       ok: false,
       error:
-        "Ekstensi SAPA • Gunakan Tab WhatsApp belum terhubung di halaman ini. Pastikan ekstensi aktif (atau update ke v1.5) lalu refresh halaman.",
+        "Ekstensi SAPA • Gunakan Tab WhatsApp belum terhubung di tab ini. Pastikan ekstensi v1.6+ aktif lalu muat ulang (refresh) tab Monitoring.",
     };
   }
 

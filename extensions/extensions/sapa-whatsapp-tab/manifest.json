@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
   "name": "SAPA • Gunakan Tab WhatsApp",
-  "version": "1.5.0",
-  "description": "Membuka draf SAPA di tab WhatsApp Web yang sudah ada tanpa membuat tab baru.",
-  "permissions": ["scripting"],
+  "version": "1.6.0",
+  "description": "Hubungkan Monitoring SAPA ke tab WhatsApp Web yang sudah terbuka agar follow-up cepat tanpa membuka tab baru.",
+  "permissions": ["scripting", "storage"],
   "host_permissions": [
     "https://web.whatsapp.com/*",
     "https://*.up.railway.app/*",
+    "https://*.railway.app/*",
     "https://monitoring-sapa-evo.vercel.app/*",
     "https://timsapa.vercel.app/*",
     "http://localhost/*",
@@ -19,7 +20,7 @@
     "128": "icons/icon-128.png"
   },
   "action": {
-    "default_title": "Status koneksi SAPA dan WhatsApp",
+    "default_title": "SAPA WA Assistant — Status & Kontrol Koneksi",
     "default_popup": "popup.html",
     "default_icon": {
       "16": "icons/icon-16.png",
@@ -35,10 +36,13 @@
         "http://localhost/*",
         "http://127.0.0.1/*",
         "https://*.up.railway.app/*",
+        "https://*.railway.app/*",
         "https://monitoring-sapa-evo.vercel.app/*",
         "https://timsapa.vercel.app/*"
       ],
-      "js": ["content.js"]
+      "js": ["content.js"],
+      "run_at": "document_start",
+      "all_frames": false
     }
   ]
 }

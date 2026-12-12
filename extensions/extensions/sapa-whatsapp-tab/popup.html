@@ -3,28 +3,90 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Status SAPA</title>
+  <title>SAPA • Gunakan Tab WhatsApp</title>
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
+  <div class="top-stripe" aria-hidden="true">
+    <span class="stripe-blue"></span>
+    <span class="stripe-red"></span>
+    <span class="stripe-gold"></span>
+  </div>
+
   <main>
-    <header class="brand">
-      <img class="brand-mark" src="icons/icon-48.png" alt="" width="36" height="36">
-      <div><strong>SAPA Assistant</strong><span>Penghubung WhatsApp Web</span></div>
-      <span class="version">v1.5</span>
+    <header class="brand-bar">
+      <img class="brand-logo" src="icons/icon-48.png" alt="Logo SAPA" width="38" height="38">
+      <div class="brand-copy">
+        <strong class="brand-title">SAPA WA Bridge</strong>
+        <span class="brand-sub">Integrasi WhatsApp Web</span>
+      </div>
+      <span id="ext-version" class="version-pill">v1.6.0</span>
     </header>
-    <section id="connection-status" class="status-card" data-state="checking" aria-live="polite">
-      <div class="status-heading"><span class="status-icon" aria-hidden="true">●</span><h1 id="connection-title">Memeriksa koneksi…</h1></div>
-      <p id="connection-description">Mencari tab SAPA dan WhatsApp Web di profil Chrome ini.</p>
+
+    <article id="connection-status" class="status-hero" data-state="checking" aria-live="polite">
+      <div class="hero-top">
+        <span id="status-badge" class="status-pill">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="status-badge-text">Memeriksa…</span>
+        </span>
+        <span id="last-activity" class="activity-meta"></span>
+      </div>
+      <h1 id="connection-title" class="hero-title">Memeriksa Koneksi Tab…</h1>
+      <p id="connection-description" class="hero-desc">
+        Mengecek tab Monitoring SAPA dan WhatsApp Web pada profil browser Chrome ini.
+      </p>
+    </article>
+
+    <section class="checks-grid" aria-label="Status Koneksi Komponen">
+      <article id="sapa-card" class="check-card" data-ready="false">
+        <header class="card-header">
+          <span class="card-icon sapa" aria-hidden="true">S</span>
+          <div class="card-heading-text">
+            <h2 class="card-title">Portal Monitoring SAPA</h2>
+            <p id="sapa-host" class="card-meta">Mencari tab aktif…</p>
+          </div>
+          <span id="sapa-status" class="state-chip">Memeriksa</span>
+        </header>
+        <footer class="card-footer">
+          <button id="open-sapa-button" class="mini-btn" type="button">
+            Fokus / Buka Monitoring
+          </button>
+        </footer>
+      </article>
+
+      <article id="wa-card" class="check-card" data-ready="false">
+        <header class="card-header">
+          <span class="card-icon wa" aria-hidden="true">WA</span>
+          <div class="card-heading-text">
+            <h2 class="card-title">WhatsApp Web</h2>
+            <p id="wa-host" class="card-meta">web.whatsapp.com</p>
+          </div>
+          <span id="whatsapp-status" class="state-chip">Memeriksa</span>
+        </header>
+        <footer class="card-footer">
+          <button id="open-wa-button" class="mini-btn mini-btn-wa" type="button">
+            Fokus / Buka WhatsApp
+          </button>
+        </footer>
+      </article>
     </section>
-    <section class="checks" aria-label="Rincian koneksi">
-      <div class="check-row"><span class="check-icon" aria-hidden="true">S</span><div><strong>SAPA</strong><small>Halaman dengan penghubung aktif</small></div><span id="sapa-status" class="check-result">Memeriksa…</span></div>
-      <div class="check-row"><span class="check-icon wa" aria-hidden="true">WA</span><div><strong>WhatsApp Web</strong><small>Tab yang sudah terbuka</small></div><span id="whatsapp-status" class="check-result">Memeriksa…</span></div>
+
+    <section id="connection-help" class="help-box" aria-live="polite" hidden>
+      <h2 class="help-title">Langkah Cepat Mengatasi</h2>
+      <p id="connection-help-text" class="help-body"></p>
     </section>
-    <div id="connection-help" class="connection-help" aria-live="polite"></div>
-    <button id="refresh-button" class="refresh-button" type="button">Sambungkan ulang &amp; periksa</button>
-    <p class="hint">Gunakan SAPA dan WhatsApp Web pada profil browser yang sama. Chat dibuka di tab WhatsApp yang sudah ada; pesan dikirim manual.</p>
+
+    <div class="actions-bar">
+      <button id="refresh-button" class="primary-btn" type="button">
+        Sambungkan Ulang &amp; Periksa Status
+      </button>
+    </div>
+
+    <p class="footer-note">
+      Buka Monitoring SAPA &amp; WhatsApp Web di profil Chrome yang sama. Draf pesan langsung masuk ke tab WhatsApp yang sudah terbuka.
+    </p>
   </main>
+
   <script type="module" src="popup.js"></script>
 </body>
 </html>

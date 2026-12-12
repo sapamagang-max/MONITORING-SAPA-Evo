@@ -17,6 +17,7 @@ import {
   GripHorizontal,
   GripVertical,
   Inbox,
+  LayoutList,
   Loader2,
   Maximize2,
   Minimize2,
@@ -26,6 +27,7 @@ import {
   RotateCcw,
   Search,
   ShieldCheck,
+  Table2,
   Truck,
   X,
 } from "lucide-react";
@@ -34,6 +36,7 @@ import {
   ProofPhotoCell,
   startProofImageDrag,
 } from "@/components/pengajuan/proof-photo-cell";
+import { SpecialRequestsDetailView } from "@/components/pengajuan/special-requests-detail-view";
 import { AlertBanner } from "@/components/ui/alert-banner";
 import { Badge } from "@/components/ui/badge";
 import { parseTicketUpdateSource } from "@/lib/ticket-source";
@@ -56,6 +59,9 @@ type KindFilter =
   | "SELESAI_KIRIM"
   | "DC_BELUM";
 type StateFilter = "ALL" | "PENDING" | "PROCESSED";
+type DisplayMode = "detail" | "spreadsheet";
+
+const PENGAJUAN_DISPLAY_MODE_KEY = "ho:pengajuan_display_mode_v1";
 
 type PengajuanColId =
   | "jenis"
@@ -238,6 +244,7 @@ export function SpecialRequestsWorkspace({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lastSyncLabel, setLastSyncLabel] = useState<string>("");
   const [autoRefresh, setAutoRefresh] = useState(true);
+  const [displayMode, setDisplayMode] = useState<DisplayMode>("detail");
   const [isFullMode, setIsFullMode] = useState(false);
   const [fullHeight, setFullHeight] = useState<number | null>(null);
 
@@ -276,6 +283,29 @@ export function SpecialRequestsWorkspace({
   const workbookRef = useRef<HTMLDivElement | null>(null);
   const kendalaTimersRef = useRef<Record<number, number>>({});
   const savedFadeTimersRef = useRef<Record<number, number>>({});
+
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      try {
+        const saved = window.localStorage.getItem(PENGAJUAN_DISPLAY_MODE_KEY);
+        if (saved === "detail" || saved === "spreadsheet") {
+          setDisplayMode(saved);
+        }
+      } catch {
+        // ignore storage error
+      }
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, []);
+
+  const handleChangeDisplayMode = useCallback((mode: DisplayMode) => {
+    setDisplayMode(mode);
+    try {
+      window.localStorage.setItem(PENGAJUAN_DISPLAY_MODE_KEY, mode);
+    } catch {
+      // ignore storage error
+    }
+  }, []);
 
   useEffect(() => {
     const kMap = kendalaTimersRef.current;
@@ -649,14 +679,47 @@ export function SpecialRequestsWorkspace({
                 )}
               </div>
               <h1 className="mt-1.5 text-xl font-black uppercase tracking-tight text-zinc-900 sm:text-2xl">
-                Spreadsheet Pengajuan &amp; Validasi AC / AM
+                Pengajuan &amp; Validasi AC / AM
               </h1>
               <p className="text-xs font-medium text-zinc-600">
-                Menampung semua input <strong>AC/AM</strong> (REQ BATAL, Tidak Bisa POD, dan Kirim) yang otomatis berstatus Selesai di Monitoring agar PIC mengatur <strong>Aksi Proses PIC</strong> &amp; <strong>Grouping / Alasan</strong> secara langsung (auto-save).
+                Menampung semua input <strong>AC/AM</strong> (REQ BATAL, Tidak Bisa POD, dan Kirim). Gunakan <strong>Tampilan Detail</strong> untuk membaca keterangan/kendala secara jelas atau <strong>Spreadsheet</strong> untuk tampilan tabel ringkas (auto-save).
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <div
+                role="group"
+                aria-label="Pilih mode tampilan pengajuan"
+                className="inline-flex h-9 items-center rounded-xl border-2 border-zinc-900 bg-zinc-100 p-0.5 shadow-[2px_2px_0px_#18181B]"
+              >
+                <button
+                  type="button"
+                  onClick={() => handleChangeDisplayMode("detail")}
+                  aria-pressed={displayMode === "detail"}
+                  className={`inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs font-black transition ${
+                    displayMode === "detail"
+                      ? "bg-[#00529B] text-white"
+                      : "text-zinc-700 hover:bg-zinc-200"
+                  }`}
+                >
+                  <LayoutList className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Tampilan Detail</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleChangeDisplayMode("spreadsheet")}
+                  aria-pressed={displayMode === "spreadsheet"}
+                  className={`inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs font-black transition ${
+                    displayMode === "spreadsheet"
+                      ? "bg-[#00529B] text-white"
+                      : "text-zinc-700 hover:bg-zinc-200"
+                  }`}
+                >
+                  <Table2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Spreadsheet</span>
+                </button>
+              </div>
+
               <button
                 type="button"
                 onClick={() => setIsFullMode(true)}
@@ -924,7 +987,9 @@ export function SpecialRequestsWorkspace({
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b-2 border-zinc-900 bg-zinc-100 px-3 py-2">
           <div className="flex flex-wrap items-center gap-2 text-xs font-black text-zinc-900">
             <span>
-              Spreadsheet Pengajuan AC/AM ({items.length.toLocaleString("id-ID")} baris)
+              {displayMode === "detail"
+                ? `Detail Pengajuan AC/AM (${items.length.toLocaleString("id-ID")} pesanan)`
+                : `Spreadsheet Pengajuan AC/AM (${items.length.toLocaleString("id-ID")} baris)`}
             </span>
             <span className="font-bold text-zinc-500">
               • {formatTanggalIndo(tanggal)}
@@ -936,6 +1001,39 @@ export function SpecialRequestsWorkspace({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <div
+              role="group"
+              aria-label="Ganti tampilan detail atau spreadsheet"
+              className="inline-flex items-center rounded-lg border border-zinc-900 bg-white p-0.5"
+            >
+              <button
+                type="button"
+                onClick={() => handleChangeDisplayMode("detail")}
+                aria-pressed={displayMode === "detail"}
+                className={`inline-flex h-6 items-center gap-1 rounded-md px-2 text-[11px] font-black transition ${
+                  displayMode === "detail"
+                    ? "bg-[#00529B] text-white"
+                    : "text-zinc-700 hover:bg-zinc-100"
+                }`}
+              >
+                <LayoutList className="h-3 w-3" aria-hidden="true" />
+                <span>Detail</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleChangeDisplayMode("spreadsheet")}
+                aria-pressed={displayMode === "spreadsheet"}
+                className={`inline-flex h-6 items-center gap-1 rounded-md px-2 text-[11px] font-black transition ${
+                  displayMode === "spreadsheet"
+                    ? "bg-[#00529B] text-white"
+                    : "text-zinc-700 hover:bg-zinc-100"
+                }`}
+              >
+                <Table2 className="h-3 w-3" aria-hidden="true" />
+                <span>Spreadsheet</span>
+              </button>
+            </div>
+
             <Link
               href="/monitoring/"
               prefetch={false}
@@ -969,32 +1067,34 @@ export function SpecialRequestsWorkspace({
           </div>
         </div>
 
-        {/* Formula Bar */}
-        <div className="flex shrink-0 items-center gap-2 border-b border-zinc-300 bg-white px-2.5 py-1.5 text-xs">
-          <div className="flex h-7 w-12 shrink-0 items-center justify-center rounded border border-zinc-300 bg-zinc-100 font-mono text-xs font-black text-zinc-800">
-            {activeCell ? activeCell.coord : "A1"}
+        {/* Formula Bar (Khusus Mode Spreadsheet) */}
+        {displayMode === "spreadsheet" && (
+          <div className="flex shrink-0 items-center gap-2 border-b border-zinc-300 bg-white px-2.5 py-1.5 text-xs">
+            <div className="flex h-7 w-12 shrink-0 items-center justify-center rounded border border-zinc-300 bg-zinc-100 font-mono text-xs font-black text-zinc-800">
+              {activeCell ? activeCell.coord : "A1"}
+            </div>
+            <span className="shrink-0 font-serif text-sm font-bold italic text-zinc-400">
+              fx
+            </span>
+            <div className="flex h-7 min-w-0 flex-1 items-center truncate rounded bg-zinc-50 px-2 text-zinc-600">
+              {activeCell ? (
+                <span className="truncate font-semibold text-zinc-900">
+                  {activeCell.value || "—"}
+                </span>
+              ) : (
+                <span className="truncate text-zinc-400">
+                  Auto-Save Aktif • Foto bukti bisa langsung di-Drag ke Desktop / Klik Unduh • Pilihan &ldquo;Aksi Proses PIC&rdquo; diatur di Panel Admin → Opsi Dropdown
+                </span>
+              )}
+            </div>
           </div>
-          <span className="shrink-0 font-serif text-sm font-bold italic text-zinc-400">
-            fx
-          </span>
-          <div className="flex h-7 min-w-0 flex-1 items-center truncate rounded bg-zinc-50 px-2 text-zinc-600">
-            {activeCell ? (
-              <span className="truncate font-semibold text-zinc-900">
-                {activeCell.value || "—"}
-              </span>
-            ) : (
-              <span className="truncate text-zinc-400">
-                Auto-Save Aktif • Foto bukti bisa langsung di-Drag ke Desktop / Klik Unduh • Pilihan &ldquo;Aksi Proses PIC&rdquo; diatur di Panel Admin → Opsi Dropdown
-              </span>
-            )}
-          </div>
-        </div>
+        )}
 
         {loading && items.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-2 p-12 text-center">
             <Loader2 className="h-6 w-6 animate-spin text-[#00529B]" />
             <p className="text-sm font-bold text-zinc-600">
-              Memuat spreadsheet pengajuan AC/AM...
+              Memuat data pengajuan AC/AM...
             </p>
           </div>
         ) : items.length === 0 ? (
@@ -1004,9 +1104,27 @@ export function SpecialRequestsWorkspace({
               Belum ada pengajuan atau input AC/AM pada filter ini
             </p>
             <p className="mt-1 text-xs font-semibold text-zinc-500">
-              Setiap input dari TemPad-SAPA AC/AM otomatis masuk ke spreadsheet ini secara real-time.
+              Setiap input dari TemPad-SAPA AC/AM otomatis masuk ke halaman ini secara real-time.
             </p>
           </div>
+        ) : displayMode === "detail" ? (
+          <SpecialRequestsDetailView
+            items={items}
+            workflowNodes={workflowNodes}
+            statusDropdownChoices={statusDropdownChoices}
+            groupingChoices={groupingChoices}
+            savingRowIds={savingRowIds}
+            savedRowIds={savedRowIds}
+            rowErrors={rowErrors}
+            kendalaDrafts={kendalaDrafts}
+            copiedId={copiedId}
+            onCopyShipment={handleCopyShipment}
+            onSubmitRowUpdate={submitRowUpdate}
+            onKendalaChange={handleKendalaChange}
+            onFlushKendalaSave={flushKendalaSave}
+            onOpenPreviewProof={(it) => setPreviewProofItem(it)}
+            isFullMode={isFullMode}
+          />
         ) : (
           <div
             className={`sheet-grid-container overflow-auto bg-white ${
