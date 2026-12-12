@@ -226,6 +226,10 @@ pub fn ho_router(state: AppState) -> Router {
             get(ho_monitoring::list_wa_templates).post(ho_monitoring::create_wa_template),
         )
         .route(
+            "/wa/templates/last-used",
+            post(ho_monitoring::set_last_used_wa_template),
+        )
+        .route(
             "/wa/templates/{id}",
             patch(ho_monitoring::update_wa_template).delete(ho_monitoring::delete_wa_template),
         )

@@ -1254,6 +1254,7 @@ export function MonitoringDashboard({
         target={waChatTarget}
         filters={filters}
         hideSampaiTujuan={hideSampaiTujuan}
+        userId={userId}
         userName={userName}
         picDisplayName={picDisplayName}
         picOfficePhone={picOfficePhone}

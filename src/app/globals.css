@@ -121,3 +121,49 @@ body {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* Native <dialog> modal scroll containment & styling (Modern Web Guidance) */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  background: rgba(15, 23, 42, 0.58);
+  backdrop-filter: blur(2px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.wa-chat-dialog {
+  margin: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  width: min(calc(100vw - 1.5rem), 56rem);
+  max-width: 100vw;
+  max-height: min(92dvh, 52rem);
+  overflow: visible;
+}
+
+.wa-chat-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  animation: wa-dialog-in 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes wa-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wa-chat-dialog[open] {
+    animation: none !important;
+  }
+}

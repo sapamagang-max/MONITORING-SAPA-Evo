@@ -756,20 +756,59 @@ pub async fn patch_ticket(
 }
 
 // ============================================================================
-// WA Templates (RAM-cached + invalidated on write)
+// WA Templates (Pribadi PIC + Bagikan ke PIC Lain + Terakhir Dipakai)
 // ============================================================================
+
+fn is_template_owner(
+    tpl: &WaTemplateRow,
+    user_id: &str,
+    user_nama: &str,
+) -> bool {
+    if let Some(owner) = tpl.owner_user_id.as_deref() {
+        return owner.eq_ignore_ascii_case(user_id);
+    }
+    if let Some(creator) = tpl.created_by.as_deref() {
+        return !creator.eq_ignore_ascii_case("SYSTEM")
+            && creator.trim().eq_ignore_ascii_case(user_nama.trim());
+    }
+    false
+}
 
 /// GET /api/wa/templates
 pub async fn list_wa_templates(
     State(state): State<AppState>,
     jar: CookieJar,
 ) -> Result<Json<Value>, HoError> {
-    let _session = require_ho_session(&jar, &state.config.ho_auth_secret)?;
+    let session = require_ho_session(&jar, &state.config.ho_auth_secret)?;
     let cache = state.cache.read().await;
+
+    let visible_templates: Vec<WaTemplateRow> = cache
+        .wa_templates
+        .iter()
+        .filter(|tpl| {
+            tpl.is_shared
+                || tpl.owner_user_id.is_none()
+                || is_template_owner(tpl, &session.user_id, &session.nama)
+        })
+        .cloned()
+        .collect();
+
+    let last_used_template_id = Uuid::parse_str(&session.user_id)
+        .ok()
+        .and_then(|uid| cache.users_by_id.get(&uid).copied())
+        .and_then(|idx| cache.users.get(idx))
+        .and_then(|u| u.preferensi.get("lastWaTemplateId"))
+        .and_then(|v| v.as_i64())
+        .map(|n| n as i32);
+
     Ok(Json(json!({
         "ok": true,
-        "templates": cache.wa_templates,
+        "templates": visible_templates,
         "tableMissing": cache.wa_table_missing,
+        "currentUserId": session.user_id,
+        "currentUserName": session.nama,
+        "currentUserRole": session.role,
+        "lastUsedTemplateId": last_used_template_id,
     })))
 }
 
@@ -779,6 +818,7 @@ pub struct CreateWaTemplateBody {
     pub kategori: Option<String>,
     pub isi_template: String,
     pub auto_rule: Option<String>,
+    pub is_shared: Option<bool>,
 }
 
 /// POST /api/wa/templates
@@ -800,21 +840,13 @@ pub async fn create_wa_template(
 
     let kategori = body.kategori.as_deref().unwrap_or("ac_followup");
     let auto_rule = body.auto_rule.as_deref().unwrap_or("manual");
-
-    if auto_rule != "manual" {
-        let _ = sqlx::query(
-            "UPDATE public.wa_templates SET auto_rule = 'manual' WHERE auto_rule = $1",
-        )
-        .bind(auto_rule)
-        .execute(&state.pool)
-        .await;
-    }
+    let is_shared = body.is_shared.unwrap_or(false);
 
     let created = sqlx::query_as::<_, WaTemplateRow>(
         r#"
-        INSERT INTO public.wa_templates (nama, kategori, isi_template, auto_rule, is_active, created_by)
-        VALUES ($1, $2, $3, $4, true, $5)
-        RETURNING id, nama, kategori, isi_template, auto_rule, is_active, created_by, updated_at
+        INSERT INTO public.wa_templates (nama, kategori, isi_template, auto_rule, is_active, created_by, owner_user_id, is_shared)
+        VALUES ($1, $2, $3, $4, true, $5, $6, $7)
+        RETURNING id, nama, kategori, isi_template, auto_rule, is_active, created_by, owner_user_id, is_shared, updated_at
         "#,
     )
     .bind(nama)
@@ -822,6 +854,8 @@ pub async fn create_wa_template(
     .bind(isi)
     .bind(auto_rule)
     .bind(&session.nama)
+    .bind(&session.user_id)
+    .bind(is_shared)
     .fetch_one(&state.pool)
     .await
     .map_err(|e| HoError::internal("menyimpan template WA baru", e))?;
@@ -841,6 +875,7 @@ pub struct UpdateWaTemplateBody {
     pub isi_template: Option<String>,
     pub auto_rule: Option<String>,
     pub is_active: Option<bool>,
+    pub is_shared: Option<bool>,
 }
 
 /// PATCH /api/wa/templates/{id}
@@ -850,7 +885,7 @@ pub async fn update_wa_template(
     Path(id): Path<i32>,
     Json(body): Json<UpdateWaTemplateBody>,
 ) -> Result<Json<Value>, HoError> {
-    let _session = require_ho_session(&jar, &state.config.ho_auth_secret)?;
+    let session = require_ho_session(&jar, &state.config.ho_auth_secret)?;
     if id <= 0 {
         return Err(HoError::bad_request(
             "Template Bawaan Lokal",
@@ -859,15 +894,16 @@ pub async fn update_wa_template(
         ));
     }
 
-    if let Some(ref rule) = body.auto_rule {
-        if rule != "manual" {
-            let _ = sqlx::query(
-                "UPDATE public.wa_templates SET auto_rule = 'manual' WHERE auto_rule = $1 AND id <> $2",
-            )
-            .bind(rule)
-            .bind(id)
-            .execute(&state.pool)
-            .await;
+    // Validasi kepemilikan: hanya pemilik template atau super_admin yang boleh mengubah
+    {
+        let cache = state.cache.read().await;
+        if let Some(existing) = cache.wa_templates.iter().find(|t| t.id == id) {
+            let is_owner = is_template_owner(existing, &session.user_id, &session.nama);
+            if !is_owner && session.role != "super_admin" {
+                return Err(HoError::forbidden(
+                    "Template ini milik PIC lain atau bawaan sistem. Gunakan tombol 'Salin ke Template Saya' agar bisa mengubah salinan pribadi Anda.",
+                ));
+            }
         }
     }
 
@@ -880,9 +916,10 @@ pub async fn update_wa_template(
           isi_template = COALESCE($3, isi_template),
           auto_rule = COALESCE($4, auto_rule),
           is_active = COALESCE($5, is_active),
+          is_shared = COALESCE($6, is_shared),
           updated_at = now()
-        WHERE id = $6
-        RETURNING id, nama, kategori, isi_template, auto_rule, is_active, created_by, updated_at
+        WHERE id = $7
+        RETURNING id, nama, kategori, isi_template, auto_rule, is_active, created_by, owner_user_id, is_shared, updated_at
         "#,
     )
     .bind(clean_opt_str(body.nama))
@@ -890,6 +927,7 @@ pub async fn update_wa_template(
     .bind(clean_opt_str(body.isi_template))
     .bind(clean_opt_str(body.auto_rule))
     .bind(body.is_active)
+    .bind(body.is_shared)
     .bind(id)
     .fetch_one(&state.pool)
     .await
@@ -909,13 +947,25 @@ pub async fn delete_wa_template(
     jar: CookieJar,
     Path(id): Path<i32>,
 ) -> Result<Json<Value>, HoError> {
-    let _session = require_ho_session(&jar, &state.config.ho_auth_secret)?;
+    let session = require_ho_session(&jar, &state.config.ho_auth_secret)?;
     if id <= 0 {
         return Err(HoError::bad_request(
             "ID Template Tidak Valid",
             "Template bawaan lokal tidak dapat dihapus.",
             "Pilih template yang tersimpan di database.",
         ));
+    }
+
+    {
+        let cache = state.cache.read().await;
+        if let Some(existing) = cache.wa_templates.iter().find(|t| t.id == id) {
+            let is_owner = is_template_owner(existing, &session.user_id, &session.nama);
+            if !is_owner && session.role != "super_admin" {
+                return Err(HoError::forbidden(
+                    "Anda hanya dapat menghapus template pribadi milik Anda sendiri.",
+                ));
+            }
+        }
     }
 
     sqlx::query("DELETE FROM public.wa_templates WHERE id = $1")
@@ -926,6 +976,47 @@ pub async fn delete_wa_template(
 
     let _ = state.cache.refresh_wa_templates(&state.pool).await;
     Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetLastUsedWaTemplateBody {
+    pub template_id: i32,
+}
+
+/// POST /api/wa/templates/last-used
+/// Simpan ID template WA terakhir yang dipakai oleh PIC ke profil preferensi (tanpa rekomendasi otomatis).
+pub async fn set_last_used_wa_template(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Json(body): Json<SetLastUsedWaTemplateBody>,
+) -> Result<Json<Value>, HoError> {
+    let session = require_ho_session(&jar, &state.config.ho_auth_secret)?;
+    if let Ok(uid) = Uuid::parse_str(&session.user_id) {
+        let _ = sqlx::query(
+            r#"
+            UPDATE public.users
+            SET preferensi = jsonb_set(
+                COALESCE(preferensi, '{}'::jsonb),
+                '{lastWaTemplateId}',
+                to_jsonb($1::int),
+                true
+            )
+            WHERE id = $2
+            "#,
+        )
+        .bind(body.template_id)
+        .bind(uid)
+        .execute(&state.pool)
+        .await;
+
+        state.cache.set_user_last_wa_template(uid, body.template_id).await;
+    }
+
+    Ok(Json(json!({
+        "ok": true,
+        "lastUsedTemplateId": body.template_id,
+    })))
 }
 
 // ============================================================================

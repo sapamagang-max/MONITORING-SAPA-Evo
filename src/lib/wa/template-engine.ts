@@ -29,6 +29,8 @@ export interface WaTemplateRecord {
   auto_rule: WaTemplateAutoRule;
   is_active: boolean;
   created_by: string | null;
+  owner_user_id?: string | null;
+  is_shared?: boolean;
   updated_at: string;
 }
 
@@ -347,9 +349,11 @@ export const DEFAULT_LOCAL_TEMPLATES: WaTemplateRecord[] = [
     id: -1,
     nama: "Follow-Up AC (Standar)",
     kategori: "ac_followup",
-    auto_rule: "default_ac",
+    auto_rule: "manual",
     is_active: true,
     created_by: "SYSTEM",
+    owner_user_id: null,
+    is_shared: true,
     updated_at: new Date().toISOString(),
     isi_template: [
       "{{sapaan}} Bapak/Ibu *{{nama_ac}}* ({{cabang}}),",
@@ -375,9 +379,11 @@ export const DEFAULT_LOCAL_TEMPLATES: WaTemplateRecord[] = [
     id: -2,
     nama: "Prioritas Urgent AC (> 12 Jam)",
     kategori: "ac_urgent",
-    auto_rule: "if_over_12h",
+    auto_rule: "manual",
     is_active: true,
     created_by: "SYSTEM",
+    owner_user_id: null,
+    is_shared: true,
     updated_at: new Date().toISOString(),
     isi_template: [
       "{{sapaan}} Bapak/Ibu *{{nama_ac}}* ({{cabang}}) ⚠️",
@@ -405,9 +411,11 @@ export const DEFAULT_LOCAL_TEMPLATES: WaTemplateRecord[] = [
     id: -3,
     nama: "Follow-Up Per Toko ke AC",
     kategori: "store_followup",
-    auto_rule: "default_store",
+    auto_rule: "manual",
     is_active: true,
     created_by: "SYSTEM",
+    owner_user_id: null,
+    is_shared: true,
     updated_at: new Date().toISOString(),
     isi_template: [
       "{{sapaan}} Bapak/Ibu *{{nama_ac}}*,",
@@ -431,9 +439,11 @@ export const DEFAULT_LOCAL_TEMPLATES: WaTemplateRecord[] = [
     id: -4,
     nama: "Tanya Detail 1 Shipment ke AC",
     kategori: "ticket_detail",
-    auto_rule: "default_ticket",
+    auto_rule: "manual",
     is_active: true,
     created_by: "SYSTEM",
+    owner_user_id: null,
+    is_shared: true,
     updated_at: new Date().toISOString(),
     isi_template: [
       "{{sapaan}} Bapak/Ibu *{{nama_ac}}*,",
@@ -473,6 +483,108 @@ export function normalizeWaPhone(phone: string | null | undefined): string {
   if (digits.startsWith("0")) return `62${digits.slice(1)}`;
   if (digits.startsWith("8")) return `62${digits}`;
   return digits;
+}
+
+export function formatReadableWaPhone(phone: string | null | undefined): string {
+  const norm = normalizeWaPhone(phone);
+  if (!norm) return "";
+  if (norm.startsWith("62") && norm.length >= 10) {
+    const body = norm.slice(2);
+    const p1 = body.slice(0, 3);
+    const p2 = body.slice(3, 7);
+    const p3 = body.slice(7);
+    return `+62 ${p1}-${p2}${p3 ? `-${p3}` : ""}`;
+  }
+  return `+${norm}`;
+}
+
+export function isOwnedByCurrentPic(
+  tpl: WaTemplateRecord,
+  currentUserId?: string | null,
+  currentUserName?: string | null
+): boolean {
+  if (tpl.id <= 0) return false;
+  if (tpl.owner_user_id && currentUserId) {
+    return tpl.owner_user_id.toLowerCase() === currentUserId.toLowerCase();
+  }
+  if (!tpl.owner_user_id && tpl.created_by && currentUserName) {
+    return (
+      tpl.created_by.toUpperCase() !== "SYSTEM" &&
+      tpl.created_by.trim().toLowerCase() === currentUserName.trim().toLowerCase()
+    );
+  }
+  return false;
+}
+
+export function isSystemWaTemplate(tpl: WaTemplateRecord): boolean {
+  if (tpl.id <= 0) return true;
+  if (tpl.owner_user_id) return false;
+  return !tpl.created_by || tpl.created_by.toUpperCase() === "SYSTEM";
+}
+
+function getLastTemplateStorageKey(userKey: string): string {
+  const clean = (userKey || "default").trim().toLowerCase().replace(/\s+/g, "_");
+  return `ho:wa_last_template_id_v2:${clean}`;
+}
+
+export function readLastUsedWaTemplateId(userKey: string): number | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(getLastTemplateStorageKey(userKey));
+    if (!raw) return null;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) && parsed !== 0 ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveLastUsedWaTemplateId(
+  userKey: string,
+  templateId: number
+): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      getLastTemplateStorageKey(userKey),
+      String(templateId)
+    );
+  } catch {
+    // Abaikan jika storage penuh / mode privat
+  }
+}
+
+/**
+ * Memilih template awal TANPA rekomendasi otomatis:
+ * 1) Selalu prioritaskan template TERAKHIR YANG DIPAKAI oleh PIC.
+ * 2) Jika belum pernah memilih (atau template lama dihapus), gunakan template pribadi pertama PIC, lalu template pertama yang tersedia.
+ */
+export function resolveLastUsedWaTemplate(
+  templates: WaTemplateRecord[],
+  preferredLastId: number | null | undefined,
+  currentUserId?: string | null,
+  currentUserName?: string | null
+): { template: WaTemplateRecord; isLastUsed: boolean } {
+  const pool =
+    templates.filter((t) => t.is_active).length > 0
+      ? templates.filter((t) => t.is_active)
+      : DEFAULT_LOCAL_TEMPLATES;
+
+  if (preferredLastId != null) {
+    const exact = pool.find((t) => t.id === preferredLastId);
+    if (exact) {
+      return { template: exact, isLastUsed: true };
+    }
+  }
+
+  const firstOwn = pool.find((t) =>
+    isOwnedByCurrentPic(t, currentUserId, currentUserName)
+  );
+  if (firstOwn) {
+    return { template: firstOwn, isLastUsed: false };
+  }
+
+  return { template: pool[0], isLastUsed: false };
 }
 
 function getOver12HoursCount(ctx: WaContextData): number {

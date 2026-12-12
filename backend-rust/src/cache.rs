@@ -242,6 +242,23 @@ impl MasterCache {
         Ok(())
     }
 
+    pub async fn set_user_last_wa_template(&self, user_id: Uuid, template_id: i32) {
+        let mut guard = self.inner.write().await;
+        if let Some(&idx) = guard.users_by_id.get(&user_id) {
+            if let Some(user) = guard.users.get_mut(idx) {
+                if !user.preferensi.is_object() {
+                    user.preferensi = serde_json::json!({});
+                }
+                if let Some(obj) = user.preferensi.as_object_mut() {
+                    obj.insert(
+                        "lastWaTemplateId".to_string(),
+                        serde_json::json!(template_id),
+                    );
+                }
+            }
+        }
+    }
+
     pub async fn refresh_stores(&self, pool: &DbPool) -> Result<(), String> {
         let stores = fetch_stores(pool).await?;
         let stores_max_updated_at = stores.iter().filter_map(|s| s.updated_at).max();
@@ -1137,21 +1154,76 @@ async fn fetch_workflow_nodes(pool: &DbPool) -> Vec<WorkflowNodeRow> {
     }
 }
 
-async fn fetch_wa_templates(pool: &DbPool) -> Result<(Vec<WaTemplateRow>, bool), String> {
-    let res = sqlx::query_as::<_, WaTemplateRow>(
+async fn ensure_wa_template_share_columns(pool: &DbPool) {
+    let _ = sqlx::query(
         r#"
-        SELECT id, nama, kategori, isi_template, auto_rule, is_active, created_by, updated_at
-        FROM public.wa_templates
-        ORDER BY id ASC
+        ALTER TABLE public.wa_templates
+          ADD COLUMN IF NOT EXISTS owner_user_id TEXT
         "#,
     )
-    .fetch_all(pool)
+    .execute(pool)
     .await;
+
+    let _ = sqlx::query(
+        r#"
+        ALTER TABLE public.wa_templates
+          ADD COLUMN IF NOT EXISTS is_shared BOOLEAN NOT NULL DEFAULT false
+        "#,
+    )
+    .execute(pool)
+    .await;
+
+    let _ = sqlx::query(
+        r#"
+        UPDATE public.wa_templates
+        SET is_shared = true
+        WHERE owner_user_id IS NULL AND is_shared = false
+        "#,
+    )
+    .execute(pool)
+    .await;
+}
+
+async fn fetch_wa_templates(pool: &DbPool) -> Result<(Vec<WaTemplateRow>, bool), String> {
+    let select_full = r#"
+        SELECT id, nama, kategori, isi_template, auto_rule, is_active, created_by,
+               owner_user_id, is_shared, updated_at
+        FROM public.wa_templates
+        ORDER BY id ASC
+    "#;
+
+    let res = sqlx::query_as::<_, WaTemplateRow>(select_full)
+        .fetch_all(pool)
+        .await;
 
     match res {
         Ok(rows) => Ok((rows, false)),
         Err(err) => {
             let lower = err.to_string().to_lowercase();
+            if lower.contains("owner_user_id") || lower.contains("is_shared") {
+                ensure_wa_template_share_columns(pool).await;
+                if let Ok(rows) = sqlx::query_as::<_, WaTemplateRow>(select_full)
+                    .fetch_all(pool)
+                    .await
+                {
+                    return Ok((rows, false));
+                }
+                // Fallback baca skema lama jika DB role tidak punya izin ALTER TABLE
+                let legacy = sqlx::query_as::<_, WaTemplateRow>(
+                    r#"
+                    SELECT id, nama, kategori, isi_template, auto_rule, is_active, created_by,
+                           NULL::text AS owner_user_id, true AS is_shared, updated_at
+                    FROM public.wa_templates
+                    ORDER BY id ASC
+                    "#,
+                )
+                .fetch_all(pool)
+                .await;
+                return match legacy {
+                    Ok(rows) => Ok((rows, false)),
+                    Err(e2) => Err(format!("fetch wa_templates legacy: {e2}")),
+                };
+            }
             if lower.contains("does not exist") || lower.contains("wa_templates") {
                 Ok((Vec::new(), true))
             } else {
