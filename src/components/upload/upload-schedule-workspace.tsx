@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowLeftRight,
   Award,
   Calendar,
   Camera,
@@ -11,11 +12,13 @@ import {
   Copy,
   Download,
   FileSpreadsheet,
+  GripVertical,
   History,
   Image as ImageIcon,
   Loader2,
   Maximize2,
   Minimize2,
+  Paintbrush,
   Plus,
   RefreshCw,
   Sparkles,
@@ -247,9 +250,33 @@ export function UploadScheduleWorkspace({
   const [showRosterPanel, setShowRosterPanel] = useState(false);
   const [showGenerateBox, setShowGenerateBox] = useState(false);
 
-  // Admin Drag & Drop tukar jadwal antar shift
+  // Admin Drag & Drop tukar jadwal antar shift + drag PIC langsung ke hari/shift
   const [draggingSlot, setDraggingSlot] = useState<DragPayload | null>(null);
+  const [draggingMember, setDraggingMember] = useState<{
+    nama: string;
+    kategori: string;
+  } | null>(null);
   const [dragOverTarget, setDragOverTarget] = useState<string | null>(null);
+
+  // Edit Instan Tanpa Popup: Klik slot langsung ubah, Mode Kuas Cepat, & Tukar 2 Slot
+  const [inlineEditingSlot, setInlineEditingSlot] = useState<{
+    tanggal: string;
+    shiftCode: "PAGI" | "SIANG";
+  } | null>(null);
+  const [quickBrushPic, setQuickBrushPic] = useState<string | null>(null);
+  const [swapSlotMode, setSwapSlotMode] = useState(false);
+  const [swapFirstSlot, setSwapFirstSlot] = useState<DragPayload | null>(null);
+
+  // Modal Pertukaran / Penggantian PIC Berhalangan (1 hari / rentang tanggal)
+  const [showPicSwapModal, setShowPicSwapModal] = useState(false);
+  const [picSwapMode, setPicSwapMode] = useState<"REPLACE" | "SWAP">("REPLACE");
+  const [picSwapA, setPicSwapA] = useState("");
+  const [picSwapB, setPicSwapB] = useState("");
+  const [picSwapStart, setPicSwapStart] = useState(() => getTodayDateWIB());
+  const [picSwapEnd, setPicSwapEnd] = useState(() => getTodayDateWIB());
+  const [picSwapShift, setPicSwapShift] = useState<"ALL" | "PAGI" | "SIANG">(
+    "ALL"
+  );
 
   // Form Tambah PIC / Anak Magang
   const [showAddMember, setShowAddMember] = useState(false);
@@ -572,6 +599,67 @@ export function UploadScheduleWorkspace({
       setBusyKey(null);
       setDraggingSlot(null);
       setDragOverTarget(null);
+    }
+  }
+
+  async function handleBulkPicSwapOrReplace(e: React.FormEvent) {
+    e.preventDefault();
+    if (!isAdmin) return;
+    if (!picSwapA || !picSwapB) {
+      setError({
+        title: "Pilih Kedua PIC",
+        reason: "Pilih PIC asal dan PIC pengganti/pasangan tukar terlebih dahulu.",
+        action: "Lengkapi kedua dropdown PIC lalu klik Terapkan.",
+      });
+      return;
+    }
+    if (picSwapA.toUpperCase() === picSwapB.toUpperCase()) {
+      setError({
+        title: "PIC Tidak Boleh Sama",
+        reason: "PIC asal dan PIC pengganti harus berbeda.",
+        action: "Pilih nama PIC yang berbeda.",
+      });
+      return;
+    }
+
+    setError(null);
+    setNotice(null);
+    setBusyKey("swap-pic");
+    try {
+      const res = await fetch("/api/upload/schedule/assignments", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "swap_pic",
+          swapMode: picSwapMode,
+          picA: picSwapA,
+          picB: picSwapB,
+          startDate: picSwapStart,
+          endDate: picSwapEnd || picSwapStart,
+          shiftFilter: picSwapShift,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setError(
+          data.error ?? {
+            title: "Gagal Menukar Jadwal PIC",
+            reason: "Terjadi kendala saat memperbarui jadwal.",
+            action: "Periksa rentang tanggal lalu coba lagi.",
+          }
+        );
+        return;
+      }
+      const affected = Number(data.affectedCount ?? 0);
+      setShowPicSwapModal(false);
+      setNotice(
+        picSwapMode === "REPLACE"
+          ? `Berhasil mengganti ${affected} slot jadwal ${picSwapA} → ${picSwapB} (${picSwapStart} s/d ${picSwapEnd || picSwapStart}).`
+          : `Berhasil menukar ${affected} slot jadwal antara ${picSwapA} ↔ ${picSwapB} (${picSwapStart} s/d ${picSwapEnd || picSwapStart}).`
+      );
+      await fetchSchedule({ silent: true });
+    } finally {
+      setBusyKey(null);
     }
   }
 
@@ -1066,6 +1154,24 @@ export function UploadScheduleWorkspace({
                   <Button
                     type="button"
                     size="sm"
+                    variant="outline"
+                    className="border-purple-700 bg-purple-50 text-purple-900 hover:bg-purple-100"
+                    onClick={() => {
+                      const activeList = members.filter((m) => m.isActive);
+                      if (!picSwapA && activeList[0]) setPicSwapA(activeList[0].nama);
+                      if (!picSwapB && activeList[1]) setPicSwapB(activeList[1].nama);
+                      const defDate = payload?.todayWib ?? getTodayDateWIB();
+                      setPicSwapStart(defDate);
+                      setPicSwapEnd(defDate);
+                      setShowPicSwapModal(true);
+                    }}
+                  >
+                    <ArrowLeftRight className="h-3.5 w-3.5" />
+                    <span>Tukar / Ganti PIC</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
                     onClick={() => {
                       setGenFromDate(payload?.startDate ?? `${month}-01`);
                       setShowGenerateBox((v) => !v);
@@ -1399,6 +1505,216 @@ export function UploadScheduleWorkspace({
                 disabled={busyKey === `deact:${deactivatingMember.id}`}
               >
                 Simpan Perubahan
+              </Button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Modal Tukar / Ganti PIC Berhalangan (1 Hari atau Rentang Tanggal) */}
+      {showPicSwapModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-3 sm:p-4"
+          onClick={() => setShowPicSwapModal(false)}
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={(e) => void handleBulkPicSwapOrReplace(e)}
+            className="w-full max-w-lg space-y-4 rounded-2xl border-2 border-zinc-900 bg-white p-5 shadow-[6px_6px_0px_#18181B]"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="flex items-center gap-2 text-base font-black text-zinc-900">
+                  <ArrowLeftRight className="h-4 w-4 text-purple-700" />
+                  <span>Pertukaran / Penggantian Jadwal PIC</span>
+                </h3>
+                <p className="mt-0.5 text-xs font-medium text-zinc-500">
+                  Gunakan jika ada PIC tidak berangkat (digantikan) atau dua PIC saling bertukar shift.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPicSwapModal(false)}
+                aria-label="Tutup modal tukar PIC"
+                className="rounded-lg p-1 text-zinc-500 hover:bg-zinc-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Pilihan Mode */}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setPicSwapMode("REPLACE")}
+                className={`rounded-xl border-2 px-3 py-2 text-left text-xs transition cursor-pointer ${
+                  picSwapMode === "REPLACE"
+                    ? "border-purple-700 bg-purple-50 text-purple-950"
+                    : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50"
+                }`}
+              >
+                <p className="font-black">Ganti PIC Tidak Berangkat</p>
+                <p className="text-[11px] opacity-80">
+                  Jadwal PIC A diganti oleh PIC B
+                </p>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPicSwapMode("SWAP")}
+                className={`rounded-xl border-2 px-3 py-2 text-left text-xs transition cursor-pointer ${
+                  picSwapMode === "SWAP"
+                    ? "border-[#00529B] bg-blue-50 text-[#003B73]"
+                    : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50"
+                }`}
+              >
+                <p className="font-black">Tukar Jadwal 2 PIC</p>
+                <p className="text-[11px] opacity-80">
+                  Jadwal PIC A ↔ PIC B saling tukar
+                </p>
+              </button>
+            </div>
+
+            {/* Pilih PIC A & PIC B */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-[11px] font-black uppercase text-zinc-600">
+                  {picSwapMode === "REPLACE"
+                    ? "PIC Berhalangan / Tidak Berangkat"
+                    : "PIC Pertama"}
+                </label>
+                <select
+                  value={picSwapA}
+                  onChange={(e) => setPicSwapA(e.target.value)}
+                  className="h-9 w-full rounded-xl border-2 border-zinc-900 bg-white px-2.5 text-xs font-bold"
+                >
+                  <option value="">— Pilih PIC —</option>
+                  {members.map((m) => (
+                    <option key={m.id} value={m.nama}>
+                      {m.nama} ({m.kategori})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-black uppercase text-zinc-600">
+                  {picSwapMode === "REPLACE"
+                    ? "Digantikan Oleh (PIC Pengganti)"
+                    : "Bertukar Dengan (PIC Kedua)"}
+                </label>
+                <select
+                  value={picSwapB}
+                  onChange={(e) => setPicSwapB(e.target.value)}
+                  className="h-9 w-full rounded-xl border-2 border-zinc-900 bg-white px-2.5 text-xs font-bold"
+                >
+                  <option value="">— Pilih PIC —</option>
+                  {members
+                    .filter((m) => m.isActive)
+                    .map((m) => (
+                      <option key={m.id} value={m.nama}>
+                        {m.nama} ({m.kategori})
+                      </option>
+                    ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Rentang Tanggal & Shift */}
+            <div className="space-y-2 rounded-xl border border-zinc-200 bg-zinc-50 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <span className="text-[11px] font-black uppercase text-zinc-600">
+                  Rentang Tanggal
+                </span>
+                <div className="flex flex-wrap gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const t = payload?.todayWib ?? getTodayDateWIB();
+                      setPicSwapStart(t);
+                      setPicSwapEnd(t);
+                    }}
+                    className="rounded-md border border-zinc-300 bg-white px-2 py-0.5 text-[10px] font-bold hover:bg-zinc-100 cursor-pointer"
+                  >
+                    Hari Ini
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const t = payload?.todayWib ?? getTodayDateWIB();
+                      setPicSwapStart(t);
+                      setPicSwapEnd(payload?.endDate ?? t);
+                    }}
+                    className="rounded-md border border-zinc-300 bg-white px-2 py-0.5 text-[10px] font-bold hover:bg-zinc-100 cursor-pointer"
+                  >
+                    Sisa Bulan Ini
+                  </button>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <div>
+                  <label className="mb-0.5 block text-[10px] font-bold text-zinc-500">
+                    Dari Tanggal
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={picSwapStart}
+                    onChange={(e) => setPicSwapStart(e.target.value)}
+                    className="h-8 w-full rounded-lg border border-zinc-300 bg-white px-2 text-xs font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="mb-0.5 block text-[10px] font-bold text-zinc-500">
+                    Sampai Tanggal
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={picSwapEnd}
+                    onChange={(e) => setPicSwapEnd(e.target.value)}
+                    className="h-8 w-full rounded-lg border border-zinc-300 bg-white px-2 text-xs font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="mb-0.5 block text-[10px] font-bold text-zinc-500">
+                    Shift
+                  </label>
+                  <select
+                    value={picSwapShift}
+                    onChange={(e) =>
+                      setPicSwapShift(
+                        e.target.value as "ALL" | "PAGI" | "SIANG"
+                      )
+                    }
+                    className="h-8 w-full rounded-lg border border-zinc-300 bg-white px-2 text-xs font-bold"
+                  >
+                    <option value="ALL">Semua Shift (Pagi &amp; Siang)</option>
+                    <option value="PAGI">Hanya Shift Pagi</option>
+                    <option value="SIANG">Hanya Shift Siang</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setShowPicSwapModal(false)}
+              >
+                Batal
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={busyKey === "swap-pic"}
+              >
+                {busyKey === "swap-pic" ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <ArrowLeftRight className="h-3.5 w-3.5" />
+                )}
+                <span>Terapkan Perubahan</span>
               </Button>
             </div>
           </form>
@@ -1982,6 +2298,122 @@ export function UploadScheduleWorkspace({
               )}
             </div>
 
+            {/* Bar Admin: Drag & Drop PIC Langsung ke Hari/Shift, Mode Kuas 1-Klik, & Tukar 2 Slot */}
+            {isAdmin && (
+              <div className="border-b border-zinc-200 bg-emerald-50/60 px-3 py-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-black uppercase tracking-wide text-emerald-900">
+                      <Paintbrush className="h-3.5 w-3.5" />
+                      <span>Atur Cepat (Seret PIC ke Shift atau Klik untuk Kuas):</span>
+                    </span>
+
+                    {members
+                      .filter((m) => m.isActive)
+                      .map((m) => {
+                        const isBrush = quickBrushPic === m.nama;
+                        return (
+                          <button
+                            key={m.id}
+                            type="button"
+                            draggable
+                            onDragStart={(e) => {
+                              setDraggingMember({
+                                nama: m.nama,
+                                kategori: m.kategori,
+                              });
+                              setDraggingSlot(null);
+                              e.dataTransfer.effectAllowed = "copyMove";
+                            }}
+                            onDragEnd={() => {
+                              setDraggingMember(null);
+                              setDragOverTarget(null);
+                            }}
+                            onClick={() => {
+                              setSwapSlotMode(false);
+                              setSwapFirstSlot(null);
+                              setInlineEditingSlot(null);
+                              setQuickBrushPic((cur) =>
+                                cur === m.nama ? null : m.nama
+                              );
+                            }}
+                            title={`Seret ${m.nama} langsung ke Pagi/Siang, atau klik untuk isi cepat 1-klik`}
+                            className={`inline-flex cursor-grab items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-black transition active:cursor-grabbing ${
+                              isBrush
+                                ? "border-zinc-900 bg-[#075E54] text-white shadow-[2px_2px_0px_#18181B]"
+                                : "border-emerald-300 bg-white text-zinc-900 hover:border-zinc-900 hover:bg-[#FFFDF5]"
+                            }`}
+                          >
+                            <GripVertical className="h-3 w-3 opacity-45" />
+                            <span>{m.nama}</span>
+                          </button>
+                        );
+                      })}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSwapSlotMode(false);
+                        setSwapFirstSlot(null);
+                        setInlineEditingSlot(null);
+                        setQuickBrushPic((cur) => (cur === "" ? null : ""));
+                      }}
+                      title="Klik slot Pagi/Siang untuk mengosongkan jadwal"
+                      className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-bold transition ${
+                        quickBrushPic === ""
+                          ? "border-red-700 bg-red-600 text-white"
+                          : "border-zinc-300 bg-white text-zinc-600 hover:bg-red-50 hover:text-red-700"
+                      }`}
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      <span>Kosongkan</span>
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(quickBrushPic !== null || swapSlotMode) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQuickBrushPic(null);
+                          setSwapSlotMode(false);
+                          setSwapFirstSlot(null);
+                        }}
+                        className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-zinc-300 bg-white px-2 text-[11px] font-bold text-zinc-700 hover:bg-zinc-100"
+                      >
+                        <X className="h-3 w-3" />
+                        <span>Selesai</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuickBrushPic(null);
+                        setInlineEditingSlot(null);
+                        setSwapFirstSlot(null);
+                        setSwapSlotMode((v) => !v);
+                      }}
+                      className={`inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border px-2.5 text-[11px] font-black transition ${
+                        swapSlotMode
+                          ? "border-purple-900 bg-purple-700 text-white shadow-[2px_2px_0px_#18181B]"
+                          : "border-purple-300 bg-white text-purple-900 hover:bg-purple-50"
+                      }`}
+                    >
+                      <ArrowLeftRight className="h-3 w-3" />
+                      <span>
+                        {swapSlotMode
+                          ? swapFirstSlot
+                            ? `Pilih Tujuan Tukar (${swapFirstSlot.picNama})`
+                            : "Mode Tukar: Klik Slot 1"
+                          : "Tukar 2 Slot"}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Monthly 7-Column Calendar Grid (Senin - Minggu) */}
             <div className="p-3">
               {/* Weekday Header Row */}
@@ -2143,16 +2575,116 @@ export function UploadScheduleWorkspace({
                                 const dropKey = `${day.tanggal}:${slot.shiftCode}`;
                                 const isDropHover =
                                   isAdmin &&
-                                  Boolean(draggingSlot) &&
+                                  Boolean(draggingSlot || draggingMember) &&
                                   dragOverTarget === dropKey;
+                                const isInlineEditing =
+                                  isAdmin &&
+                                  inlineEditingSlot?.tanggal === day.tanggal &&
+                                  inlineEditingSlot?.shiftCode === slot.shiftCode;
+                                const isSwapFirst =
+                                  swapSlotMode &&
+                                  swapFirstSlot?.tanggal === day.tanggal &&
+                                  swapFirstSlot?.shiftCode === slot.shiftCode;
+                                const isBusySlot =
+                                  busyKey === `${day.tanggal}:${slot.shiftCode}` ||
+                                  busyKey === `swap:${day.tanggal}:${slot.shiftCode}`;
+                                const selectableForSlot = isInlineEditing
+                                  ? selectableMembersForDate(day.tanggal)
+                                  : [];
+
+                                if (isInlineEditing) {
+                                  return (
+                                    <div
+                                      key={slot.shiftCode}
+                                      onClick={(e) => e.stopPropagation()}
+                                      className="rounded-lg border-2 border-[#00529B] bg-white p-0.5 shadow-sm"
+                                    >
+                                      <select
+                                        autoFocus
+                                        value={slot.name}
+                                        disabled={isBusySlot}
+                                        onBlur={() => setInlineEditingSlot(null)}
+                                        onKeyDown={(e) => {
+                                          if (e.key === "Escape") {
+                                            setInlineEditingSlot(null);
+                                          }
+                                        }}
+                                        onChange={(e) => {
+                                          const nextPic = e.target.value;
+                                          setInlineEditingSlot(null);
+                                          void assignShift(
+                                            day.tanggal,
+                                            slot.shiftCode,
+                                            nextPic
+                                          );
+                                        }}
+                                        aria-label={`Pilih PIC ${day.tanggal} ${slot.shiftCode}`}
+                                        className="h-6 w-full rounded bg-white px-1 text-[11px] font-black text-zinc-900 focus:outline-none"
+                                      >
+                                        <option value="">— Kosongkan —</option>
+                                        {slot.name &&
+                                          !selectableForSlot.some(
+                                            (m) =>
+                                              m.nama.toUpperCase() ===
+                                              slot.name.toUpperCase()
+                                          ) && (
+                                            <option value={slot.name}>
+                                              {slot.name}
+                                            </option>
+                                          )}
+                                        {selectableForSlot.map((m) => (
+                                          <option key={m.id} value={m.nama}>
+                                            {m.nama} ({m.kategori})
+                                          </option>
+                                        ))}
+                                      </select>
+                                    </div>
+                                  );
+                                }
 
                                 return (
                                   <div
                                     key={slot.shiftCode}
                                     draggable={isAdmin && Boolean(slot.name)}
+                                    onClick={(e) => {
+                                      if (!isAdmin) return;
+                                      e.stopPropagation();
+                                      if (swapSlotMode) {
+                                        if (!swapFirstSlot) {
+                                          setSwapFirstSlot({
+                                            tanggal: day.tanggal,
+                                            shiftCode: slot.shiftCode,
+                                            picNama: slot.name || "Kosong",
+                                          });
+                                        } else {
+                                          const first = swapFirstSlot;
+                                          setSwapFirstSlot(null);
+                                          setSwapSlotMode(false);
+                                          void swapShifts(
+                                            first,
+                                            day.tanggal,
+                                            slot.shiftCode
+                                          );
+                                        }
+                                        return;
+                                      }
+                                      if (quickBrushPic !== null) {
+                                        void assignShift(
+                                          day.tanggal,
+                                          slot.shiftCode,
+                                          quickBrushPic
+                                        );
+                                        return;
+                                      }
+                                      setInlineEditingSlot({
+                                        tanggal: day.tanggal,
+                                        shiftCode: slot.shiftCode,
+                                      });
+                                    }}
                                     onDragStart={(e) => {
                                       if (!isAdmin || !slot.name) return;
                                       e.stopPropagation();
+                                      setDraggingMember(null);
                                       setDraggingSlot({
                                         tanggal: day.tanggal,
                                         shiftCode: slot.shiftCode,
@@ -2165,7 +2697,11 @@ export function UploadScheduleWorkspace({
                                       setDragOverTarget(null);
                                     }}
                                     onDragOver={(e) => {
-                                      if (!isAdmin || !draggingSlot) return;
+                                      if (
+                                        !isAdmin ||
+                                        (!draggingSlot && !draggingMember)
+                                      )
+                                        return;
                                       e.preventDefault();
                                       e.stopPropagation();
                                       if (dragOverTarget !== dropKey) {
@@ -2178,16 +2714,33 @@ export function UploadScheduleWorkspace({
                                       }
                                     }}
                                     onDrop={(e) => {
-                                      if (!isAdmin || !draggingSlot) return;
+                                      if (!isAdmin) return;
                                       e.preventDefault();
                                       e.stopPropagation();
                                       setDragOverTarget(null);
-                                      void swapShifts(
-                                        draggingSlot,
-                                        day.tanggal,
-                                        slot.shiftCode
-                                      );
+                                      if (draggingMember) {
+                                        const picToAssign = draggingMember.nama;
+                                        setDraggingMember(null);
+                                        void assignShift(
+                                          day.tanggal,
+                                          slot.shiftCode,
+                                          picToAssign
+                                        );
+                                        return;
+                                      }
+                                      if (draggingSlot) {
+                                        void swapShifts(
+                                          draggingSlot,
+                                          day.tanggal,
+                                          slot.shiftCode
+                                        );
+                                      }
                                     }}
+                                    title={
+                                      isAdmin
+                                        ? "Klik langsung untuk ganti PIC (tanpa popup) • Atau seret ke slot lain"
+                                        : undefined
+                                    }
                                     className={`flex items-center justify-between gap-1 rounded-lg border px-1.5 py-1 text-[11px] font-extrabold transition ${
                                       slot.isFocused
                                         ? slot.focusBg
@@ -2199,8 +2752,16 @@ export function UploadScheduleWorkspace({
                                         ? "ring-2 ring-zinc-900"
                                         : ""
                                     } ${
+                                      isSwapFirst
+                                        ? "ring-2 ring-purple-700 bg-purple-100 text-purple-950"
+                                        : ""
+                                    } ${
                                       isDropHover
                                         ? "ring-2 ring-[#00529B] scale-[1.03]"
+                                        : ""
+                                    } ${
+                                      isAdmin
+                                        ? "cursor-pointer hover:ring-1 hover:ring-[#00529B]"
                                         : ""
                                     }`}
                                   >
@@ -2217,7 +2778,9 @@ export function UploadScheduleWorkspace({
                                         {slot.letter}
                                       </span>
                                       <span className="truncate leading-tight">
-                                        {slot.name || "—"}
+                                        {isBusySlot
+                                          ? "..."
+                                          : slot.name || "—"}
                                       </span>
                                     </div>
                                     {slot.dot && (

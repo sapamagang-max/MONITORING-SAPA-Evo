@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Calendar,
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -217,8 +218,66 @@ export function MonitoringDashboard({
     index: number;
   } | null>(null);
   const [waChatTarget, setWaChatTarget] = useState<WaChatTarget | null>(null);
+  const [contactedAcs, setContactedAcs] = useState<
+    Record<string, { at: string; by: string }>
+  >({});
 
   const abortRef = useRef<AbortController | null>(null);
+
+  // Muat status AC yang sudah dihubungi per tanggal dari localStorage
+  useEffect(() => {
+    const key = `ho:wa_contacted_ac_v1:${filters.tanggal}`;
+    const id = window.setTimeout(() => {
+      try {
+        const raw = window.localStorage.getItem(key);
+        if (raw) {
+          const parsed = JSON.parse(raw) as Record<
+            string,
+            { at: string; by: string }
+          >;
+          if (parsed && typeof parsed === "object") {
+            setContactedAcs(parsed);
+            return;
+          }
+        }
+      } catch {
+        // ignore storage error
+      }
+      setContactedAcs({});
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, [filters.tanggal]);
+
+  const markAcContacted = useCallback(
+    (cabang: string, namaAc: string, toggleOffIfExists = false) => {
+      const acKey = `${cabang.trim().toUpperCase()}|${namaAc.trim().toUpperCase()}`;
+      if (!namaAc.trim()) return;
+      const nowWib = new Intl.DateTimeFormat("id-ID", {
+        hour: "2-digit",
+        minute: "2-digit",
+        timeZone: "Asia/Jakarta",
+      }).format(new Date());
+
+      setContactedAcs((prev) => {
+        const next = { ...prev };
+        if (toggleOffIfExists && next[acKey]) {
+          delete next[acKey];
+        } else {
+          next[acKey] = { at: nowWib, by: picDisplayName || userName };
+        }
+        try {
+          window.localStorage.setItem(
+            `ho:wa_contacted_ac_v1:${filters.tanggal}`,
+            JSON.stringify(next)
+          );
+        } catch {
+          // ignore storage error
+        }
+        return next;
+      });
+    },
+    [filters.tanggal, picDisplayName, userName]
+  );
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -958,80 +1017,132 @@ export function MonitoringDashboard({
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-200">
-                {acRows.map((row) => (
-                  <tr
-                    key={`${row.cabang}-${row.nama_ac}`}
-                    onClick={() =>
-                      setSelectedGroup({
-                        mode: "ac",
-                        cabang: row.cabang,
-                        pic: row.pic,
-                        nama_ac: row.nama_ac,
-                        no_ac: row.no_ac,
-                        total_toko: row.total_toko,
-                        title: row.nama_ac,
-                        total_shipment: row.total_shipment,
-                        pending_shipment: row.pending_shipment,
-                      })
-                    }
-                    className="cursor-pointer hover:bg-[#FFFDF5]"
-                  >
-                    <td className="px-4 py-3 font-black text-zinc-900">
-                      {row.nama_ac}
-                    </td>
-                    <td className="px-4 py-3">
-                      <p className="font-bold text-zinc-800">{row.cabang}</p>
-                      <p className="text-[11px] font-semibold text-zinc-500">
-                        PIC: {row.pic}
-                      </p>
-                    </td>
-                    <td className="px-4 py-3 text-center font-mono font-black text-[#00529B]">
-                      {row.total_toko}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className="font-black text-[#E31E24]">
-                        {row.pending_shipment} Pending
-                      </span>{" "}
-                      <span className="text-zinc-400">/</span>{" "}
-                      <span className="font-bold text-emerald-700">
-                        {row.selesai_shipment} Selesai
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 font-bold">
-                      DS {row.ds_shipment} • REG {row.reg_shipment}
-                    </td>
-                    <td className="px-4 py-3">
-                      <Badge variant={getSlaBadgeVariant(row.max_sla)}>
-                        {row.max_sla || "-"}
-                      </Badge>
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setWaChatTarget({
-                            mode: "ac",
-                            cabang: row.cabang,
-                            namaAc: row.nama_ac,
-                            noAc: row.no_ac,
-                            totalToko: row.total_toko,
-                            totalShipment: row.total_shipment,
-                            totalPending: row.pending_shipment,
-                            totalSelesai: row.selesai_shipment,
-                            jumlahDs: row.ds_shipment,
-                            jumlahReg: row.reg_shipment,
-                            slaTerberat: row.max_sla,
-                          });
-                        }}
-                        className="inline-flex h-8 items-center gap-1 rounded-lg border-2 border-zinc-900 bg-emerald-600 px-2.5 text-xs font-black text-white hover:bg-emerald-700"
+                {acRows.map((row) => {
+                  const acKey = `${row.cabang.trim().toUpperCase()}|${row.nama_ac.trim().toUpperCase()}`;
+                  const contactedInfo = contactedAcs[acKey] ?? null;
+                  return (
+                    <tr
+                      key={`${row.cabang}-${row.nama_ac}`}
+                      onClick={() =>
+                        setSelectedGroup({
+                          mode: "ac",
+                          cabang: row.cabang,
+                          pic: row.pic,
+                          nama_ac: row.nama_ac,
+                          no_ac: row.no_ac,
+                          total_toko: row.total_toko,
+                          title: row.nama_ac,
+                          total_shipment: row.total_shipment,
+                          pending_shipment: row.pending_shipment,
+                        })
+                      }
+                      className={`cursor-pointer transition-colors ${
+                        contactedInfo
+                          ? "bg-emerald-50/75 hover:bg-emerald-100/70"
+                          : "hover:bg-[#FFFDF5]"
+                      }`}
+                    >
+                      <td
+                        className={`px-4 py-3 font-black text-zinc-900 ${
+                          contactedInfo
+                            ? "border-l-4 border-l-emerald-600"
+                            : ""
+                        }`}
                       >
-                        <MessageCircle className="h-3.5 w-3.5" />
-                        <span>WA</span>
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span>{row.nama_ac}</span>
+                          {contactedInfo && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-600 bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold text-emerald-900">
+                              <Check className="h-2.5 w-2.5" aria-hidden="true" />
+                              <span>Sudah Dihubungi ({contactedInfo.at})</span>
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <p className="font-bold text-zinc-800">{row.cabang}</p>
+                        <p className="text-[11px] font-semibold text-zinc-500">
+                          PIC: {row.pic}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3 text-center font-mono font-black text-[#00529B]">
+                        {row.total_toko}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className="font-black text-[#E31E24]">
+                          {row.pending_shipment} Pending
+                        </span>{" "}
+                        <span className="text-zinc-400">/</span>{" "}
+                        <span className="font-bold text-emerald-700">
+                          {row.selesai_shipment} Selesai
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 font-bold">
+                        DS {row.ds_shipment} • REG {row.reg_shipment}
+                      </td>
+                      <td className="px-4 py-3">
+                        <Badge variant={getSlaBadgeVariant(row.max_sla)}>
+                          {row.max_sla || "-"}
+                        </Badge>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              markAcContacted(row.cabang, row.nama_ac, true);
+                            }}
+                            title={
+                              contactedInfo
+                                ? "Batalkan penanda sudah dihubungi"
+                                : "Tandai manual sudah dihubungi"
+                            }
+                            aria-label={
+                              contactedInfo
+                                ? `Batalkan sudah dihubungi ${row.nama_ac}`
+                                : `Tandai sudah dihubungi ${row.nama_ac}`
+                            }
+                            className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border text-xs font-black transition cursor-pointer ${
+                              contactedInfo
+                                ? "border-emerald-700 bg-emerald-600 text-white hover:bg-emerald-700"
+                                : "border-zinc-300 bg-white text-zinc-500 hover:border-emerald-600 hover:text-emerald-700"
+                            }`}
+                          >
+                            <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setWaChatTarget({
+                                mode: "ac",
+                                cabang: row.cabang,
+                                namaAc: row.nama_ac,
+                                noAc: row.no_ac,
+                                totalToko: row.total_toko,
+                                totalShipment: row.total_shipment,
+                                totalPending: row.pending_shipment,
+                                totalSelesai: row.selesai_shipment,
+                                jumlahDs: row.ds_shipment,
+                                jumlahReg: row.reg_shipment,
+                                slaTerberat: row.max_sla,
+                              });
+                            }}
+                            className={`inline-flex h-8 items-center gap-1 rounded-lg border-2 px-2.5 text-xs font-black transition cursor-pointer ${
+                              contactedInfo
+                                ? "border-emerald-700 bg-emerald-100 text-emerald-950 hover:bg-emerald-200"
+                                : "border-zinc-900 bg-emerald-600 text-white hover:bg-emerald-700"
+                            }`}
+                          >
+                            <MessageCircle className="h-3.5 w-3.5" />
+                            <span>{contactedInfo ? "WA Lagi" : "WA"}</span>
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -1143,7 +1254,7 @@ export function MonitoringDashboard({
             {viewMode === "shipment"
               ? "Urutan default A–Z: PIC → Nama AC → Kode Toko → Shipment"
               : viewMode === "ac"
-                ? "Rekapitulasi per AC"
+                ? `Rekapitulasi per AC • ${acRows.filter((r) => Boolean(contactedAcs[`${r.cabang.trim().toUpperCase()}|${r.nama_ac.trim().toUpperCase()}`])).length} / ${acRows.length} Sudah Dihubungi`
                 : "Rekapitulasi per Toko"}
           </div>
 
@@ -1259,6 +1370,7 @@ export function MonitoringDashboard({
         picDisplayName={picDisplayName}
         picOfficePhone={picOfficePhone}
         picSignature={picSignature}
+        onContacted={(t) => markAcContacted(t.cabang, t.namaAc, false)}
         onClose={() => setWaChatTarget(null)}
       />
     </div>

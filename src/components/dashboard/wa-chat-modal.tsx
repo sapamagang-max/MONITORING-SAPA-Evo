@@ -89,6 +89,7 @@ interface WaChatModalProps {
   picDisplayName?: string;
   picOfficePhone?: string | null;
   picSignature?: string | null;
+  onContacted?: (target: WaChatTarget) => void;
   onClose: () => void;
 }
 
@@ -110,6 +111,7 @@ export function WaChatModal({
   picDisplayName,
   picOfficePhone = null,
   picSignature = null,
+  onContacted,
   onClose,
 }: WaChatModalProps) {
   if (!target) return null;
@@ -134,6 +136,7 @@ export function WaChatModal({
       picDisplayName={picDisplayName}
       picOfficePhone={picOfficePhone}
       picSignature={picSignature}
+      onContacted={onContacted}
       onClose={onClose}
     />
   );
@@ -148,6 +151,7 @@ function WaChatModalInner({
   picDisplayName,
   picOfficePhone = null,
   picSignature = null,
+  onContacted,
   onClose,
 }: {
   target: WaChatTarget;
@@ -158,6 +162,7 @@ function WaChatModalInner({
   picDisplayName?: string;
   picOfficePhone?: string | null;
   picSignature?: string | null;
+  onContacted?: (target: WaChatTarget) => void;
   onClose: () => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
@@ -599,6 +604,7 @@ function WaChatModalInner({
       ? `https://wa.me/${encodeURIComponent(normalizedPhone)}?text=${encodeURIComponent(finalMessage)}`
       : `https://web.whatsapp.com/send?phone=${encodeURIComponent(normalizedPhone)}&text=${encodeURIComponent(finalMessage)}`;
     window.open(url, "_blank", "noopener,noreferrer");
+    onContacted?.(target);
     setSendFeedback({
       variant: "success",
       title: "WhatsApp dibuka di tab baru!",
@@ -618,6 +624,7 @@ function WaChatModalInner({
     rememberLastUsedTemplate(activeTemplate.id);
     const url = `https://wa.me/${encodeURIComponent(normalizedPhone)}?text=${encodeURIComponent(finalMessage)}`;
     window.open(url, "_blank", "noopener,noreferrer");
+    onContacted?.(target);
     setSendFeedback({
       variant: "success",
       title: "Membuka Aplikasi WhatsApp...",
@@ -655,6 +662,7 @@ function WaChatModalInner({
     setSending(false);
 
     if (result.ok) {
+      onContacted?.(target);
       setSendFeedback({
         variant: "success",
         title: `Pesan siap dikirim di tab WhatsApp Web Anda!`,
