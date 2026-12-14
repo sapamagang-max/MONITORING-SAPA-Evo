@@ -347,8 +347,9 @@ pub fn tempad_router(state: AppState) -> Router {
         )
         // Proxy aman pratinjau foto bukti Google Drive
         .route("/proofs/image/{file_id}", get(tempad::get_proof_image))
-        // AC / AM Summary
-        .route("/ac-am/summary", get(tempad::ac_am_summary));
+        // AC / AM Summary & Tambah Baris Manual
+        .route("/ac-am/summary", get(tempad::ac_am_summary))
+        .route("/ac-am/tickets", post(tempad::create_ac_am_ticket));
 
     let cors = CorsLayer::new()
         .allow_methods([
