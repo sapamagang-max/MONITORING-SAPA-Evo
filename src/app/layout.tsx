@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { DeployMaintenanceGuard } from "@/components/layout/deploy-maintenance-guard";
 import { HoAppShell } from "@/components/layout/ho-app-shell";
 import { NavigationProgress } from "@/components/layout/navigation-progress";
 import "./globals.css";
@@ -22,6 +23,7 @@ export default function RootLayout({
         <Suspense fallback={null}>
           <HoAppShell>{children}</HoAppShell>
         </Suspense>
+        <DeployMaintenanceGuard />
       </body>
     </html>
   );

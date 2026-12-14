@@ -327,6 +327,106 @@ impl MasterCache {
         }
     }
 
+    /// Perbarui nomor WA AC/AM/Toko langsung di RAM MasterCache + disk cache tanpa refetch 21.000+ toko.
+    pub async fn update_contact_phone_in_ram(
+        &self,
+        scope: &str,
+        cabang: Option<&str>,
+        nama_ac: Option<&str>,
+        nama_am: Option<&str>,
+        kode_toko: Option<&str>,
+        phone: Option<&str>,
+    ) -> usize {
+        let cab_clean = cabang.map(str::trim).filter(|s| !s.is_empty() && *s != "-");
+        let ac_clean = nama_ac.map(str::trim).filter(|s| !s.is_empty());
+        let am_clean = nama_am.map(str::trim).filter(|s| !s.is_empty());
+        let kt_clean = kode_toko.map(str::trim).filter(|s| !s.is_empty());
+        let now = Utc::now();
+        let phone_opt = phone.map(str::to_string);
+
+        let (updated_count, for_disk) = {
+            let mut guard = self.inner.write().await;
+            let mut count = 0usize;
+
+            for st in &mut guard.stores {
+                let cab_ok = cab_clean
+                    .map(|c| {
+                        st.cabang
+                            .as_deref()
+                            .map(|sc| sc.trim().eq_ignore_ascii_case(c))
+                            .unwrap_or(false)
+                    })
+                    .unwrap_or(true);
+
+                let matched = match scope {
+                    "ac" => {
+                        if let Some(ac) = ac_clean {
+                            let ac_match = st
+                                .nama_ac
+                                .as_deref()
+                                .map(|sa| sa.trim().eq_ignore_ascii_case(ac))
+                                .unwrap_or(false);
+                            (ac_match && cab_ok)
+                                || (!ac_match
+                                    && kt_clean
+                                        .map(|k| st.kode_toko.trim().eq_ignore_ascii_case(k))
+                                        .unwrap_or(false))
+                        } else {
+                            kt_clean
+                                .map(|k| st.kode_toko.trim().eq_ignore_ascii_case(k))
+                                .unwrap_or(false)
+                        }
+                    }
+                    "am" => {
+                        if let Some(am) = am_clean {
+                            let am_match = st
+                                .nama_am
+                                .as_deref()
+                                .map(|sm| sm.trim().eq_ignore_ascii_case(am))
+                                .unwrap_or(false);
+                            (am_match && cab_ok)
+                                || (!am_match
+                                    && kt_clean
+                                        .map(|k| st.kode_toko.trim().eq_ignore_ascii_case(k))
+                                        .unwrap_or(false))
+                        } else {
+                            kt_clean
+                                .map(|k| st.kode_toko.trim().eq_ignore_ascii_case(k))
+                                .unwrap_or(false)
+                        }
+                    }
+                    "toko" => kt_clean
+                        .map(|k| st.kode_toko.trim().eq_ignore_ascii_case(k))
+                        .unwrap_or(false),
+                    _ => false,
+                };
+
+                if matched {
+                    match scope {
+                        "ac" => st.no_ac = phone_opt.clone(),
+                        "am" => st.no_am = phone_opt.clone(),
+                        "toko" => st.no_toko = phone_opt.clone(),
+                        _ => {}
+                    }
+                    st.updated_at = Some(now);
+                    count += 1;
+                }
+            }
+
+            if count > 0 {
+                guard.stores_max_updated_at = Some(now);
+                (count, Some(guard.stores.clone()))
+            } else {
+                (0, None)
+            }
+        };
+
+        if let Some(stores) = for_disk {
+            self.write_stores_disk_bg(stores);
+        }
+        updated_count
+    }
+
     /// Hemat Egress (~99.9%): cek dulu 1 baris `COUNT(*), MAX(updated_at)` (~32 byte).
     /// Hanya menarik ulang 21.000+ baris `master_toko` jika jumlah baris atau `updated_at` berubah!
     pub async fn refresh_stores_if_changed(&self, pool: &DbPool) -> Result<bool, String> {

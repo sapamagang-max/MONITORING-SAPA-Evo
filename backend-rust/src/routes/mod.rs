@@ -207,6 +207,13 @@ pub fn ho_router(state: AppState) -> Router {
         )
         // Menu Khusus Fokus Toko / AC (dari Notifikasi Live)
         .route("/monitoring/focus", get(ho_monitoring::focus_detail))
+        // Cek Cepat Respon Anak Toko & AC/AM
+        .route(
+            "/monitoring/tempad-responses",
+            get(ho_monitoring::list_tempad_responses),
+        )
+        // Pembaruan Nomor Kontak (AC / AM / Toko) oleh semua PIC
+        .route("/contacts/update", post(ho_monitoring::update_contact_phone))
         // Proxy aman pratinjau foto bukti Google Drive
         .route("/proofs/image/{file_id}", get(ho_monitoring::get_proof_image))
         // Monitoring & Tickets (100% RAM Rust <1ms)

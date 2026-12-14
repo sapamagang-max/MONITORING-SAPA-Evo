@@ -1526,7 +1526,26 @@ async fn apply_update_in_tx(
 ) -> Result<(TempadTicketDto, SnapshotTicketRow), TempadError> {
     let now = chrono::Utc::now();
 
-    let next_status = report.status.trim().to_string();
+    let raw_next_status = report.status.trim().to_string();
+    // Pengajuan/laporan dari AC/AM di TemPad-SAPA HARUS berstatus "Belum" di Monitoring HO
+    // sampai PIC HO memproses/memvalidasinya (kecuali sudah berstatus akhir dari HO seperti Sudah Batal / Sudah Dikirim).
+    let is_supervisor_session = !matches!(session, TempadSession::Toko { .. });
+    let raw_lower = raw_next_status.to_lowercase();
+    let is_ho_final_status = matches!(
+        raw_lower.as_str(),
+        "sudah batal"
+            | "pembatalan selesai"
+            | "pembatalan ditolak"
+            | "sudah dikirim"
+            | "titik sudah disesuaikan"
+            | "pod ditolak"
+            | "status pesanan sudah selesai"
+    );
+    let next_status = if is_supervisor_session && !is_ho_final_status {
+        "Belum".to_string()
+    } else {
+        raw_next_status
+    };
     let default_konfirmasi = if matches!(session, TempadSession::Toko { .. }) {
         "Sudah Chat / Telepon Toko"
     } else {
@@ -2235,12 +2254,17 @@ pub async fn create_ac_am_ticket(
         || next_kendala.is_some();
 
     let next_status = if has_initial_report {
-        body.status
+        let req_st = body
+            .status
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .unwrap_or("Selesai")
-            .to_string()
+            .unwrap_or("Belum");
+        if req_st.eq_ignore_ascii_case("selesai") {
+            "Belum".to_string()
+        } else {
+            req_st.to_string()
+        }
     } else {
         "Belum".to_string()
     };

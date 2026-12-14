@@ -89,7 +89,9 @@ export function PicRecapBar({
         </button>
 
         {recap.map((item) => {
-          const isSelected = selectedPic === item.pic;
+          const isSelected =
+            selectedPic !== "ALL" &&
+            selectedPic.trim().toUpperCase() === item.pic.trim().toUpperCase();
           const isUnmapped = item.pic === "Belum Dipetakan";
 
           return (

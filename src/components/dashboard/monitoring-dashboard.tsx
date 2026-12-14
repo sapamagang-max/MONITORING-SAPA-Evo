@@ -12,9 +12,13 @@ import {
   Maximize2,
   MessageCircle,
   Minimize2,
+  Pencil,
+  Phone,
+  Save,
   Store,
   Table2,
   Users,
+  X,
 } from "lucide-react";
 import { ColumnLayoutDrawer } from "@/components/dashboard/column-layout-drawer";
 import {
@@ -30,9 +34,11 @@ import {
   type HoInlineTicketDraft,
 } from "@/components/dashboard/monitoring-spreadsheet";
 import { PicRecapBar } from "@/components/dashboard/pic-recap-bar";
+import { TempadResponsesModal } from "@/components/dashboard/tempad-responses-modal";
 import { TicketEditDrawer } from "@/components/dashboard/ticket-edit-drawer";
 import {
   WaChatModal,
+  type ContactPhoneUpdatedPayload,
   type WaChatTarget,
 } from "@/components/dashboard/wa-chat-modal";
 import { AlertBanner } from "@/components/ui/alert-banner";
@@ -218,6 +224,11 @@ export function MonitoringDashboard({
     index: number;
   } | null>(null);
   const [waChatTarget, setWaChatTarget] = useState<WaChatTarget | null>(null);
+  const [showTempadResponsesModal, setShowTempadResponsesModal] =
+    useState(false);
+  const [editingAcKey, setEditingAcKey] = useState<string | null>(null);
+  const [acPhoneDraft, setAcPhoneDraft] = useState("");
+  const [savingAcPhone, setSavingAcPhone] = useState(false);
   const [contactedAcs, setContactedAcs] = useState<
     Record<string, { at: string; by: string }>
   >({});
@@ -285,6 +296,150 @@ export function MonitoringDashboard({
       setToastMsg((cur) => (cur === msg ? null : cur));
     }, 3000);
   }, []);
+
+  const applyContactPhoneLocally = useCallback(
+    (payload: ContactPhoneUpdatedPayload) => {
+      const targetCab = payload.cabang.trim().toUpperCase();
+      const targetAc = payload.namaAc.trim().toUpperCase();
+      const targetAm = (payload.namaAm ?? "").trim().toUpperCase();
+      const targetToko = (payload.kodeToko ?? "").trim().toUpperCase();
+
+      setTickets((prev) =>
+        prev.map((row) => {
+          const rowCab = (row.cabang ?? "").trim().toUpperCase();
+          if (targetCab && rowCab !== targetCab) return row;
+
+          if (payload.scope === "ac") {
+            if ((row.nama_ac ?? "").trim().toUpperCase() === targetAc) {
+              return { ...row, no_ac: payload.phone };
+            }
+          } else if (payload.scope === "am") {
+            if (targetAm && (row.nama_am ?? "").trim().toUpperCase() === targetAm) {
+              return { ...row, no_am: payload.phone };
+            }
+          } else if (payload.scope === "toko") {
+            if (
+              targetToko &&
+              (row.kode_toko ?? "").trim().toUpperCase() === targetToko
+            ) {
+              return { ...row, no_toko: payload.phone };
+            }
+          }
+          return row;
+        })
+      );
+
+      if (payload.scope === "ac") {
+        setAcRows((prev) =>
+          prev.map((row) =>
+            row.cabang.trim().toUpperCase() === targetCab &&
+            row.nama_ac.trim().toUpperCase() === targetAc
+              ? { ...row, no_ac: payload.phone }
+              : row
+          )
+        );
+      }
+
+      setSelectedGroup((prev) => {
+        if (!prev) return prev;
+        const prevCab = prev.cabang.trim().toUpperCase();
+        if (targetCab && prevCab !== targetCab) return prev;
+        if (
+          payload.scope === "ac" &&
+          (prev.nama_ac ?? "").trim().toUpperCase() === targetAc
+        ) {
+          return { ...prev, no_ac: payload.phone };
+        }
+        if (
+          payload.scope === "am" &&
+          targetAm &&
+          (prev.nama_am ?? "").trim().toUpperCase() === targetAm
+        ) {
+          return { ...prev, no_am: payload.phone };
+        }
+        return prev;
+      });
+
+      setWaChatTarget((prev) => {
+        if (!prev) return prev;
+        const prevCab = prev.cabang.trim().toUpperCase();
+        if (targetCab && prevCab !== targetCab) return prev;
+        if (
+          payload.scope === "ac" &&
+          prev.namaAc.trim().toUpperCase() === targetAc
+        ) {
+          return { ...prev, noAc: payload.phone };
+        }
+        if (
+          payload.scope === "am" &&
+          targetAm &&
+          (prev.namaAm ?? "").trim().toUpperCase() === targetAm
+        ) {
+          return { ...prev, noAm: payload.phone };
+        }
+        if (
+          payload.scope === "toko" &&
+          targetToko &&
+          (prev.kodeToko ?? "").trim().toUpperCase() === targetToko
+        ) {
+          return { ...prev, noToko: payload.phone };
+        }
+        return prev;
+      });
+
+      setGroupRefreshTrigger((n) => n + 1);
+    },
+    []
+  );
+
+  async function handleSaveInlineAcPhone(row: AcRecapRow) {
+    const cleaned = acPhoneDraft.trim();
+    const digits = cleaned.replace(/\D/g, "");
+    if (digits.length < 8) {
+      showToast("Nomor WhatsApp AC minimal 8 digit angka.");
+      return;
+    }
+
+    setSavingAcPhone(true);
+    try {
+      const res = await fetch("/api/contacts/update", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          scope: "ac",
+          cabang: row.cabang,
+          namaAc: row.nama_ac,
+          phone: cleaned,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) {
+        showToast(data?.error?.reason || "Gagal memperbarui nomor AC.");
+        return;
+      }
+
+      const savedPhone = String(data.phone ?? cleaned);
+      applyContactPhoneLocally({
+        scope: "ac",
+        cabang: row.cabang,
+        namaAc: row.nama_ac,
+        namaAm: null,
+        kodeToko: null,
+        phone: savedPhone,
+        updatedBy: String(data.updatedBy ?? userName),
+        updatedStoresCount: Number(data.updatedStoresCount ?? 0),
+        updatedTicketsCount: Number(data.updatedTicketsCount ?? 0),
+      });
+      setEditingAcKey(null);
+      showToast(
+        `No. AC ${row.nama_ac} diperbarui (${savedPhone}) untuk semua PIC!`
+      );
+    } catch {
+      showToast("Koneksi terputus saat menyimpan nomor AC.");
+    } finally {
+      setSavingAcPhone(false);
+    }
+  }
 
   // Simpan perubahan layout kolom secara instan ke localStorage + sync ke profil database PIC (debounced)
   const updateLayoutPrefs = useCallback(
@@ -502,7 +657,8 @@ export function MonitoringDashboard({
         !showColumnDrawer &&
         !selectedGroup &&
         !drawerQueue &&
-        !waChatTarget
+        !waChatTarget &&
+        !showTempadResponsesModal
       ) {
         setIsFullMode(false);
       }
@@ -520,6 +676,7 @@ export function MonitoringDashboard({
     selectedGroup,
     drawerQueue,
     waChatTarget,
+    showTempadResponsesModal,
   ]);
 
   function handleFiltersChange(patch: Partial<DashboardFilters>) {
@@ -706,6 +863,12 @@ export function MonitoringDashboard({
   const activeDrawerTicket = drawerQueue
     ? drawerQueue.tickets[drawerQueue.index] ?? null
     : null;
+  const tempadResponseCount = useMemo(
+    () =>
+      (facets.sourceCounts ?? []).find((item) => item.value === "TEMPAD")?.count ??
+      0,
+    [facets.sourceCounts]
+  );
 
   const dateSummaryLabel = useMemo(() => {
     if (filters.dateMode === "RANGE") {
@@ -756,7 +919,19 @@ export function MonitoringDashboard({
               </Badge>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowTempadResponsesModal(true)}
+                title="Lihat cepat pesanan yang sudah diisi Anak Toko atau AC/AM beserta status pesanan dan alasannya"
+                className="inline-flex h-8 items-center gap-1.5 rounded-xl border-2 border-zinc-900 bg-[#FFD100] px-3 text-xs font-black text-zinc-950 shadow-[2px_2px_0px_#18181B] transition hover:bg-amber-300 cursor-pointer"
+              >
+                <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Respon Toko &amp; AC/AM</span>
+                <span className="rounded-full bg-zinc-900 px-1.5 py-0.5 text-[10px] font-black text-[#FFD100]">
+                  {tempadResponseCount.toLocaleString("id-ID")}
+                </span>
+              </button>
               <button
                 type="button"
                 onClick={() => setIsFullMode(true)}
@@ -888,6 +1063,24 @@ export function MonitoringDashboard({
               </span>{" "}
               data
             </span>
+
+            <button
+              type="button"
+              onClick={() => setShowTempadResponsesModal(true)}
+              title="Cek cepat pesanan yang sudah diisi Anak Toko & AC/AM beserta status & alasannya"
+              className={`inline-flex h-7 items-center gap-1 rounded-lg border-2 border-zinc-900 px-2.5 text-[11px] font-black transition cursor-pointer ${
+                filters.source === "TEMPAD" ||
+                filters.source === "TOKO" ||
+                filters.source === "AC_AM"
+                  ? "bg-emerald-600 text-white hover:bg-emerald-700"
+                  : "bg-[#FFD100] text-zinc-950 hover:bg-amber-300"
+              }`}
+            >
+              <Users className="h-3 w-3" aria-hidden="true" />
+              <span>
+                Respon TemPad ({tempadResponseCount.toLocaleString("id-ID")})
+              </span>
+            </button>
 
             {isFullMode && viewMode === "shipment" && (
               <button
@@ -1056,6 +1249,74 @@ export function MonitoringDashboard({
                               <Check className="h-2.5 w-2.5" aria-hidden="true" />
                               <span>Sudah Dihubungi ({contactedInfo.at})</span>
                             </span>
+                          )}
+                        </div>
+                        <div
+                          className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-zinc-600"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {editingAcKey === acKey ? (
+                            <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-zinc-900 bg-amber-50 p-1">
+                              <input
+                                type="tel"
+                                value={acPhoneDraft}
+                                onChange={(e) => setAcPhoneDraft(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    void handleSaveInlineAcPhone(row);
+                                  } else if (e.key === "Escape") {
+                                    e.preventDefault();
+                                    setEditingAcKey(null);
+                                  }
+                                }}
+                                placeholder="No. WA AC..."
+                                aria-label={`Edit Nomor AC ${row.nama_ac}`}
+                                className="h-6 w-32 rounded border border-zinc-400 bg-white px-1.5 font-mono text-[11px] font-bold text-zinc-900 focus:border-[#00529B] focus:outline-none"
+                              />
+                              <button
+                                type="button"
+                                disabled={savingAcPhone}
+                                onClick={() => void handleSaveInlineAcPhone(row)}
+                                aria-label="Simpan nomor AC"
+                                className="inline-flex h-6 items-center gap-1 rounded bg-[#00529B] px-1.5 text-[10px] font-black text-white hover:bg-blue-800 disabled:opacity-50 cursor-pointer"
+                              >
+                                {savingAcPhone ? (
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                ) : (
+                                  <Save className="h-3 w-3" />
+                                )}
+                                <span>Simpan</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={savingAcPhone}
+                                onClick={() => setEditingAcKey(null)}
+                                aria-label="Batal edit nomor AC"
+                                className="inline-flex h-6 w-6 items-center justify-center rounded border border-zinc-300 bg-white text-zinc-600 hover:bg-zinc-100 cursor-pointer"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            </div>
+                          ) : (
+                            <>
+                              <Phone className="h-3 w-3 text-emerald-700" aria-hidden="true" />
+                              <span className="font-mono text-[11px] font-bold text-zinc-700">
+                                {row.no_ac || "Belum ada No. AC"}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingAcKey(acKey);
+                                  setAcPhoneDraft(row.no_ac ?? "");
+                                }}
+                                title="Edit nomor WhatsApp AC untuk dipakai bersama semua PIC"
+                                className="inline-flex items-center gap-0.5 rounded border border-zinc-300 bg-white px-1.5 py-0.5 text-[10px] font-extrabold text-[#00529B] hover:border-[#00529B] hover:bg-blue-50 cursor-pointer"
+                              >
+                                <Pencil className="h-2.5 w-2.5" aria-hidden="true" />
+                                <span>{row.no_ac ? "Ubah" : "Isi No"}</span>
+                              </button>
+                            </>
                           )}
                         </div>
                       </td>
@@ -1323,6 +1584,12 @@ export function MonitoringDashboard({
           setDrawerQueue({ tickets: siblings, index: Math.max(0, idx) });
         }}
         onOpenWaChat={(waTarget) => setWaChatTarget(waTarget)}
+        onContactUpdated={(payload) => {
+          applyContactPhoneLocally(payload);
+          showToast(
+            `No. ${payload.scope.toUpperCase()} disimpan (${payload.phone}) untuk semua PIC!`
+          );
+        }}
       />
 
       {/* Drawer Edit Detail Lengkap */}
@@ -1371,7 +1638,30 @@ export function MonitoringDashboard({
         picOfficePhone={picOfficePhone}
         picSignature={picSignature}
         onContacted={(t) => markAcContacted(t.cabang, t.namaAc, false)}
+        onContactUpdated={(payload) => {
+          applyContactPhoneLocally(payload);
+          showToast(
+            `No. ${payload.scope.toUpperCase()} disimpan (${payload.phone}) untuk semua PIC!`
+          );
+        }}
         onClose={() => setWaChatTarget(null)}
+      />
+
+      {/* Modal Cek Cepat Pesanan Diisi Anak Toko / AC / AM */}
+      <TempadResponsesModal
+        open={showTempadResponsesModal}
+        filters={filters}
+        userName={userName}
+        onClose={() => setShowTempadResponsesModal(false)}
+        onOpenTicketDrawer={(ticket, allTickets) => {
+          setShowTempadResponsesModal(false);
+          const idx = allTickets.findIndex((s) => s.id === ticket.id);
+          setDrawerQueue({ tickets: allTickets, index: Math.max(0, idx) });
+        }}
+        onApplySourceToSheet={(src) => {
+          handleFiltersChange({ source: src });
+          setViewMode("shipment");
+        }}
       />
     </div>
   );

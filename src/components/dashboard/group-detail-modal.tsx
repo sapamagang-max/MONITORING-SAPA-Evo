@@ -12,13 +12,18 @@ import {
   Loader2,
   MessageCircle,
   MessageSquare,
+  Pencil,
+  Save,
   Store,
   UserCheck,
   X,
 } from "lucide-react";
 import type { StoreGroupDetail } from "@/types/database";
 import type { DashboardFilters } from "@/components/dashboard/filter-bar";
-import type { WaChatTarget } from "@/components/dashboard/wa-chat-modal";
+import type {
+  ContactPhoneUpdatedPayload,
+  WaChatTarget,
+} from "@/components/dashboard/wa-chat-modal";
 import { AlertBanner } from "@/components/ui/alert-banner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -56,6 +61,7 @@ interface GroupDetailModalProps {
     siblings: MonitoringTicket[]
   ) => void;
   onOpenWaChat?: (waTarget: WaChatTarget) => void;
+  onContactUpdated?: (payload: ContactPhoneUpdatedPayload) => void;
 }
 
 function isFinishedTicketStatus(status: string | null | undefined): boolean {
@@ -138,6 +144,7 @@ export function GroupDetailModal({
   onClose,
   onSelectTicketForEdit,
   onOpenWaChat,
+  onContactUpdated,
 }: GroupDetailModalProps) {
   if (!target) return null;
 
@@ -164,6 +171,7 @@ export function GroupDetailModal({
       onClose={onClose}
       onSelectTicketForEdit={onSelectTicketForEdit}
       onOpenWaChat={onOpenWaChat}
+      onContactUpdated={onContactUpdated}
     />
   );
 }
@@ -179,6 +187,7 @@ interface GroupDetailModalInnerProps {
     siblings: MonitoringTicket[]
   ) => void;
   onOpenWaChat?: (waTarget: WaChatTarget) => void;
+  onContactUpdated?: (payload: ContactPhoneUpdatedPayload) => void;
 }
 
 function GroupDetailModalInner({
@@ -189,6 +198,7 @@ function GroupDetailModalInner({
   onClose,
   onSelectTicketForEdit,
   onOpenWaChat,
+  onContactUpdated,
 }: GroupDetailModalInnerProps) {
   const [stores, setStores] = useState<StoreGroupDetail[]>([]);
   const [loading, setLoading] = useState(true);
@@ -202,6 +212,11 @@ function GroupDetailModalInner({
     Set<string>
   >(new Set());
   const [copiedWa, setCopiedWa] = useState(false);
+  const [editedNoAc, setEditedNoAc] = useState<string | null>(null);
+  const [editingAcPhone, setEditingAcPhone] = useState(false);
+  const [acPhoneDraft, setAcPhoneDraft] = useState("");
+  const [savingAcPhone, setSavingAcPhone] = useState(false);
+  const [acPhoneFeedback, setAcPhoneFeedback] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -276,9 +291,77 @@ function GroupDetailModalInner({
   }, [onClose]);
 
   const firstStore = stores[0];
-  const resolvedNoAc = target.no_ac || firstStore?.no_ac || null;
+  const resolvedNoAc = editedNoAc ?? target.no_ac ?? firstStore?.no_ac ?? null;
   const resolvedNoAm = target.no_am || firstStore?.no_am || null;
   const resolvedNoToko = firstStore?.no_toko || null;
+
+  async function handleSaveAcPhone() {
+    const cleaned = acPhoneDraft.trim();
+    const digits = cleaned.replace(/\D/g, "");
+    if (digits.length < 8) {
+      setAcPhoneFeedback("Minimal 8 digit nomor WhatsApp.");
+      return;
+    }
+
+    const namaAcResolved =
+      target.nama_ac || firstStore?.nama_ac || target.title;
+    const namaAmResolved = target.nama_am || firstStore?.nama_am || null;
+    setSavingAcPhone(true);
+    setAcPhoneFeedback(null);
+    try {
+      const res = await fetch("/api/contacts/update", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          scope: "ac",
+          cabang: target.cabang,
+          namaAc: namaAcResolved,
+          namaAm: namaAmResolved,
+          kodeToko:
+            target.mode === "store"
+              ? target.kode_toko || firstStore?.kode_toko || null
+              : null,
+          phone: cleaned,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) {
+        setAcPhoneFeedback(
+          data?.error?.reason || "Gagal menyimpan nomor AC baru."
+        );
+        return;
+      }
+
+      const savedPhone = String(data.phone ?? cleaned);
+      setEditedNoAc(savedPhone);
+      setEditingAcPhone(false);
+      setStores((prev) =>
+        prev.map((st) => ({
+          ...st,
+          no_ac: savedPhone,
+        }))
+      );
+      setAcPhoneFeedback(`No. AC disimpan (${savedPhone}) untuk semua PIC!`);
+      onContactUpdated?.({
+        scope: "ac",
+        cabang: target.cabang,
+        namaAc: namaAcResolved,
+        namaAm: namaAmResolved,
+        kodeToko:
+          target.mode === "store"
+            ? target.kode_toko || firstStore?.kode_toko || null
+            : null,
+        phone: savedPhone,
+        updatedBy: String(data.updatedBy ?? "PIC HO"),
+        updatedStoresCount: Number(data.updatedStoresCount ?? 0),
+        updatedTicketsCount: Number(data.updatedTicketsCount ?? 0),
+      });
+    } catch {
+      setAcPhoneFeedback("Koneksi gagal saat menyimpan nomor AC.");
+    } finally {
+      setSavingAcPhone(false);
+    }
+  }
 
   function toggleAllDetail() {
     if (detailedMode) {
@@ -401,10 +484,65 @@ function GroupDetailModalInner({
         <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-zinc-900 bg-white px-5 py-3">
           <div className="flex flex-wrap items-center gap-2">
             <CopyMiniButton label="No AC" value={resolvedNoAc} />
+            {editingAcPhone ? (
+              <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border-2 border-zinc-900 bg-amber-50 px-2 py-1 shadow-[2px_2px_0px_#18181B]">
+                <input
+                  type="tel"
+                  value={acPhoneDraft}
+                  onChange={(e) => setAcPhoneDraft(e.target.value)}
+                  placeholder="No. WA AC baru..."
+                  aria-label="Edit Nomor WhatsApp AC"
+                  className="h-7 w-36 rounded border border-zinc-400 bg-white px-2 font-mono text-xs font-bold text-zinc-900 focus:border-[#00529B] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={savingAcPhone}
+                  onClick={() => void handleSaveAcPhone()}
+                  className="inline-flex h-7 items-center gap-1 rounded bg-[#00529B] px-2 text-[11px] font-black text-white hover:bg-blue-800 disabled:opacity-50 cursor-pointer"
+                >
+                  {savingAcPhone ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <Save className="h-3 w-3" />
+                  )}
+                  <span>Simpan</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={savingAcPhone}
+                  onClick={() => {
+                    setEditingAcPhone(false);
+                    setAcPhoneFeedback(null);
+                  }}
+                  className="inline-flex h-7 items-center rounded border border-zinc-300 bg-white px-2 text-[11px] font-bold text-zinc-700 hover:bg-zinc-100 cursor-pointer"
+                >
+                  Batal
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setAcPhoneDraft(resolvedNoAc ?? "");
+                  setAcPhoneFeedback(null);
+                  setEditingAcPhone(true);
+                }}
+                title="Perbarui Nomor AC untuk dipakai bersama semua PIC"
+                className="inline-flex items-center gap-1 rounded-lg border-2 border-zinc-900 bg-[#FFFDF5] px-2.5 py-1 text-xs font-black text-zinc-900 shadow-[2px_2px_0px_#18181B] hover:bg-[#FFD100] cursor-pointer"
+              >
+                <Pencil className="h-3 w-3 text-[#00529B]" />
+                <span>{resolvedNoAc ? "Ubah No AC" : "Isi No AC"}</span>
+              </button>
+            )}
             <CopyMiniButton label="No AM" value={resolvedNoAm} />
             {target.mode === "store" ? (
               <CopyMiniButton label="No Toko" value={resolvedNoToko} />
             ) : null}
+            {acPhoneFeedback && (
+              <span className="inline-flex items-center rounded-lg border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[11px] font-extrabold text-emerald-800">
+                {acPhoneFeedback}
+              </span>
+            )}
 
             <Button
               variant="outline"

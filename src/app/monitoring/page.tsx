@@ -41,7 +41,7 @@ function MonitoringPageContent() {
   useEffect(() => {
     if (!user) return;
     let cancelled = false;
-    const cacheKey = `ho:mon_init:${user.userId}`;
+    const cacheKey = `ho:mon_init_v2:${user.userId}`;
 
     void Promise.resolve().then(() => {
       if (cancelled) return;
@@ -128,7 +128,9 @@ function MonitoringPageContent() {
   const initialPic = initialQuery
     ? "ALL"
     : urlPic ||
-      (profileData?.preferensi?.auto_filter_my_pic ? user.nama : "ALL");
+      (profileData?.preferensi?.auto_filter_my_pic === false
+        ? "ALL"
+        : user.nama);
 
   const initialData: InitialDashboardData = {
     tanggal: initPayload.tanggal,
@@ -144,7 +146,7 @@ function MonitoringPageContent() {
   return (
     <main className="w-full px-3 py-3 sm:px-5 lg:px-6">
       <MonitoringDashboard
-        key={`${urlPic}:${initialSla}:${initialQuery}:${initPayload.tanggal}`}
+        key={`${urlPic}:${initialPic}:${initialSla}:${initialQuery}:${initPayload.tanggal}`}
         initialData={initialData}
         initialPicFilter={initialPic}
         initialSlaFilter={initialSla}

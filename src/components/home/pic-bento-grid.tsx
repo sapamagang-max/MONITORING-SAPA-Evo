@@ -350,7 +350,7 @@ export function PicBentoGrid({
           </div>
 
           <div className="mt-3 flex flex-wrap gap-2">
-            <Link href="/monitoring/" prefetch={false}>
+            <Link href="/monitoring/?pic=ALL" prefetch={false}>
               <Button variant="outline" size="sm">
                 <Activity className="h-3.5 w-3.5" />
                 Semua Monitoring

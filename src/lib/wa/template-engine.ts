@@ -305,7 +305,7 @@ export const WA_TEMPLATE_VARIABLES: WaVariableDefinition[] = [
     label: "{{link_tempad_toko}}",
     group: "Kontak & Lokasi",
     description:
-      "Link langsung halaman HP Anak Toko (contoh: .../toko/2S77)",
+      "Link menu Anak Toko TemPad-SAPA (.../toko — tinggal ketik Kode/Nama Toko)",
   },
 ];
 
@@ -335,13 +335,19 @@ export function buildTempadSupervisorUrl(
   return `${baseUrl}/ac-am/${prefix}${cleanName}`;
 }
 
-export function buildTempadTokoUrl(
-  kodeToko: string | null | undefined,
+export function buildTempadTokoPortalUrl(
   baseUrl = getTempadBaseUrl()
 ): string {
-  const cleanCode = normalizeAlnumSlug(kodeToko);
-  if (!baseUrl || cleanCode.length < 2) return "";
-  return `${baseUrl}/toko/${cleanCode}`;
+  if (!baseUrl) return "";
+  return `${baseUrl}/toko`;
+}
+
+export function buildTempadTokoUrl(
+  kodeToko?: string | null,
+  baseUrl = getTempadBaseUrl()
+): string {
+  void kodeToko;
+  return buildTempadTokoPortalUrl(baseUrl);
 }
 
 export const DEFAULT_LOCAL_TEMPLATES: WaTemplateRecord[] = [
@@ -748,10 +754,7 @@ export function renderWaTemplate(
   const tempadBaseUrl = getTempadBaseUrl();
   const linkTempadAc = buildTempadSupervisorUrl("AC", ctx.namaAc, tempadBaseUrl);
   const linkTempadAm = buildTempadSupervisorUrl("AM", ctx.namaAm, tempadBaseUrl);
-  const linkTempadToko =
-    resolvedStoreCode && resolvedStoreCode !== "-"
-      ? buildTempadTokoUrl(resolvedStoreCode, tempadBaseUrl)
-      : "";
+  const linkTempadToko = buildTempadTokoPortalUrl(tempadBaseUrl);
   const linkTempad =
     ctx.mode === "ac"
       ? linkTempadAc || tempadBaseUrl

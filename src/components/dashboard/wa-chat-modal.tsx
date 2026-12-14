@@ -80,6 +80,18 @@ export interface WaChatTarget {
   ticket?: MonitoringTicket | null;
 }
 
+export interface ContactPhoneUpdatedPayload {
+  scope: "ac" | "am" | "toko";
+  cabang: string;
+  namaAc: string;
+  namaAm: string | null;
+  kodeToko: string | null;
+  phone: string;
+  updatedBy: string;
+  updatedStoresCount: number;
+  updatedTicketsCount: number;
+}
+
 interface WaChatModalProps {
   target: WaChatTarget | null;
   filters: DashboardFilters;
@@ -90,6 +102,7 @@ interface WaChatModalProps {
   picOfficePhone?: string | null;
   picSignature?: string | null;
   onContacted?: (target: WaChatTarget) => void;
+  onContactUpdated?: (payload: ContactPhoneUpdatedPayload) => void;
   onClose: () => void;
 }
 
@@ -112,6 +125,7 @@ export function WaChatModal({
   picOfficePhone = null,
   picSignature = null,
   onContacted,
+  onContactUpdated,
   onClose,
 }: WaChatModalProps) {
   if (!target) return null;
@@ -137,6 +151,7 @@ export function WaChatModal({
       picOfficePhone={picOfficePhone}
       picSignature={picSignature}
       onContacted={onContacted}
+      onContactUpdated={onContactUpdated}
       onClose={onClose}
     />
   );
@@ -152,6 +167,7 @@ function WaChatModalInner({
   picOfficePhone = null,
   picSignature = null,
   onContacted,
+  onContactUpdated,
   onClose,
 }: {
   target: WaChatTarget;
@@ -163,6 +179,7 @@ function WaChatModalInner({
   picOfficePhone?: string | null;
   picSignature?: string | null;
   onContacted?: (target: WaChatTarget) => void;
+  onContactUpdated?: (payload: ContactPhoneUpdatedPayload) => void;
   onClose: () => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
@@ -203,10 +220,23 @@ function WaChatModalInner({
   const [usedLastTemplateBadge, setUsedLastTemplateBadge] = useState(false);
 
   const [customMessage, setCustomMessage] = useState<string | null>(null);
+  const [activeContactScope, setActiveContactScope] = useState<"ac" | "toko" | "am">(() => {
+    if (target.noAc?.trim()) return "ac";
+    if (target.noToko?.trim()) return "toko";
+    if (target.noAm?.trim()) return "am";
+    return "ac";
+  });
+  const [savedPhones, setSavedPhones] = useState<{ ac: string; toko: string; am: string }>(() => ({
+    ac: target.noAc ?? "",
+    toko: target.noToko ?? "",
+    am: target.noAm ?? "",
+  }));
   const [phoneInput, setPhoneInput] = useState<string>(
     () => target.noAc || target.noToko || target.noAm || ""
   );
   const [copiedPhone, setCopiedPhone] = useState(false);
+  const [savingContact, setSavingContact] = useState(false);
+  const [contactSaveSuccess, setContactSaveSuccess] = useState<string | null>(null);
 
   const [extStatus, setExtStatus] = useState<ExtensionWaStatus | null>(null);
   const [checkingExt, setCheckingExt] = useState(true);
@@ -397,6 +427,11 @@ function WaChatModalInner({
             setLatestPullJam(String(detailJson.latestPullJam));
           }
           const firstStore = loadedStores[0];
+          setSavedPhones((prev) => ({
+            ac: firstStore?.no_ac || prev.ac || "",
+            toko: firstStore?.no_toko || prev.toko || "",
+            am: firstStore?.no_am || prev.am || "",
+          }));
           setPhoneInput((prev) => {
             if (prev.trim()) return prev;
             return firstStore?.no_ac || firstStore?.no_toko || firstStore?.no_am || "";
@@ -446,40 +481,42 @@ function WaChatModalInner({
     return { myTemplates, sharedByOthers, systemTemplates };
   }, [templates, currentUserId, currentUserName]);
 
-  // Daftar nomor kontak cepat (AC, AM, Toko) agar orang awam tinggal 1-klik
+  // Daftar nomor kontak cepat (AC, Toko, AM) agar orang awam tinggal 1-klik atau perbarui nomor bersama
   const quickContacts = useMemo(() => {
     const firstStore = stores[0];
-    const items: Array<{ key: string; role: string; name: string; phone: string }> = [];
-    const acPhone = target.noAc ?? firstStore?.no_ac ?? "";
-    const amPhone = target.noAm ?? firstStore?.no_am ?? "";
-    const tokoPhone = target.noToko ?? firstStore?.no_toko ?? "";
+    const items: Array<{ key: "ac" | "toko" | "am"; role: string; name: string; phone: string }> = [];
+    const acPhone = savedPhones.ac || target.noAc || firstStore?.no_ac || "";
+    const amPhone = savedPhones.am || target.noAm || firstStore?.no_am || "";
+    const tokoPhone = savedPhones.toko || target.noToko || firstStore?.no_toko || "";
+    const resolvedKodeToko = target.kodeToko ?? firstStore?.kode_toko ?? "";
+    const resolvedNamaAm = target.namaAm ?? firstStore?.nama_am ?? "";
 
-    if (acPhone.trim()) {
+    if (target.namaAc?.trim()) {
       items.push({
         key: "ac",
         role: "AC",
-        name: target.namaAc || "AC",
+        name: target.namaAc,
         phone: acPhone.trim(),
       });
     }
-    if (tokoPhone.trim()) {
+    if (resolvedKodeToko.trim() || tokoPhone.trim()) {
       items.push({
         key: "toko",
         role: "Toko",
-        name: target.kodeToko ?? firstStore?.kode_toko ?? "Toko",
+        name: resolvedKodeToko || "Toko",
         phone: tokoPhone.trim(),
       });
     }
-    if (amPhone.trim()) {
+    if (resolvedNamaAm.trim() || amPhone.trim()) {
       items.push({
         key: "am",
         role: "AM",
-        name: target.namaAm ?? firstStore?.nama_am ?? "AM",
+        name: resolvedNamaAm || "AM",
         phone: amPhone.trim(),
       });
     }
     return items;
-  }, [target, stores]);
+  }, [target, stores, savedPhones]);
 
   const waContext: WaContextData = useMemo(
     () => ({
@@ -492,12 +529,21 @@ function WaChatModalInner({
       signaturePic: picSignature ?? null,
       cabang: target.cabang,
       namaAc: target.namaAc,
-      noAc: phoneInput || target.noAc || stores[0]?.no_ac || null,
+      noAc:
+        activeContactScope === "ac"
+          ? phoneInput.trim() || savedPhones.ac || target.noAc || stores[0]?.no_ac || null
+          : savedPhones.ac || target.noAc || stores[0]?.no_ac || null,
       namaAm: target.namaAm ?? stores[0]?.nama_am ?? null,
-      noAm: target.noAm ?? stores[0]?.no_am ?? null,
+      noAm:
+        activeContactScope === "am"
+          ? phoneInput.trim() || savedPhones.am || target.noAm || stores[0]?.no_am || null
+          : savedPhones.am || target.noAm || stores[0]?.no_am || null,
       kodeToko: target.kodeToko ?? stores[0]?.kode_toko ?? null,
       namaToko: target.namaToko ?? stores[0]?.nama_toko ?? null,
-      noToko: target.noToko ?? stores[0]?.no_toko ?? null,
+      noToko:
+        activeContactScope === "toko"
+          ? phoneInput.trim() || savedPhones.toko || target.noToko || stores[0]?.no_toko || null
+          : savedPhones.toko || target.noToko || stores[0]?.no_toko || null,
       totalToko: target.totalToko,
       totalShipment: target.totalShipment,
       totalPending: target.totalPending,
@@ -516,6 +562,8 @@ function WaChatModalInner({
       picDisplayName,
       picOfficePhone,
       picSignature,
+      activeContactScope,
+      savedPhones,
       phoneInput,
       stores,
     ]
@@ -588,6 +636,95 @@ function WaChatModalInner({
     const status = await checkExtensionWaStatus();
     setExtStatus(status);
     setCheckingExt(false);
+  }
+
+  const activeSavedPhone = savedPhones[activeContactScope] ?? "";
+  const canSavePhoneToMaster =
+    normalizedPhone.length >= 8 &&
+    normalizeWaPhone(phoneInput) !== normalizeWaPhone(activeSavedPhone);
+
+  async function handleSaveContactPhone() {
+    const cleaned = phoneInput.trim();
+    if (normalizeWaPhone(cleaned).length < 8) {
+      setSendFeedback({
+        variant: "error",
+        title: "Nomor HP minimal 8 digit",
+        detail: "Masukkan nomor WhatsApp aktif (contoh: 081234567890) sebelum menyimpan.",
+      });
+      return;
+    }
+
+    setSavingContact(true);
+    setContactSaveSuccess(null);
+    setSendFeedback(null);
+    try {
+      const res = await fetch("/api/contacts/update", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          scope: activeContactScope,
+          cabang: target.cabang,
+          namaAc: target.namaAc,
+          namaAm: waContext.namaAm,
+          kodeToko: waContext.kodeToko,
+          phone: cleaned,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) {
+        setSendFeedback({
+          variant: "error",
+          title: data?.error?.title || "Gagal menyimpan nomor kontak",
+          detail:
+            data?.error?.reason ||
+            "Periksa nomor HP atau koneksi Anda lalu coba lagi.",
+        });
+        return;
+      }
+
+      const savedPhone = String(data.phone ?? cleaned);
+      setSavedPhones((prev) => ({
+        ...prev,
+        [activeContactScope]: savedPhone,
+      }));
+      setPhoneInput(savedPhone);
+      setStores((prev) =>
+        prev.map((st) => ({
+          ...st,
+          no_ac: activeContactScope === "ac" ? savedPhone : st.no_ac,
+          no_am: activeContactScope === "am" ? savedPhone : st.no_am,
+          no_toko: activeContactScope === "toko" ? savedPhone : st.no_toko,
+        }))
+      );
+      const roleLabel =
+        activeContactScope === "ac"
+          ? "AC"
+          : activeContactScope === "am"
+            ? "AM"
+            : "Toko";
+      setContactSaveSuccess(
+        `No. ${roleLabel} diperbarui (${savedPhone}) ke Master Toko & dipakai semua PIC.`
+      );
+      onContactUpdated?.({
+        scope: activeContactScope,
+        cabang: target.cabang,
+        namaAc: target.namaAc,
+        namaAm: waContext.namaAm ?? null,
+        kodeToko: waContext.kodeToko ?? null,
+        phone: savedPhone,
+        updatedBy: String(data.updatedBy ?? currentUserName),
+        updatedStoresCount: Number(data.updatedStoresCount ?? 0),
+        updatedTicketsCount: Number(data.updatedTicketsCount ?? 0),
+      });
+    } catch {
+      setSendFeedback({
+        variant: "error",
+        title: "Koneksi Terputus",
+        detail: "Gagal menghubungi server saat menyimpan pembaruan nomor kontak.",
+      });
+    } finally {
+      setSavingContact(false);
+    }
   }
 
   function openWhatsAppWebDirect() {
@@ -1283,10 +1420,31 @@ function WaChatModalInner({
                       onChange={(e) => {
                         setPhoneInput(e.target.value);
                         setSendFeedback(null);
+                        setContactSaveSuccess(null);
                       }}
                       placeholder="Contoh: 081234567890"
                       className="h-10 min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 font-mono text-sm font-bold text-slate-900 placeholder:font-sans placeholder:font-normal placeholder:text-slate-400 focus:border-[#128C7E] focus:outline-none focus:ring-2 focus:ring-[#128C7E]/20"
                     />
+                    {canSavePhoneToMaster && (
+                      <button
+                        type="button"
+                        onClick={() => void handleSaveContactPhone()}
+                        disabled={savingContact}
+                        title={`Simpan nomor ${activeContactScope.toUpperCase()} ini agar semua PIC langsung memakai nomor terbaru`}
+                        className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border-2 border-zinc-900 bg-[#FFD100] px-3 text-xs font-black text-zinc-950 shadow-[2px_2px_0px_#18181B] transition hover:bg-amber-300 disabled:opacity-50 cursor-pointer"
+                      >
+                        {savingContact ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                        )}
+                        <span>
+                          {savingContact
+                            ? "Menyimpan..."
+                            : `Simpan No. ${activeContactScope.toUpperCase()}`}
+                        </span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => void handleCopyPhone()}
@@ -1303,6 +1461,19 @@ function WaChatModalInner({
                     </button>
                   </div>
 
+                  {contactSaveSuccess ? (
+                    <p className="mt-1.5 flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-extrabold text-emerald-800">
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>{contactSaveSuccess}</span>
+                    </p>
+                  ) : (
+                    <p className="mt-1.5 text-[10.5px] font-semibold text-slate-500">
+                      Nomor {activeContactScope.toUpperCase()} salah / sudah ganti? Ubah angka di atas lalu tekan{" "}
+                      <span className="font-extrabold text-slate-700">Simpan No. {activeContactScope.toUpperCase()}</span>{" "}
+                      agar langsung tersimpan untuk semua PIC.
+                    </p>
+                  )}
+
                   {/* Pintasan Pilih Nomor AC / Toko / AM */}
                   {quickContacts.length > 0 && (
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -1310,16 +1481,16 @@ function WaChatModalInner({
                         Kontak Cepat:
                       </span>
                       {quickContacts.map((c) => {
-                        const isSelected =
-                          normalizeWaPhone(phoneInput) ===
-                          normalizeWaPhone(c.phone);
+                        const isSelected = activeContactScope === c.key;
                         return (
                           <button
                             key={c.key}
                             type="button"
                             onClick={() => {
+                              setActiveContactScope(c.key);
                               setPhoneInput(c.phone);
                               setSendFeedback(null);
+                              setContactSaveSuccess(null);
                             }}
                             className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-bold transition cursor-pointer ${
                               isSelected
@@ -1329,6 +1500,11 @@ function WaChatModalInner({
                           >
                             <span>{c.role}:</span>
                             <span className="max-w-[110px] truncate">{c.name}</span>
+                            {!c.phone && (
+                              <span className="text-[9.5px] font-extrabold text-amber-700">
+                                (kosong)
+                              </span>
+                            )}
                           </button>
                         );
                       })}

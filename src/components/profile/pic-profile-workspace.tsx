@@ -547,7 +547,7 @@ function ProfileEditorForm({
     profile.preferensi.default_page_size === 50 ? 50 : 25
   );
   const [autoFilterMyPic, setAutoFilterMyPic] = useState(
-    Boolean(profile.preferensi.auto_filter_my_pic)
+    profile.preferensi.auto_filter_my_pic ?? true
   );
   const [customSettings, setCustomSettings] = useState<PicCustomSetting[]>(
     profile.preferensi.custom_settings ?? []
