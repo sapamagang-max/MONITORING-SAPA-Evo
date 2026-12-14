@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ArrowRight,
   Ban,
+  BarChart3,
   CheckCircle2,
   Clock,
   GitBranch,
@@ -494,17 +495,32 @@ export function PicBentoGrid({
           );
         })()}
 
-        {/* #07 — Slot Kosong B */}
-        <div className="flex min-h-[145px] flex-col justify-between rounded-2xl border-2 border-dashed border-zinc-900 bg-white/80 p-5 md:col-span-3 lg:col-span-3">
-          <BentoTag
-            number="07"
-            title="Slot Kosong B"
-            tagBg="bg-zinc-200 text-zinc-900"
-          />
-          <div className="flex flex-1 flex-col items-center justify-center py-4 text-center text-zinc-400">
-            <PlusSquare className="h-6 w-6" />
-            <p className="mt-1.5 text-xs font-bold">Kotak #07 masih kosong</p>
+        {/* #07 — Analytics & Laporan (Portal Executive BI) */}
+        <div className="flex min-h-[145px] flex-col justify-between rounded-2xl border-2 border-zinc-900 bg-gradient-to-br from-[#09192F] via-[#0D2546] to-[#00478F] p-5 text-white shadow-[4px_4px_0px_#18181B] md:col-span-3 lg:col-span-3">
+          <div className="space-y-2.5">
+            <BentoTag
+              number="07"
+              title="Analytics & Laporan"
+              tagBg="bg-[#38BDF8] text-zinc-950"
+              titleColor="text-white"
+            />
+            <p className="text-xs font-medium leading-relaxed text-slate-200">
+              Portal grafik eksekutif alasan follow-up (Grouping), perbandingan
+              SLA wilayah, rekap kinerja upload PIC, &amp; penarikan Excel.
+            </p>
           </div>
+
+          <Link
+            href="/analytics/"
+            prefetch={false}
+            className="mt-3 inline-flex h-9 items-center justify-between rounded-xl border border-white/25 bg-white/15 px-3.5 text-xs font-black text-white backdrop-blur-xs transition-colors hover:bg-white hover:text-[#09192F]"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <BarChart3 className="h-3.5 w-3.5 text-sky-300" />
+              Buka Portal Analytics
+            </span>
+            <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
         </div>
 
         {/* #08 — Slot Kosong C */}

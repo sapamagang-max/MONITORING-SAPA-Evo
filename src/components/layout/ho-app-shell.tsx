@@ -60,6 +60,7 @@ function toActivePath(path: string): AppActivePath {
   if (path.startsWith("/monitoring") || path.startsWith("/fokus")) return "/monitoring";
   if (path.startsWith("/pengajuan")) return "/pengajuan";
   if (path.startsWith("/upload")) return "/upload";
+  if (path.startsWith("/analytics")) return "/analytics";
   if (path.startsWith("/profil")) return "/profil";
   if (path.startsWith("/admin")) return "/admin";
   return "/";
@@ -80,6 +81,7 @@ export function HoAppShell({ children }: { children: React.ReactNode }) {
 
   const normalizedPath = normalizePath(pathname);
   const isLoginRoute = normalizedPath === "/login";
+  const isAnalyticsRoute = normalizedPath.startsWith("/analytics");
 
   const [user, setUser] = useState<SessionUser | null>(null);
   const [profile, setProfile] = useState<QuickPicProfile | null>(null);
@@ -225,6 +227,17 @@ export function HoAppShell({ children }: { children: React.ReactNode }) {
     return (
       <HoAuthContext.Provider value={contextValue}>
         {children}
+      </HoAuthContext.Provider>
+    );
+  }
+
+  // Portal Executive BI ("Analytics & Laporan") menggunakan tema & topbar korporat tersendiri
+  if (isAnalyticsRoute) {
+    return (
+      <HoAuthContext.Provider value={contextValue}>
+        <div className="min-h-screen bg-[#F4F7FB]">
+          {user ? children : <PageLoader variant="home" />}
+        </div>
       </HoAuthContext.Provider>
     );
   }
