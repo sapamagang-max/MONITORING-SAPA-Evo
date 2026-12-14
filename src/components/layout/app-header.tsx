@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import {
   Activity,
-  BarChart3,
   Inbox,
   LayoutGrid,
   LogOut,
@@ -94,13 +93,6 @@ export function AppHeader({
       label: "Upload Data",
       icon: Upload,
       isActive: activePath === "/upload",
-    },
-    {
-      key: "analytics",
-      href: "/analytics/",
-      label: "Analytics & Laporan",
-      icon: BarChart3,
-      isActive: activePath === "/analytics",
     },
     {
       key: "profil",

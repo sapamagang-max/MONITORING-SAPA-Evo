@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import {
-  Database,
+  BarChart3,
   GitBranch,
   ListChecks,
   Store,
@@ -66,7 +66,7 @@ export function AdminWorkspace({
     { key: "branches", label: "Pembagian Cabang", icon: GitBranch },
     { key: "stores", label: "Master Toko", icon: Store },
     { key: "dropdowns", label: "Opsi Dropdown", icon: ListChecks },
-    { key: "cleanup", label: "Data Lama (Storage)", icon: Database },
+    { key: "cleanup", label: "Analytics & Laporan", icon: BarChart3 },
   ];
 
   return (

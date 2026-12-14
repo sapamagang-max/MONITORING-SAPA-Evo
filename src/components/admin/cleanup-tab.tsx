@@ -16,6 +16,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { AlertBanner } from "@/components/ui/alert-banner";
+import { AnalyticsSimpleSummary } from "@/components/admin/analytics-simple-summary";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { InfoPopup } from "@/components/ui/info-popup";
@@ -663,8 +664,11 @@ export function CleanupTab() {
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="space-y-5">
+      {/* Bagian 0: Ringkasan Simpel Analytics & Laporan + Akses ke /analytics */}
+      <AnalyticsSimpleSummary />
+
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
         <span className="text-xs font-bold text-zinc-600">
           Manajemen Storage &amp; Export Data Lengkap
         </span>
