@@ -20,8 +20,8 @@ import {
   Pencil,
   RotateCcw,
   ShieldCheck,
-  Sparkles,
   Store,
+  Tag,
   Truck,
   User,
   UserCheck,
@@ -48,6 +48,25 @@ export interface RowUpdatePayload {
   kendala?: string;
 }
 
+export function getAcReasonLabel(item: SpecialRequestItem): string {
+  const fromSub = (item.ac_sub_category ?? "").trim();
+  if (fromSub) return fromSub;
+  const fromGrouping = (item.grouping ?? "").trim();
+  if (fromGrouping) return fromGrouping;
+  return "";
+}
+
+export function getAcCleanDescription(item: SpecialRequestItem): string {
+  const clean = (item.clean_kendala ?? "").trim();
+  if (clean) return clean;
+  const raw = (item.kendala ?? "").trim();
+  if (!raw) return "";
+  return raw
+    .replace(/^\[[^\]]+\]\s*/, "")
+    .replace(/^\([^)]+\)\s*/, "")
+    .trim();
+}
+
 interface SpecialRequestsDetailViewProps {
   items: SpecialRequestItem[];
   workflowNodes: WorkflowNode[];
@@ -58,7 +77,9 @@ interface SpecialRequestsDetailViewProps {
   rowErrors: Record<number, string>;
   kendalaDrafts: Record<number, string>;
   copiedId: number | null;
+  copiedDescId: number | null;
   onCopyShipment: (item: SpecialRequestItem) => void;
+  onCopyDescription: (item: SpecialRequestItem, text: string) => void;
   onSubmitRowUpdate: (
     item: SpecialRequestItem,
     payload: RowUpdatePayload
@@ -67,6 +88,7 @@ interface SpecialRequestsDetailViewProps {
   onFlushKendalaSave: (item: SpecialRequestItem) => void;
   onOpenPreviewProof: (item: SpecialRequestItem) => void;
   isFullMode?: boolean;
+  embedded?: boolean;
 }
 
 function formatTimeWib(iso: string | null | undefined): string {
@@ -88,7 +110,6 @@ function getKindVisual(kind: SpecialRequestKind) {
         label: "REQ BATAL",
         badgeCls: "border-red-900 bg-[#E31E24] text-white",
         accentBorder: "border-l-[#E31E24]",
-        softBg: "bg-red-50/40",
         icon: Ban,
       };
     case "TIDAK_BISA_POD":
@@ -96,7 +117,6 @@ function getKindVisual(kind: SpecialRequestKind) {
         label: "TIDAK BISA POD",
         badgeCls: "border-amber-900 bg-amber-600 text-white",
         accentBorder: "border-l-amber-500",
-        softBg: "bg-amber-50/40",
         icon: PackageCheck,
       };
     case "AKAN_DIKIRIM":
@@ -104,7 +124,6 @@ function getKindVisual(kind: SpecialRequestKind) {
         label: "AKAN DIKIRIM",
         badgeCls: "border-sky-900 bg-[#00529B] text-white",
         accentBorder: "border-l-[#00529B]",
-        softBg: "bg-sky-50/40",
         icon: Truck,
       };
     case "SELESAI_KIRIM":
@@ -112,7 +131,6 @@ function getKindVisual(kind: SpecialRequestKind) {
         label: "SELESAI KIRIM",
         badgeCls: "border-emerald-900 bg-emerald-700 text-white",
         accentBorder: "border-l-emerald-600",
-        softBg: "bg-emerald-50/40",
         icon: CheckCircle2,
       };
     case "DC_BELUM":
@@ -120,7 +138,6 @@ function getKindVisual(kind: SpecialRequestKind) {
         label: "DC BELUM KIRIM",
         badgeCls: "border-zinc-900 bg-zinc-800 text-white",
         accentBorder: "border-l-zinc-700",
-        softBg: "bg-zinc-50",
         icon: Clock,
       };
     default:
@@ -128,7 +145,6 @@ function getKindVisual(kind: SpecialRequestKind) {
         label: "INPUT AC/AM",
         badgeCls: "border-zinc-900 bg-zinc-600 text-white",
         accentBorder: "border-l-zinc-500",
-        softBg: "bg-zinc-50",
         icon: Inbox,
       };
   }
@@ -187,12 +203,15 @@ export function SpecialRequestsDetailView({
   rowErrors,
   kendalaDrafts,
   copiedId,
+  copiedDescId,
   onCopyShipment,
+  onCopyDescription,
   onSubmitRowUpdate,
   onKendalaChange,
   onFlushKendalaSave,
   onOpenPreviewProof,
   isFullMode = false,
+  embedded = false,
 }: SpecialRequestsDetailViewProps) {
   const [editingKendalaIds, setEditingKendalaIds] = useState<
     Record<number, boolean>
@@ -204,11 +223,15 @@ export function SpecialRequestsDetailView({
 
   return (
     <div
-      className={`bg-slate-100/80 p-3 sm:p-4 lg:p-5 ${
-        isFullMode ? "min-h-0 flex-1 overflow-y-auto" : ""
-      }`}
+      className={
+        embedded
+          ? "space-y-4"
+          : `bg-slate-100/80 p-3 sm:p-4 lg:p-5 ${
+              isFullMode ? "min-h-0 flex-1 overflow-y-auto" : ""
+            }`
+      }
     >
-      <div className="mx-auto max-w-[1600px] space-y-4">
+      <div className={embedded ? "space-y-4" : "mx-auto max-w-[1600px] space-y-4"}>
         {items.map((item, idx) => {
           const kind = getKindVisual(item.request_kind);
           const KindIcon = kind.icon;
@@ -217,6 +240,8 @@ export function SpecialRequestsDetailView({
           const isSaved = Boolean(savedRowIds[item.id]);
           const rowErr = rowErrors[item.id];
           const kendalaVal = kendalaDrafts[item.id] ?? item.kendala ?? "";
+          const acReason = getAcReasonLabel(item);
+          const acDesc = getAcCleanDescription(item);
           const isEditingKendala = Boolean(editingKendalaIds[item.id]);
 
           const nodeOptions = workflowNodes.filter(
@@ -236,9 +261,6 @@ export function SpecialRequestsDetailView({
                 item.status.trim().toLowerCase()
             ) ?? null;
 
-          const needsGroupingHighlight =
-            !item.grouping?.trim() && !item.is_processed;
-
           const proofFileName = item.proof
             ? buildProofDownloadFilename(
                 item.shipment,
@@ -254,14 +276,16 @@ export function SpecialRequestsDetailView({
           return (
             <article
               key={`${item.tanggal}-${item.id}`}
-              className={`overflow-hidden rounded-2xl border border-slate-200/90 border-l-4 bg-white shadow-sm transition-shadow hover:shadow-md ${kind.accentBorder}`}
+              className={`overflow-hidden rounded-2xl border border-slate-200/90 border-l-4 bg-white shadow-sm ${kind.accentBorder}`}
             >
-              {/* Header Kartu Profesional */}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/90 px-4 py-3 sm:px-5">
+              {/* Header Kartu */}
+              <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-200 bg-slate-50/90 px-4 py-3 sm:px-5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-md bg-slate-200 px-1.5 font-mono text-xs font-extrabold text-slate-700">
-                    #{idx + 1}
-                  </span>
+                  {!embedded && (
+                    <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-md bg-slate-200 px-1.5 font-mono text-xs font-extrabold text-slate-700">
+                      #{idx + 1}
+                    </span>
+                  )}
 
                   <span
                     className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-black tracking-wide ${kind.badgeCls}`}
@@ -284,7 +308,7 @@ export function SpecialRequestsDetailView({
                     <span>
                       {item.is_processed
                         ? item.status
-                        : "Menunggu Validasi PIC"}
+                        : "Menunggu Proses PIC"}
                     </span>
                   </span>
 
@@ -295,7 +319,7 @@ export function SpecialRequestsDetailView({
                   )}
                 </div>
 
-                {/* Kanan Header: Shipment Copy, Tipe, Jam, SLA, Fokus Data */}
+                {/* Shipment, Tipe, Jam, SLA, Fokus Data */}
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1">
                     <span className="font-mono text-xs font-black text-slate-900 sm:text-sm">
@@ -355,15 +379,14 @@ export function SpecialRequestsDetailView({
                 </div>
               </div>
 
-              {/* Body Utama 2 Kolom Proporsional */}
+              {/* Body 2 Kolom */}
               <div className="grid grid-cols-1 gap-5 p-4 sm:p-5 lg:grid-cols-12">
-                {/* KIRI (7 kolom): Info Pesanan + KETERANGAN/KENDALA Jelas + Bukti */}
+                {/* KIRI: Info Lengkap + Alasan AC/AM + Deskripsi AC (Klik Salin) + Bukti */}
                 <div className="space-y-4 lg:col-span-7">
-                  {/* Grid Metadata Profesional */}
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                    {/* Toko */}
+                  {/* Metadata lengkap (termasuk AC/AM & PIC HO) */}
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
                     <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-                      <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                      <p className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wide text-slate-500">
                         <Store className="h-3.5 w-3.5 text-[#00529B]" aria-hidden="true" />
                         <span>Toko &amp; Cabang</span>
                       </p>
@@ -379,9 +402,8 @@ export function SpecialRequestsDetailView({
                       </p>
                     </div>
 
-                    {/* Konsumen */}
                     <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-                      <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                      <p className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wide text-slate-500">
                         <User className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
                         <span>Konsumen</span>
                       </p>
@@ -393,11 +415,10 @@ export function SpecialRequestsDetailView({
                       </p>
                     </div>
 
-                    {/* AC / AM & PIC HO */}
                     <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-                      <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                      <p className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wide text-slate-500">
                         <UserCheck className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
-                        <span>Supervisi &amp; PIC</span>
+                        <span>AC / AM &amp; PIC HO</span>
                       </p>
                       <p className="mt-1 text-xs font-bold text-slate-900">
                         <span className="text-slate-400">AC:</span>{" "}
@@ -412,9 +433,8 @@ export function SpecialRequestsDetailView({
                       </span>
                     </div>
 
-                    {/* Update Terakhir */}
                     <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-                      <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                      <p className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wide text-slate-500">
                         <Clock className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
                         <span>Sumber &amp; Waktu</span>
                       </p>
@@ -441,69 +461,105 @@ export function SpecialRequestsDetailView({
                     </div>
                   </div>
 
-                  {/* HERO BOX: KETERANGAN / KENDALA (Terbaca Penuh & Jelas) */}
+                  {/* HERO: ALASAN & DESKRIPSI LANGSUNG DARI AC/AM (1-Klik Salin!) */}
                   <div className="rounded-xl border border-slate-200 bg-white shadow-2xs">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/70 px-4 py-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/75 px-4 py-2.5">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wide text-slate-800">
                           <FileText
                             className="h-4 w-4 text-[#00529B]"
                             aria-hidden="true"
                           />
-                          <span>Keterangan / Kendala</span>
+                          <span>Deskripsi / Kendala dari AC/AM</span>
                         </span>
-                        {item.ac_sub_category && (
-                          <span className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-extrabold text-[#00529B]">
-                            Alasan AC: {item.ac_sub_category}
+                        {acReason && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-extrabold text-[#00529B]">
+                            <Tag className="h-3 w-3" aria-hidden="true" />
+                            <span>Alasan AC: {acReason}</span>
                           </span>
                         )}
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() =>
-                          toggleEditKendala(item.id, !isEditingKendala)
-                        }
-                        className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
-                          isEditingKendala
-                            ? "border-[#00529B] bg-[#00529B] text-white"
-                            : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
-                        }`}
-                      >
-                        <Pencil className="h-3 w-3" aria-hidden="true" />
-                        <span>
-                          {isEditingKendala ? "Selesai Edit" : "Edit Catatan"}
-                        </span>
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        {acDesc && (
+                          <button
+                            type="button"
+                            onClick={() => onCopyDescription(item, acDesc)}
+                            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-bold transition cursor-pointer ${
+                              copiedDescId === item.id
+                                ? "border-emerald-500 bg-emerald-50 text-emerald-800"
+                                : "border-blue-300 bg-blue-50 text-[#00529B] hover:bg-blue-100"
+                            }`}
+                          >
+                            {copiedDescId === item.id ? (
+                              <>
+                                <Check className="h-3 w-3" aria-hidden="true" />
+                                <span>Tersalin!</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3 w-3" aria-hidden="true" />
+                                <span>Salin Deskripsi</span>
+                              </>
+                            )}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            toggleEditKendala(item.id, !isEditingKendala)
+                          }
+                          className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-bold transition cursor-pointer ${
+                            isEditingKendala
+                              ? "border-slate-900 bg-slate-900 text-white"
+                              : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+                          }`}
+                        >
+                          <Pencil className="h-3 w-3" aria-hidden="true" />
+                          <span>{isEditingKendala ? "Tutup Edit" : "Edit"}</span>
+                        </button>
+                      </div>
                     </div>
 
                     <div className="p-4">
                       {!isEditingKendala ? (
-                        kendalaVal.trim() ? (
-                          <p className="whitespace-pre-wrap break-words text-[15px] font-medium leading-relaxed text-slate-900">
-                            {kendalaVal}
-                          </p>
+                        acDesc ? (
+                          <button
+                            type="button"
+                            onClick={() => onCopyDescription(item, acDesc)}
+                            title="Klik untuk langsung menyalin deskripsi AC/AM"
+                            className="w-full rounded-xl border border-transparent bg-slate-50/70 p-3 text-left transition hover:border-blue-200 hover:bg-blue-50/40 cursor-pointer"
+                          >
+                            <p className="whitespace-pre-wrap break-words text-[15px] font-medium leading-relaxed text-slate-900">
+                              {acDesc}
+                            </p>
+                            <p className="mt-1.5 text-[10.5px] font-bold text-[#00529B]">
+                              {copiedDescId === item.id
+                                ? "✓ Teks berhasil disalin ke clipboard"
+                                : "Klik teks di atas untuk langsung menyalin"}
+                            </p>
+                          </button>
                         ) : (
                           <p className="text-sm italic text-slate-400">
-                            Belum ada catatan keterangan / kendala tertulis.
-                            Klik &ldquo;Edit Catatan&rdquo; untuk menambahkan.
+                            AC/AM tidak menuliskan deskripsi tambahan (hanya memilih alasan:{" "}
+                            <strong>{acReason || "—"}</strong>).
                           </p>
                         )
                       ) : (
                         <div className="space-y-1.5">
                           <textarea
-                            rows={4}
+                            rows={3}
                             value={kendalaVal}
                             onChange={(e) =>
                               onKendalaChange(item, e.target.value)
                             }
                             onBlur={() => onFlushKendalaSave(item)}
-                            placeholder="Tulis atau perbarui keterangan / kendala secara lengkap..."
+                            placeholder="Edit catatan lengkap..."
                             aria-label={`Edit keterangan kendala ${item.shipment}`}
                             className="w-full resize-y rounded-xl border border-slate-300 bg-white p-3 text-sm font-medium leading-relaxed text-slate-900 focus:border-[#00529B] focus:outline-none focus:ring-2 focus:ring-[#00529B]/20"
                           />
                           <p className="text-[11px] font-semibold text-slate-500">
-                            Perubahan catatan tersimpan otomatis (auto-save) ke database Monitoring.
+                            Perubahan catatan tersimpan otomatis ke Monitoring.
                           </p>
                         </div>
                       )}
@@ -531,7 +587,7 @@ export function SpecialRequestsDetailView({
                                 )
                               }
                               onClick={() => onOpenPreviewProof(item)}
-                              title="Klik untuk perbesar • Seret foto ke Desktop / WhatsApp"
+                              title="Klik perbesar • Seret foto ke Desktop / WhatsApp"
                               className="group relative h-24 w-24 shrink-0 cursor-grab overflow-hidden rounded-xl border-2 border-slate-300 bg-white shadow-2xs transition hover:border-[#00529B] active:cursor-grabbing"
                             >
                               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -557,14 +613,14 @@ export function SpecialRequestsDetailView({
                                   aria-hidden="true"
                                 />
                                 <span>
-                                  Foto bisa langsung di-Drag ke Desktop / aplikasi lain atau diunduh cepat.
+                                  Seret (Drag) foto ke Desktop/aplikasi lain atau unduh cepat.
                                 </span>
                               </p>
                               <div className="flex flex-wrap items-center gap-2">
                                 <button
                                   type="button"
                                   onClick={() => onOpenPreviewProof(item)}
-                                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800 transition hover:bg-slate-100"
+                                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800 hover:bg-slate-100"
                                 >
                                   <Expand className="h-3.5 w-3.5" aria-hidden="true" />
                                   <span>Lihat Besar</span>
@@ -573,7 +629,7 @@ export function SpecialRequestsDetailView({
                                   <a
                                     href={proofDownloadUrl}
                                     download={proofFileName}
-                                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#00529B] px-3 text-xs font-bold text-white transition hover:bg-blue-800"
+                                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#00529B] px-3 text-xs font-bold text-white hover:bg-blue-800"
                                   >
                                     <Download className="h-3.5 w-3.5" aria-hidden="true" />
                                     <span>Unduh Foto</span>
@@ -584,7 +640,7 @@ export function SpecialRequestsDetailView({
                                     href={item.proof.driveWebViewLink}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700 transition hover:bg-slate-100"
+                                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-100"
                                   >
                                     <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                                     <span>Google Drive</span>
@@ -603,13 +659,11 @@ export function SpecialRequestsDetailView({
                             />
                             <div>
                               <p className="text-xs font-extrabold">
-                                Disetujui Secara Digital Tanpa Lampiran Foto
+                                Disetujui Digital Tanpa Lampiran Foto
                               </p>
                               <p className="text-[11px] font-medium text-emerald-800">
-                                Otorisasi oleh:{" "}
-                                <strong>
-                                  {item.proof.approvedBy || "AC / AM"}
-                                </strong>
+                                Oleh:{" "}
+                                <strong>{item.proof.approvedBy || "AC / AM"}</strong>
                               </p>
                             </div>
                           </div>
@@ -623,18 +677,17 @@ export function SpecialRequestsDetailView({
                   )}
                 </div>
 
-                {/* KANAN (5 kolom): Panel Validasi & Aksi Proses PIC (Auto-Save) */}
+                {/* KANAN: Panel Aksi Proses PIC (Flow Node), Status & Grouping HO */}
                 <div className="lg:col-span-5">
                   <div className="flex h-full flex-col justify-between rounded-xl border border-slate-200 bg-slate-50/90 p-4">
                     <div className="space-y-4">
-                      {/* Header Panel Aksi + Live Sync State */}
                       <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
                         <div>
                           <h3 className="text-xs font-black uppercase tracking-wide text-slate-900">
-                            Panel Validasi &amp; Proses PIC
+                            Proses &amp; Validasi PIC
                           </h3>
                           <p className="text-[11px] font-medium text-slate-500">
-                            Semua perubahan langsung tersimpan otomatis.
+                            Otomatis tersimpan ke Monitoring.
                           </p>
                         </div>
 
@@ -659,7 +712,7 @@ export function SpecialRequestsDetailView({
                               className="inline-flex items-center gap-1 rounded-full border border-red-300 bg-red-50 px-2.5 py-1 text-[11px] font-extrabold text-red-700 hover:bg-red-100"
                             >
                               <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                              <span>Gagal • Ulangi</span>
+                              <span>Ulangi</span>
                             </button>
                           ) : isSaved ? (
                             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-extrabold text-emerald-800">
@@ -670,10 +723,10 @@ export function SpecialRequestsDetailView({
                         </div>
                       </div>
 
-                      {/* 1. Aksi Cepat Flow Node (Tombol 1-Klik) */}
+                      {/* Aksi Proses PIC (Flow Node) */}
                       <div>
                         <p className="mb-2 text-[11px] font-extrabold uppercase tracking-wide text-slate-600">
-                          1. Aksi Proses PIC (1-Klik)
+                          Aksi Proses PIC (1-Klik)
                         </p>
                         {actionNodes.length > 0 ? (
                           <div className="flex flex-wrap gap-1.5">
@@ -690,7 +743,7 @@ export function SpecialRequestsDetailView({
                                       nodeId: node.id,
                                     })
                                   }
-                                  className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-left text-xs font-extrabold transition disabled:opacity-60 ${getNodeButtonColor(
+                                  className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-left text-xs font-extrabold transition disabled:opacity-60 cursor-pointer ${getNodeButtonColor(
                                     node.badgeTone,
                                     isActiveNode
                                   )}`}
@@ -714,7 +767,7 @@ export function SpecialRequestsDetailView({
                                     action: "REOPEN",
                                   })
                                 }
-                                className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-100 disabled:opacity-60"
+                                className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-100 disabled:opacity-60 cursor-pointer"
                               >
                                 <RotateCcw className="h-3 w-3" aria-hidden="true" />
                                 <span>Buka Ulang</span>
@@ -723,18 +776,18 @@ export function SpecialRequestsDetailView({
                           </div>
                         ) : (
                           <p className="text-xs italic text-slate-400">
-                            Belum ada tombol aksi otomatis untuk jenis ini. Gunakan dropdown status di bawah.
+                            Gunakan dropdown status di bawah untuk memproses pesanan ini.
                           </p>
                         )}
                       </div>
 
-                      {/* 2. Dropdown Status Monitoring */}
+                      {/* Status Monitoring */}
                       <div>
                         <label
                           htmlFor={`detail-status-${item.id}`}
                           className="mb-1.5 block text-[11px] font-extrabold uppercase tracking-wide text-slate-600"
                         >
-                          2. Status Monitoring
+                          Status Proses / Monitoring
                         </label>
                         <select
                           id={`detail-status-${item.id}`}
@@ -771,22 +824,14 @@ export function SpecialRequestsDetailView({
                         </select>
                       </div>
 
-                      {/* 3. Dropdown Grouping / Alasan */}
+                      {/* Grouping HO (Opsional untuk penyesuaian monitoring internal) */}
                       <div>
-                        <div className="mb-1.5 flex items-center justify-between gap-2">
-                          <label
-                            htmlFor={`detail-grouping-${item.id}`}
-                            className="text-[11px] font-extrabold uppercase tracking-wide text-slate-600"
-                          >
-                            3. Grouping / Alasan
-                          </label>
-                          {needsGroupingHighlight && (
-                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-900">
-                              Perlu Diisi
-                            </span>
-                          )}
-                        </div>
-
+                        <label
+                          htmlFor={`detail-grouping-${item.id}`}
+                          className="mb-1.5 block text-[11px] font-extrabold uppercase tracking-wide text-slate-600"
+                        >
+                          Grouping Monitoring HO (Opsional)
+                        </label>
                         <select
                           id={`detail-grouping-${item.id}`}
                           value={item.grouping ?? ""}
@@ -799,13 +844,13 @@ export function SpecialRequestsDetailView({
                               clearGrouping: !gVal,
                             });
                           }}
-                          className={`h-10 w-full rounded-xl border px-3 text-xs font-bold focus:border-[#00529B] focus:outline-none ${
-                            needsGroupingHighlight
-                              ? "border-amber-500 bg-amber-50 text-amber-950"
-                              : "border-slate-300 bg-white text-slate-900"
-                          }`}
+                          className="h-9 w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-900 focus:border-[#00529B] focus:outline-none"
                         >
-                          <option value="">— Pilih Grouping / Alasan —</option>
+                          <option value="">
+                            {acReason
+                              ? `— Mengikuti Alasan AC (${acReason}) —`
+                              : "— Pilih Grouping HO —"}
+                          </option>
                           {item.grouping &&
                             !groupingChoices.includes(item.grouping) && (
                               <option value={item.grouping}>
@@ -818,28 +863,6 @@ export function SpecialRequestsDetailView({
                             </option>
                           ))}
                         </select>
-
-                        {/* Shortcut 1-klik terapkan Pilihan AC ke Grouping */}
-                        {item.ac_sub_category &&
-                          item.grouping?.trim().toLowerCase() !==
-                            item.ac_sub_category.trim().toLowerCase() && (
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() =>
-                                void onSubmitRowUpdate(item, {
-                                  action: "INLINE_EDIT",
-                                  grouping: item.ac_sub_category ?? undefined,
-                                })
-                              }
-                              className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-[#00529B] transition hover:bg-blue-100 disabled:opacity-60"
-                            >
-                              <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
-                              <span>
-                                Gunakan Pilihan AC: &ldquo;{item.ac_sub_category}&rdquo;
-                              </span>
-                            </button>
-                          )}
                       </div>
                     </div>
 

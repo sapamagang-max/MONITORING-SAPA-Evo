@@ -9,6 +9,7 @@ interface ProofPhotoCellProps {
   kodeToko?: string | null;
   proof?: TicketProofMeta | null;
   onOpenPreview: () => void;
+  compact?: boolean;
 }
 
 export function buildProofDownloadFilename(
@@ -56,14 +57,13 @@ export function ProofPhotoCell({
   kodeToko,
   proof,
   onOpenPreview,
+  compact = false,
 }: ProofPhotoCellProps) {
   const [dragging, setDragging] = useState(false);
 
   if (!proof || (!proof.hasImage && !proof.approvedWithoutImage)) {
     return (
-      <span className="text-[11px] font-semibold italic text-zinc-400">
-        —
-      </span>
+      <span className="text-[11px] font-semibold text-zinc-400">—</span>
     );
   }
 
@@ -76,6 +76,68 @@ export function ProofPhotoCell({
   const downloadUrl = proxyUrl
     ? `${proxyUrl}${proxyUrl.includes("?") ? "&" : "?"}download=1&filename=${encodeURIComponent(fileName)}`
     : null;
+
+  if (compact) {
+    return (
+      <div className="flex items-center gap-1.5">
+        {proof.hasImage && proxyUrl && (
+          <>
+            <div
+              draggable
+              onDragStart={(e) => {
+                setDragging(true);
+                startProofImageDrag(e, proxyUrl, fileName);
+              }}
+              onDragEnd={() => setDragging(false)}
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenPreview();
+              }}
+              title="Klik perbesar • Seret foto ke Desktop / WA"
+              className={`group relative h-7 w-7 shrink-0 cursor-grab overflow-hidden rounded-md border bg-zinc-100 active:cursor-grabbing ${
+                dragging
+                  ? "border-[#00529B] opacity-75 ring-2 ring-[#FFD100]"
+                  : "border-zinc-800 hover:border-[#00529B]"
+              }`}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={proxyUrl}
+                alt={`Bukti ${shipment}`}
+                className="h-full w-full object-cover"
+                draggable={false}
+              />
+            </div>
+            {downloadUrl && (
+              <a
+                href={downloadUrl}
+                download={fileName}
+                onClick={(e) => e.stopPropagation()}
+                title={`Unduh ${fileName}`}
+                aria-label={`Unduh bukti ${shipment}`}
+                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-zinc-300 bg-blue-50 text-[#00529B] hover:border-zinc-900 hover:bg-blue-100"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              </a>
+            )}
+          </>
+        )}
+        {proof.approvedWithoutImage && (
+          <span
+            title={
+              proof.approvedBy
+                ? `Disetujui digital oleh ${proof.approvedBy}`
+                : "Disetujui secara digital"
+            }
+            className="inline-flex h-6 items-center gap-1 rounded-md border border-emerald-600 bg-emerald-50 px-1.5 text-[10px] font-black text-emerald-800"
+          >
+            <ShieldCheck className="h-3 w-3 shrink-0" aria-hidden="true" />
+            <span>Acc</span>
+          </span>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="flex items-center gap-1.5 py-0.5">

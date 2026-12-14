@@ -379,7 +379,7 @@ export function PicBentoGrid({
           </div>
         </div>
 
-        {/* #06 — Pengajuan AC/AM Real-Time (REQ BATAL & Tidak Bisa POD) */}
+        {/* #06 — Pengajuan AC/AM Real-Time (Angka Besar = Menunggu Proses) */}
         {(() => {
           const sr = summary.specialRequests ?? {
             reqBatalPending: 0,
@@ -391,6 +391,7 @@ export function PicBentoGrid({
             totalPending: 0,
             totalAll: 0,
           };
+          const hasPending = sr.totalPending > 0;
           return (
             <div className="flex min-h-[165px] flex-col justify-between rounded-2xl border-2 border-zinc-900 bg-white p-5 shadow-[3px_3px_0px_#18181B] md:col-span-3 lg:col-span-4">
               <div className="space-y-3">
@@ -406,67 +407,86 @@ export function PicBentoGrid({
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2.5">
-                  <Link
-                    href="/pengajuan/?kind=REQ_BATAL"
-                    prefetch={false}
-                    className="group rounded-xl border-2 border-zinc-900 bg-[#FFF5F5] p-3 transition-transform hover:-translate-y-0.5 hover:bg-[#FFE4E6]"
-                  >
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase text-[#B91C1C]">
-                        <Ban className="h-3.5 w-3.5 shrink-0" />
-                        REQ BATAL
+                {/* Angka Besar Utama: Jumlah Menunggu Proses -> Klik langsung filter Menunggu Proses */}
+                <Link
+                  href="/pengajuan/?state=PENDING"
+                  prefetch={false}
+                  className={`group block rounded-xl border-2 border-zinc-900 p-3.5 transition-transform hover:-translate-y-0.5 ${
+                    hasPending
+                      ? "bg-[#FFF5F5] hover:bg-[#FFE4E6]"
+                      : "bg-emerald-50/70 hover:bg-emerald-100/70"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`text-[11px] font-black uppercase tracking-wide ${
+                        hasPending ? "text-[#B91C1C]" : "text-emerald-900"
+                      }`}
+                    >
+                      Menunggu Proses PIC
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-[10px] font-black text-zinc-600 group-hover:text-zinc-950">
+                      <span>Proses</span>
+                      <ArrowRight className="h-3 w-3" />
+                    </span>
+                  </div>
+                  <div className="mt-1 flex items-baseline gap-2.5">
+                    <p
+                      className={`text-4xl font-black leading-none tabular-nums ${
+                        hasPending ? "text-[#E31E24]" : "text-emerald-700"
+                      }`}
+                    >
+                      {sr.totalPending.toLocaleString("id-ID")}
+                    </p>
+                    <p className="text-[11px] font-bold text-zinc-600">
+                      belum diproses{" "}
+                      <span className="text-zinc-400">
+                        (dari {sr.totalAll.toLocaleString("id-ID")} total)
                       </span>
-                      {sr.reqBatalPending > 0 ? (
-                        <span className="rounded bg-[#E31E24] px-1.5 py-0.5 font-mono text-[10px] font-black text-white">
-                          {sr.reqBatalPending} baru
-                        </span>
-                      ) : null}
-                    </div>
-                    <p className="mt-1.5 text-2xl font-black leading-none text-zinc-900">
-                      {sr.reqBatalTotal.toLocaleString("id-ID")}
                     </p>
-                    <p className="mt-1 text-[10px] font-bold text-zinc-600">
-                      Sudah Batal:{" "}
-                      <span className="text-purple-800">{sr.reqBatalDone}</span>
-                    </p>
+                  </div>
+                </Link>
+
+                {/* Rincian Cepat Menunggu Proses per Jenis */}
+                <div className="grid grid-cols-2 gap-2">
+                  <Link
+                    href="/pengajuan/?kind=REQ_BATAL&state=PENDING"
+                    prefetch={false}
+                    className="flex items-center justify-between gap-1 rounded-xl border border-red-200 bg-[#FFF5F5] px-2.5 py-2 text-xs transition hover:border-zinc-900 hover:bg-[#FFE4E6]"
+                  >
+                    <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase text-[#B91C1C]">
+                      <Ban className="h-3 w-3 shrink-0" />
+                      REQ BATAL
+                    </span>
+                    <span className="font-mono text-xs font-black text-[#E31E24]">
+                      {sr.reqBatalPending}
+                    </span>
                   </Link>
 
                   <Link
-                    href="/pengajuan/?kind=TIDAK_BISA_POD"
+                    href="/pengajuan/?kind=TIDAK_BISA_POD&state=PENDING"
                     prefetch={false}
-                    className="group rounded-xl border-2 border-zinc-900 bg-[#FFFBEB] p-3 transition-transform hover:-translate-y-0.5 hover:bg-[#FEF3C7]"
+                    className="flex items-center justify-between gap-1 rounded-xl border border-amber-200 bg-[#FFFBEB] px-2.5 py-2 text-xs transition hover:border-zinc-900 hover:bg-[#FEF3C7]"
                   >
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase text-amber-900">
-                        <PackageCheck className="h-3.5 w-3.5 shrink-0" />
-                        Tdk Bisa POD
-                      </span>
-                      {sr.tidakPodPending > 0 ? (
-                        <span className="rounded bg-amber-600 px-1.5 py-0.5 font-mono text-[10px] font-black text-white">
-                          {sr.tidakPodPending} baru
-                        </span>
-                      ) : null}
-                    </div>
-                    <p className="mt-1.5 text-2xl font-black leading-none text-zinc-900">
-                      {sr.tidakPodTotal.toLocaleString("id-ID")}
-                    </p>
-                    <p className="mt-1 text-[10px] font-bold text-zinc-600">
-                      Sudah Dikirim:{" "}
-                      <span className="text-emerald-800">{sr.tidakPodDone}</span>
-                    </p>
+                    <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase text-amber-900">
+                      <PackageCheck className="h-3 w-3 shrink-0" />
+                      Tdk POD
+                    </span>
+                    <span className="font-mono text-xs font-black text-amber-800">
+                      {sr.tidakPodPending}
+                    </span>
                   </Link>
                 </div>
               </div>
 
               <Link
-                href="/pengajuan/"
+                href="/pengajuan/?state=PENDING"
                 prefetch={false}
-                className="mt-3.5 inline-flex h-9 items-center justify-between rounded-xl border-2 border-zinc-900 bg-[#FFF8D6] px-3.5 text-xs font-black text-zinc-900 transition-colors hover:bg-[#FFD100]"
+                className="mt-3 inline-flex h-9 items-center justify-between rounded-xl border-2 border-zinc-900 bg-[#FFF8D6] px-3.5 text-xs font-black text-zinc-900 transition-colors hover:bg-[#FFD100]"
               >
                 <span className="inline-flex items-center gap-1.5">
                   <Inbox className="h-3.5 w-3.5 text-[#00529B]" />
-                  Buka Menu Pengajuan ({sr.totalPending} menunggu)
+                  Lihat Menunggu Proses ({sr.totalPending})
                 </span>
                 <ArrowRight className="h-3.5 w-3.5" />
               </Link>

@@ -13,6 +13,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  Eye,
   FolderTree,
   GripHorizontal,
   GripVertical,
@@ -36,11 +37,13 @@ import {
   ProofPhotoCell,
   startProofImageDrag,
 } from "@/components/pengajuan/proof-photo-cell";
-import { SpecialRequestsDetailView } from "@/components/pengajuan/special-requests-detail-view";
+import {
+  getAcCleanDescription,
+  getAcReasonLabel,
+  SpecialRequestsDetailView,
+} from "@/components/pengajuan/special-requests-detail-view";
 import { AlertBanner } from "@/components/ui/alert-banner";
-import { Badge } from "@/components/ui/badge";
-import { parseTicketUpdateSource } from "@/lib/ticket-source";
-import { formatJamColon, formatTanggalIndo, getTodayDateWIB } from "@/lib/utils";
+import { formatTanggalIndo, getTodayDateWIB } from "@/lib/utils";
 import type {
   GroupedDropdownOptions,
   SessionUser,
@@ -59,22 +62,20 @@ type KindFilter =
   | "SELESAI_KIRIM"
   | "DC_BELUM";
 type StateFilter = "ALL" | "PENDING" | "PROCESSED";
-type DisplayMode = "detail" | "spreadsheet";
+type DisplayMode = "spreadsheet" | "detail";
 
-const PENGAJUAN_DISPLAY_MODE_KEY = "ho:pengajuan_display_mode_v1";
+const PENGAJUAN_DISPLAY_MODE_KEY = "ho:pengajuan_display_mode_v2";
 
 type PengajuanColId =
   | "jenis"
   | "shipment"
+  | "konsumen"
   | "toko"
-  | "ac_am"
-  | "kendala"
+  | "alasan_ac"
+  | "deskripsi_ac"
   | "bukti"
-  | "aksi_node"
   | "status"
-  | "grouping"
-  | "update"
-  | "kontrol";
+  | "waktu";
 
 interface ColDef {
   id: PengajuanColId;
@@ -84,17 +85,20 @@ interface ColDef {
 }
 
 const DEFAULT_COLUMNS: ColDef[] = [
-  { id: "jenis", label: "JENIS & PENANDA", width: 175, minWidth: 140 },
-  { id: "shipment", label: "NO. SHIPMENT & KONSUMEN", width: 220, minWidth: 170 },
-  { id: "toko", label: "TOKO & CABANG", width: 190, minWidth: 150 },
-  { id: "ac_am", label: "AC / AM & PIC HO", width: 175, minWidth: 140 },
-  { id: "bukti", label: "BUKTI FOTO / DRAG & UNDUH", width: 175, minWidth: 140 },
-  { id: "aksi_node", label: "AKSI PROSES PIC", width: 230, minWidth: 185 },
-  { id: "status", label: "STATUS MONITORING", width: 185, minWidth: 145 },
-  { id: "grouping", label: "GRUPING / ALASAN", width: 225, minWidth: 170 },
-  { id: "kendala", label: "KETERANGAN / KENDALA", width: 250, minWidth: 180 },
-  { id: "update", label: "UPDATE TERAKHIR", width: 165, minWidth: 135 },
-  { id: "kontrol", label: "FOKUS & SINKRON", width: 130, minWidth: 110 },
+  { id: "jenis", label: "JENIS", width: 132, minWidth: 108 },
+  { id: "shipment", label: "NO. SHIPMENT", width: 172, minWidth: 145 },
+  { id: "konsumen", label: "NAMA KONSUMEN", width: 155, minWidth: 115 },
+  { id: "toko", label: "TOKO", width: 195, minWidth: 140 },
+  { id: "alasan_ac", label: "ALASAN / GRUPING AC", width: 195, minWidth: 145 },
+  {
+    id: "deskripsi_ac",
+    label: "DESKRIPSI / KENDALA AC (KLIK SALIN)",
+    width: 295,
+    minWidth: 190,
+  },
+  { id: "bukti", label: "BUKTI", width: 102, minWidth: 90 },
+  { id: "status", label: "STATUS MONITORING", width: 185, minWidth: 150 },
+  { id: "waktu", label: "WAKTU & DETAIL", width: 132, minWidth: 112 },
 ];
 
 const COL_MAP: Record<PengajuanColId, ColDef> = Object.fromEntries(
@@ -141,6 +145,17 @@ function formatTimeWib(iso: string | null | undefined): string {
   }).format(d);
 }
 
+function formatShortTimeWib(iso: string | null | undefined): string {
+  if (!iso) return "-";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "-";
+  return new Intl.DateTimeFormat("id-ID", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Jakarta",
+  }).format(d);
+}
+
 function getCurrentWibClock(): string {
   return new Intl.DateTimeFormat("id-ID", {
     hour: "2-digit",
@@ -155,36 +170,42 @@ function kindBadgeInfo(kind: SpecialRequestKind) {
     case "REQ_BATAL":
       return {
         label: "REQ BATAL",
+        shortLabel: "REQ BATAL",
         cls: "border-red-900 bg-[#E31E24] text-white",
         icon: Ban,
       };
     case "TIDAK_BISA_POD":
       return {
         label: "TIDAK BISA POD",
+        shortLabel: "TDK BISA POD",
         cls: "border-amber-900 bg-amber-600 text-white",
         icon: PackageCheck,
       };
     case "AKAN_DIKIRIM":
       return {
         label: "AKAN DIKIRIM",
+        shortLabel: "AKAN KIRIM",
         cls: "border-sky-900 bg-[#00529B] text-white",
         icon: Truck,
       };
     case "SELESAI_KIRIM":
       return {
         label: "SELESAI KIRIM",
+        shortLabel: "SELESAI",
         cls: "border-emerald-900 bg-emerald-700 text-white",
         icon: CheckCircle2,
       };
     case "DC_BELUM":
       return {
         label: "DC BELUM KIRIM",
+        shortLabel: "DC BELUM",
         cls: "border-zinc-900 bg-zinc-800 text-white",
         icon: Clock,
       };
     default:
       return {
         label: "INPUT AC/AM",
+        shortLabel: "AC / AM",
         cls: "border-zinc-900 bg-zinc-600 text-white",
         icon: Inbox,
       };
@@ -217,21 +238,29 @@ export function SpecialRequestsWorkspace({
   user,
 }: SpecialRequestsWorkspaceProps) {
   const searchParams = useSearchParams();
-  const initialKindParam = (searchParams.get("kind") ?? "").toUpperCase();
+  const urlKindParam = (searchParams.get("kind") ?? "").toUpperCase();
+  const urlStateParam = (searchParams.get("state") ?? "").toUpperCase();
+  const urlSearchParam = searchParams.get("q") ?? "";
+
   const initialKind: KindFilter =
-    initialKindParam === "REQ_BATAL" ||
-    initialKindParam === "TIDAK_BISA_POD" ||
-    initialKindParam === "OTHER_AC"
-      ? (initialKindParam as KindFilter)
+    urlKindParam === "REQ_BATAL" ||
+    urlKindParam === "TIDAK_BISA_POD" ||
+    urlKindParam === "OTHER_AC"
+      ? (urlKindParam as KindFilter)
       : "ALL";
-  const initialSearch = searchParams.get("q") ?? "";
+  const initialState: StateFilter =
+    urlStateParam === "PENDING" ||
+    urlStateParam === "PROCESSED" ||
+    urlStateParam === "ALL"
+      ? (urlStateParam as StateFilter)
+      : "ALL";
 
   const [tanggal, setTanggal] = useState<string>(() => getTodayDateWIB());
   const [includeYesterday, setIncludeYesterday] = useState(true);
   const [kindFilter, setKindFilter] = useState<KindFilter>(initialKind);
-  const [stateFilter, setStateFilter] = useState<StateFilter>("ALL");
+  const [stateFilter, setStateFilter] = useState<StateFilter>(initialState);
   const [picFilter, setPicFilter] = useState<string>("ALL");
-  const [searchQuery, setSearchQuery] = useState<string>(initialSearch);
+  const [searchQuery, setSearchQuery] = useState<string>(urlSearchParam);
 
   const [summary, setSummary] = useState<SpecialRequestSummary>(EMPTY_SUMMARY);
   const [items, setItems] = useState<SpecialRequestItem[]>([]);
@@ -244,7 +273,7 @@ export function SpecialRequestsWorkspace({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lastSyncLabel, setLastSyncLabel] = useState<string>("");
   const [autoRefresh, setAutoRefresh] = useState(true);
-  const [displayMode, setDisplayMode] = useState<DisplayMode>("detail");
+  const [displayMode, setDisplayMode] = useState<DisplayMode>("spreadsheet");
   const [isFullMode, setIsFullMode] = useState(false);
   const [fullHeight, setFullHeight] = useState<number | null>(null);
 
@@ -255,6 +284,8 @@ export function SpecialRequestsWorkspace({
     {}
   );
   const [copiedId, setCopiedId] = useState<number | null>(null);
+  const [copiedDescId, setCopiedDescId] = useState<number | null>(null);
+  const [inspectItemId, setInspectItemId] = useState<number | null>(null);
   const [previewProofItem, setPreviewProofItem] =
     useState<SpecialRequestItem | null>(null);
   const [activeCell, setActiveCell] = useState<{
@@ -283,6 +314,32 @@ export function SpecialRequestsWorkspace({
   const workbookRef = useRef<HTMLDivElement | null>(null);
   const kendalaTimersRef = useRef<Record<number, number>>({});
   const savedFadeTimersRef = useRef<Record<number, number>>({});
+  const copiedDescTimerRef = useRef<number | null>(null);
+
+  // Sinkronisasi filter saat berpindah via tautan query URL (mis. dari #06 Menu Utama -> ?state=PENDING)
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      if (
+        urlKindParam === "REQ_BATAL" ||
+        urlKindParam === "TIDAK_BISA_POD" ||
+        urlKindParam === "OTHER_AC" ||
+        urlKindParam === "ALL"
+      ) {
+        setKindFilter(urlKindParam as KindFilter);
+      }
+      if (
+        urlStateParam === "PENDING" ||
+        urlStateParam === "PROCESSED" ||
+        urlStateParam === "ALL"
+      ) {
+        setStateFilter(urlStateParam as StateFilter);
+      }
+      if (urlSearchParam) {
+        setSearchQuery(urlSearchParam);
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [urlKindParam, urlStateParam, urlSearchParam]);
 
   useEffect(() => {
     const id = window.setTimeout(() => {
@@ -313,6 +370,9 @@ export function SpecialRequestsWorkspace({
     return () => {
       Object.values(kMap).forEach((id) => window.clearTimeout(id));
       Object.values(sMap).forEach((id) => window.clearTimeout(id));
+      if (copiedDescTimerRef.current) {
+        window.clearTimeout(copiedDescTimerRef.current);
+      }
     };
   }, []);
 
@@ -437,7 +497,7 @@ export function SpecialRequestsWorkspace({
     };
   }, [autoRefresh, fetchData]);
 
-  // Tinggi pas layar saat Mode Full aktif + Esc untuk keluar
+  // Tinggi pas layar saat Mode Full aktif
   useEffect(() => {
     if (!isFullMode) return;
     function measure() {
@@ -448,18 +508,27 @@ export function SpecialRequestsWorkspace({
     }
     const raf = window.requestAnimationFrame(measure);
     window.addEventListener("resize", measure);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener("resize", measure);
+    };
+  }, [isFullMode]);
+
+  // Tombol Escape: tutup modal bukti foto -> modal detail order -> mode full
+  useEffect(() => {
     function onEsc(e: KeyboardEvent) {
-      if (e.key === "Escape" && !previewProofItem) {
+      if (e.key !== "Escape") return;
+      if (previewProofItem) {
+        setPreviewProofItem(null);
+      } else if (inspectItemId !== null) {
+        setInspectItemId(null);
+      } else if (isFullMode) {
         setIsFullMode(false);
       }
     }
     window.addEventListener("keydown", onEsc);
-    return () => {
-      window.cancelAnimationFrame(raf);
-      window.removeEventListener("resize", measure);
-      window.removeEventListener("keydown", onEsc);
-    };
-  }, [isFullMode, previewProofItem]);
+    return () => window.removeEventListener("keydown", onEsc);
+  }, [previewProofItem, inspectItemId, isFullMode]);
 
   const submitRowUpdate = useCallback(
     async (
@@ -550,6 +619,31 @@ export function SpecialRequestsWorkspace({
       setCopiedId((cur) => (cur === item.id ? null : cur));
     }, 1200);
   }
+
+  const handleCopyDescription = useCallback(
+    (item: SpecialRequestItem, text: string) => {
+      const trimmed = text.trim();
+      if (!trimmed) return;
+      navigator.clipboard?.writeText(trimmed).catch(() => {});
+      setCopiedDescId(item.id);
+      if (copiedDescTimerRef.current) {
+        window.clearTimeout(copiedDescTimerRef.current);
+      }
+      copiedDescTimerRef.current = window.setTimeout(() => {
+        setCopiedDescId((cur) => (cur === item.id ? null : cur));
+      }, 1500);
+      showToast("Deskripsi / Kendala AC disalin ke clipboard.", "success");
+    },
+    [showToast]
+  );
+
+  const inspectItem = useMemo(
+    () =>
+      inspectItemId === null
+        ? null
+        : items.find((i) => i.id === inspectItemId) ?? null,
+    [items, inspectItemId]
+  );
 
   function startColResize(
     e: React.PointerEvent<HTMLDivElement>,
@@ -643,7 +737,7 @@ export function SpecialRequestsWorkspace({
       {toast && (
         <div
           role="status"
-          className={`fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-xl border-2 border-zinc-900 px-4 py-2.5 text-xs font-extrabold shadow-[3px_3px_0px_#18181B] sm:text-sm ${
+          className={`fixed bottom-5 right-5 z-[70] flex items-center gap-2 rounded-xl border-2 border-zinc-900 px-4 py-2.5 text-xs font-extrabold shadow-[3px_3px_0px_#18181B] sm:text-sm ${
             toast.tone === "error"
               ? "bg-[#E31E24] text-white"
               : "bg-emerald-700 text-white"
@@ -682,7 +776,7 @@ export function SpecialRequestsWorkspace({
                 Pengajuan &amp; Validasi AC / AM
               </h1>
               <p className="text-xs font-medium text-zinc-600">
-                Menampung semua input <strong>AC/AM</strong> (REQ BATAL, Tidak Bisa POD, dan Kirim). Gunakan <strong>Tampilan Detail</strong> untuk membaca keterangan/kendala secara jelas atau <strong>Spreadsheet</strong> untuk tampilan tabel ringkas (auto-save).
+                Menampung semua input <strong>AC/AM</strong> (REQ BATAL, Tidak Bisa POD, dan Kirim). Klik teks <strong>Deskripsi AC</strong> untuk langsung menyalin, atau tekan <strong>Detail</strong> untuk melihat AC/AM, PIC HO, Aksi Flow Node &amp; Fokus Data.
               </p>
             </div>
 
@@ -694,22 +788,9 @@ export function SpecialRequestsWorkspace({
               >
                 <button
                   type="button"
-                  onClick={() => handleChangeDisplayMode("detail")}
-                  aria-pressed={displayMode === "detail"}
-                  className={`inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs font-black transition ${
-                    displayMode === "detail"
-                      ? "bg-[#00529B] text-white"
-                      : "text-zinc-700 hover:bg-zinc-200"
-                  }`}
-                >
-                  <LayoutList className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Tampilan Detail</span>
-                </button>
-                <button
-                  type="button"
                   onClick={() => handleChangeDisplayMode("spreadsheet")}
                   aria-pressed={displayMode === "spreadsheet"}
-                  className={`inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs font-black transition ${
+                  className={`inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs font-black transition cursor-pointer ${
                     displayMode === "spreadsheet"
                       ? "bg-[#00529B] text-white"
                       : "text-zinc-700 hover:bg-zinc-200"
@@ -717,6 +798,19 @@ export function SpecialRequestsWorkspace({
                 >
                   <Table2 className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Spreadsheet</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleChangeDisplayMode("detail")}
+                  aria-pressed={displayMode === "detail"}
+                  className={`inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs font-black transition cursor-pointer ${
+                    displayMode === "detail"
+                      ? "bg-[#00529B] text-white"
+                      : "text-zinc-700 hover:bg-zinc-200"
+                  }`}
+                >
+                  <LayoutList className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Kartu Detail</span>
                 </button>
               </div>
 
@@ -1003,27 +1097,14 @@ export function SpecialRequestsWorkspace({
           <div className="flex flex-wrap items-center gap-2">
             <div
               role="group"
-              aria-label="Ganti tampilan detail atau spreadsheet"
+              aria-label="Ganti tampilan spreadsheet atau detail"
               className="inline-flex items-center rounded-lg border border-zinc-900 bg-white p-0.5"
             >
               <button
                 type="button"
-                onClick={() => handleChangeDisplayMode("detail")}
-                aria-pressed={displayMode === "detail"}
-                className={`inline-flex h-6 items-center gap-1 rounded-md px-2 text-[11px] font-black transition ${
-                  displayMode === "detail"
-                    ? "bg-[#00529B] text-white"
-                    : "text-zinc-700 hover:bg-zinc-100"
-                }`}
-              >
-                <LayoutList className="h-3 w-3" aria-hidden="true" />
-                <span>Detail</span>
-              </button>
-              <button
-                type="button"
                 onClick={() => handleChangeDisplayMode("spreadsheet")}
                 aria-pressed={displayMode === "spreadsheet"}
-                className={`inline-flex h-6 items-center gap-1 rounded-md px-2 text-[11px] font-black transition ${
+                className={`inline-flex h-6 items-center gap-1 rounded-md px-2 text-[11px] font-black transition cursor-pointer ${
                   displayMode === "spreadsheet"
                     ? "bg-[#00529B] text-white"
                     : "text-zinc-700 hover:bg-zinc-100"
@@ -1031,6 +1112,19 @@ export function SpecialRequestsWorkspace({
               >
                 <Table2 className="h-3 w-3" aria-hidden="true" />
                 <span>Spreadsheet</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleChangeDisplayMode("detail")}
+                aria-pressed={displayMode === "detail"}
+                className={`inline-flex h-6 items-center gap-1 rounded-md px-2 text-[11px] font-black transition cursor-pointer ${
+                  displayMode === "detail"
+                    ? "bg-[#00529B] text-white"
+                    : "text-zinc-700 hover:bg-zinc-100"
+                }`}
+              >
+                <LayoutList className="h-3 w-3" aria-hidden="true" />
+                <span>Detail</span>
               </button>
             </div>
 
@@ -1083,7 +1177,7 @@ export function SpecialRequestsWorkspace({
                 </span>
               ) : (
                 <span className="truncate text-zinc-400">
-                  Auto-Save Aktif • Foto bukti bisa langsung di-Drag ke Desktop / Klik Unduh • Pilihan &ldquo;Aksi Proses PIC&rdquo; diatur di Panel Admin → Opsi Dropdown
+                  Klik teks di kolom Deskripsi AC untuk langsung menyalin • Klik Detail / klik 2× baris untuk AC/AM, PIC HO, Aksi Flow Node &amp; Fokus Data • Auto-Save aktif
                 </span>
               )}
             </div>
@@ -1118,7 +1212,9 @@ export function SpecialRequestsWorkspace({
             rowErrors={rowErrors}
             kendalaDrafts={kendalaDrafts}
             copiedId={copiedId}
+            copiedDescId={copiedDescId}
             onCopyShipment={handleCopyShipment}
+            onCopyDescription={handleCopyDescription}
             onSubmitRowUpdate={submitRowUpdate}
             onKendalaChange={handleKendalaChange}
             onFlushKendalaSave={flushKendalaSave}
@@ -1197,12 +1293,12 @@ export function SpecialRequestsWorkspace({
                   {colOrder.map((colId) => (
                     <th
                       key={`hdr-${colId}`}
-                      className={`relative border-b-2 border-r border-zinc-700 px-2.5 py-2 ${
-                        colId === "aksi_node" ||
-                        colId === "status" ||
-                        colId === "grouping"
+                      className={`relative border-b-2 border-r border-zinc-700 px-2.5 py-1.5 ${
+                        colId === "status"
                           ? "bg-[#0F172A] text-[#FFD100]"
-                          : "bg-zinc-900 text-white"
+                          : colId === "alasan_ac" || colId === "deskripsi_ac"
+                            ? "bg-[#003E78] text-white"
+                            : "bg-zinc-900 text-white"
                       }`}
                     >
                       <span className="block truncate">
@@ -1223,34 +1319,11 @@ export function SpecialRequestsWorkspace({
                   const rowNum = rowIdx + 2;
                   const kindMeta = kindBadgeInfo(item.request_kind);
                   const KindIcon = kindMeta.icon;
-                  const updSrc = parseTicketUpdateSource(item.updated_by);
                   const isBusy = Boolean(savingRowIds[item.id]);
                   const isSaved = Boolean(savedRowIds[item.id]);
                   const rowErr = rowErrors[item.id];
-                  const kendalaVal =
-                    kendalaDrafts[item.id] ?? item.kendala ?? "";
-
-                  const nodeOptions = workflowNodes.filter(
-                    (n) =>
-                      n.isActive &&
-                      (n.triggerKey === item.request_kind ||
-                        n.triggerKey === "LAINNYA")
-                  );
-                  const exactNodes = workflowNodes.filter(
-                    (n) => n.isActive && n.triggerKey === item.request_kind
-                  );
-                  const dropdownNodes =
-                    exactNodes.length > 0 ? exactNodes : nodeOptions;
-
-                  const matchedSelectedNode =
-                    dropdownNodes.find(
-                      (n) =>
-                        n.nextStatus.trim().toLowerCase() ===
-                        item.status.trim().toLowerCase()
-                    ) ?? null;
-
-                  const needsGroupingHighlight =
-                    !item.grouping?.trim() && !item.is_processed;
+                  const acReason = getAcReasonLabel(item);
+                  const acDesc = getAcCleanDescription(item);
 
                   const rowBg = item.is_processed
                     ? "bg-emerald-50/30"
@@ -1263,11 +1336,21 @@ export function SpecialRequestsWorkspace({
                   return (
                     <tr
                       key={`${item.tanggal}-${item.id}`}
-                      className={`${rowBg} hover:bg-blue-50/40`}
+                      onDoubleClick={(e) => {
+                        if (
+                          (e.target as HTMLElement).closest(
+                            "button, select, a, input"
+                          )
+                        ) {
+                          return;
+                        }
+                        setInspectItemId(item.id);
+                      }}
+                      className={`h-9 ${rowBg} hover:bg-blue-50/50`}
                     >
                       <th
                         scope="row"
-                        className="sticky left-0 z-10 border-b border-r border-zinc-300 bg-zinc-100 py-1.5 text-center text-xs font-bold text-zinc-500 select-none"
+                        className="sticky left-0 z-10 border-b border-r border-zinc-300 bg-zinc-100 py-1 text-center text-[11px] font-bold text-zinc-500 select-none"
                       >
                         {rowNum}
                       </th>
@@ -1291,30 +1374,34 @@ export function SpecialRequestsWorkspace({
                           case "jenis":
                             content = (
                               <div
-                                className="flex flex-col items-start gap-1 px-2 py-1.5"
-                                onClick={() => focusCell(`${kindMeta.label} (${item.status})`)}
+                                className="flex items-center gap-1 overflow-hidden px-2 py-1"
+                                onClick={() =>
+                                  focusCell(
+                                    `${kindMeta.label} • ${
+                                      item.is_processed
+                                        ? item.status
+                                        : "Menunggu Proses"
+                                    }`
+                                  )
+                                }
                               >
-                                <div className="flex flex-wrap items-center gap-1">
-                                  <span
-                                    className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-black ${kindMeta.cls}`}
-                                  >
-                                    <KindIcon className="h-2.5 w-2.5" />
-                                    {kindMeta.label}
-                                  </span>
-                                  {item.is_yesterday && (
-                                    <span className="rounded border border-amber-500 bg-amber-100 px-1 py-0.25 text-[9px] font-black text-amber-950">
-                                      Kemarin
-                                    </span>
-                                  )}
-                                </div>
                                 <span
-                                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.25 text-[10px] font-black ${statusPillClasses(
-                                    item.status,
-                                    item.is_processed
-                                  )}`}
+                                  className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border px-1.5 py-0.5 text-[10px] font-black leading-none ${kindMeta.cls}`}
                                 >
-                                  {item.is_processed ? item.status : "Menunggu Validasi PIC"}
+                                  <KindIcon
+                                    className="h-2.5 w-2.5 shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                  <span>{kindMeta.shortLabel}</span>
                                 </span>
+                                {item.is_yesterday && (
+                                  <span
+                                    title={`Data Kemarin (${item.tanggal})`}
+                                    className="shrink-0 rounded border border-amber-500 bg-amber-100 px-1 py-0.5 text-[9px] font-black leading-none text-amber-950"
+                                  >
+                                    Kmrn
+                                  </span>
+                                )}
                               </div>
                             );
                             break;
@@ -1322,48 +1409,55 @@ export function SpecialRequestsWorkspace({
                           case "shipment":
                             content = (
                               <div
-                                className="px-2 py-1.5"
+                                className="flex items-center justify-between gap-1 px-2 py-1"
                                 onClick={() => focusCell(item.shipment)}
                               >
-                                <div className="flex items-center gap-1">
-                                  <span className="truncate font-mono text-xs font-black text-zinc-900">
-                                    {item.shipment}
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleCopyShipment(item);
-                                    }}
-                                    aria-label={`Salin ${item.shipment}`}
-                                    className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border border-zinc-200 bg-zinc-50 text-zinc-500 hover:border-zinc-900"
-                                  >
-                                    {copiedId === item.id ? (
-                                      <Check className="h-2.5 w-2.5 text-emerald-700" />
-                                    ) : (
-                                      <Copy className="h-2.5 w-2.5" />
-                                    )}
-                                  </button>
-                                </div>
-                                <p className="truncate text-[11px] font-bold text-zinc-700">
-                                  {item.nama_konsumen || "-"}
-                                </p>
-                                <div className="mt-0.5 flex items-center gap-1 text-[10px]">
-                                  <Badge
-                                    variant={item.tipe === "DS" ? "info" : "neutral"}
-                                    className="px-1 py-0 text-[9px]"
-                                  >
-                                    {item.tipe}
-                                  </Badge>
-                                  <span className="font-mono font-bold text-zinc-500">
-                                    {formatJamColon(item.jam)}
-                                  </span>
-                                  {item.sla && (
-                                    <span className="truncate rounded bg-zinc-100 px-1 font-bold text-zinc-700">
-                                      {item.sla}
-                                    </span>
+                                <span
+                                  title={item.shipment}
+                                  className="truncate font-mono text-[11.5px] font-black text-zinc-900"
+                                >
+                                  {item.shipment}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleCopyShipment(item);
+                                  }}
+                                  aria-label={`Salin ${item.shipment}`}
+                                  title="Salin nomor shipment"
+                                  className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border border-zinc-200 bg-zinc-50 text-zinc-500 hover:border-zinc-900 hover:text-zinc-900 cursor-pointer"
+                                >
+                                  {copiedId === item.id ? (
+                                    <Check
+                                      className="h-2.5 w-2.5 text-emerald-700"
+                                      aria-hidden="true"
+                                    />
+                                  ) : (
+                                    <Copy
+                                      className="h-2.5 w-2.5"
+                                      aria-hidden="true"
+                                    />
                                   )}
-                                </div>
+                                </button>
+                              </div>
+                            );
+                            break;
+
+                          case "konsumen":
+                            content = (
+                              <div
+                                className="px-2 py-1"
+                                onClick={() =>
+                                  focusCell(item.nama_konsumen || "-")
+                                }
+                              >
+                                <span
+                                  title={item.nama_konsumen || "-"}
+                                  className="block truncate text-[11.5px] font-bold text-zinc-800"
+                                >
+                                  {item.nama_konsumen || "-"}
+                                </span>
                               </div>
                             );
                             break;
@@ -1371,41 +1465,99 @@ export function SpecialRequestsWorkspace({
                           case "toko":
                             content = (
                               <div
-                                className="px-2 py-1.5"
+                                className="flex items-center gap-1.5 overflow-hidden px-2 py-1"
                                 onClick={() =>
-                                  focusCell(`${item.kode_toko ?? ""} ${item.nama_toko ?? ""}`)
+                                  focusCell(
+                                    `${item.kode_toko ?? ""} ${
+                                      item.nama_toko ?? ""
+                                    } (${item.cabang ?? "-"})`
+                                  )
                                 }
                               >
-                                <p className="font-mono text-xs font-black text-[#00529B]">
+                                <span className="shrink-0 font-mono text-[11.5px] font-black text-[#00529B]">
                                   {item.kode_toko || "-"}
-                                </p>
-                                <p className="truncate text-[11px] font-bold text-zinc-900">
+                                </span>
+                                <span
+                                  title={`${item.nama_toko || "-"} • ${
+                                    item.cabang || "-"
+                                  }`}
+                                  className="truncate text-[11px] font-semibold text-zinc-700"
+                                >
                                   {item.nama_toko || "-"}
-                                </p>
-                                <p className="truncate text-[10px] font-semibold text-zinc-500">
-                                  {item.cabang || "-"}
-                                </p>
+                                </span>
                               </div>
                             );
                             break;
 
-                          case "ac_am":
+                          case "alasan_ac":
                             content = (
                               <div
-                                className="px-2 py-1.5 text-[11px]"
-                                onClick={() => focusCell(item.nama_ac ?? "")}
+                                className="px-2 py-1"
+                                onClick={() =>
+                                  focusCell(acReason || "Belum dipilih AC/AM")
+                                }
                               >
-                                <p className="truncate font-bold text-zinc-900">
-                                  <span className="text-zinc-400">AC:</span>{" "}
-                                  {item.nama_ac || "-"}
-                                </p>
-                                <p className="truncate text-[10px] font-semibold text-zinc-600">
-                                  <span className="text-zinc-400">AM:</span>{" "}
-                                  {item.nama_am || "-"}
-                                </p>
-                                <span className="mt-0.5 inline-block rounded bg-zinc-100 px-1.5 py-0.25 text-[10px] font-extrabold text-zinc-800">
-                                  PIC: {item.pic || "Belum Dipetakan"}
-                                </span>
+                                {acReason ? (
+                                  <span
+                                    title={`Alasan dipilih AC/AM: ${acReason}`}
+                                    className="inline-flex max-w-full items-center truncate rounded-md border border-blue-200 bg-blue-50/90 px-2 py-0.5 text-[11px] font-extrabold text-[#00529B]"
+                                  >
+                                    <span className="truncate">{acReason}</span>
+                                  </span>
+                                ) : (
+                                  <span className="text-[11px] font-medium text-zinc-400">
+                                    —
+                                  </span>
+                                )}
+                              </div>
+                            );
+                            break;
+
+                          case "deskripsi_ac":
+                            content = (
+                              <div className="px-1.5 py-0.5">
+                                {acDesc ? (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      focusCell(acDesc);
+                                      handleCopyDescription(item, acDesc);
+                                    }}
+                                    title={`${acDesc}\n\n(Klik untuk langsung menyalin teks)`}
+                                    aria-label={`Salin deskripsi AC untuk ${item.shipment}`}
+                                    className={`group flex h-7 w-full items-center justify-between gap-1.5 rounded-md border px-2 text-left transition cursor-pointer ${
+                                      copiedDescId === item.id
+                                        ? "border-emerald-500 bg-emerald-50 text-emerald-900"
+                                        : "border-transparent bg-transparent text-zinc-800 hover:border-blue-300 hover:bg-blue-50/70"
+                                    }`}
+                                  >
+                                    <span className="min-w-0 flex-1 truncate text-[11.5px] font-medium">
+                                      {acDesc}
+                                    </span>
+                                    {copiedDescId === item.id ? (
+                                      <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-emerald-600 px-1.5 py-0.5 text-[9.5px] font-black text-white">
+                                        <Check
+                                          className="h-2.5 w-2.5"
+                                          aria-hidden="true"
+                                        />
+                                        Tersalin
+                                      </span>
+                                    ) : (
+                                      <Copy
+                                        className="h-3 w-3 shrink-0 text-zinc-400 opacity-60 transition group-hover:text-[#00529B] group-hover:opacity-100"
+                                        aria-hidden="true"
+                                      />
+                                    )}
+                                  </button>
+                                ) : (
+                                  <span
+                                    onClick={() => focusCell("-")}
+                                    className="block px-2 text-[11px] italic text-zinc-400"
+                                  >
+                                    —
+                                  </span>
+                                )}
                               </div>
                             );
                             break;
@@ -1413,71 +1565,23 @@ export function SpecialRequestsWorkspace({
                           case "bukti":
                             content = (
                               <div
-                                className="px-2 py-1"
+                                className="px-1.5 py-0.5"
                                 onClick={() =>
                                   focusCell(
-                                    item.proof?.driveFileName ?? "Bukti Otorisasi"
+                                    item.proof?.driveFileName ??
+                                      "Bukti Otorisasi"
                                   )
                                 }
                               >
                                 <ProofPhotoCell
+                                  compact
                                   shipment={item.shipment}
                                   kodeToko={item.kode_toko}
                                   proof={item.proof}
-                                  onOpenPreview={() => setPreviewProofItem(item)}
+                                  onOpenPreview={() =>
+                                    setPreviewProofItem(item)
+                                  }
                                 />
-                              </div>
-                            );
-                            break;
-
-                          case "aksi_node":
-                            content = (
-                              <div
-                                className="p-1.5"
-                                onClick={() =>
-                                  focusCell(
-                                    matchedSelectedNode?.actionLabel ??
-                                      "Pilih Aksi Proses PIC"
-                                  )
-                                }
-                              >
-                                <select
-                                  value={matchedSelectedNode?.id ?? ""}
-                                  disabled={isBusy}
-                                  onChange={(e) => {
-                                    const val = e.target.value;
-                                    if (!val) return;
-                                    if (val === "__REOPEN__") {
-                                      void submitRowUpdate(item, {
-                                        action: "REOPEN",
-                                      });
-                                    } else {
-                                      void submitRowUpdate(item, {
-                                        nodeId: val,
-                                      });
-                                    }
-                                  }}
-                                  aria-label={`Aksi Proses PIC ${item.shipment}`}
-                                  className={`h-8 w-full rounded-lg border-2 px-2 text-xs font-black focus:outline-none ${
-                                    matchedSelectedNode
-                                      ? "border-zinc-900 bg-emerald-50 text-emerald-950"
-                                      : "border-amber-500 bg-[#FFF8D6] text-zinc-900"
-                                  }`}
-                                >
-                                  <option value="">
-                                    — Pilih Aksi Proses PIC —
-                                  </option>
-                                  {dropdownNodes.map((n) => (
-                                    <option key={n.id} value={n.id}>
-                                      {n.actionLabel} → {n.nextStatus}
-                                    </option>
-                                  ))}
-                                  {item.is_processed && (
-                                    <option value="__REOPEN__">
-                                      ↺ Buka Ulang (Menunggu Proses)
-                                    </option>
-                                  )}
-                                </select>
                               </div>
                             );
                             break;
@@ -1485,7 +1589,7 @@ export function SpecialRequestsWorkspace({
                           case "status":
                             content = (
                               <div
-                                className="p-1.5"
+                                className="flex items-center gap-1 px-1.5 py-0.5"
                                 onClick={() => focusCell(item.status)}
                               >
                                 <select
@@ -1498,13 +1602,18 @@ export function SpecialRequestsWorkspace({
                                     })
                                   }
                                   aria-label={`Status Monitoring ${item.shipment}`}
-                                  className={`h-8 w-full rounded-full border-2 px-2.5 text-[11px] font-black focus:outline-none ${statusPillClasses(
+                                  className={`h-7 min-w-0 flex-1 rounded-full border px-2 text-[11px] font-black focus:outline-none cursor-pointer ${statusPillClasses(
                                     item.status,
                                     item.is_processed
                                   )}`}
                                 >
-                                  {!statusDropdownChoices.includes(item.status) && (
-                                    <option value={item.status}>
+                                  {!statusDropdownChoices.includes(
+                                    item.status
+                                  ) && (
+                                    <option
+                                      value={item.status}
+                                      className="bg-white font-semibold text-zinc-900"
+                                    >
                                       {item.status}
                                     </option>
                                   )}
@@ -1518,166 +1627,66 @@ export function SpecialRequestsWorkspace({
                                     </option>
                                   ))}
                                 </select>
-                              </div>
-                            );
-                            break;
-
-                          case "grouping":
-                            content = (
-                              <div
-                                className="p-1.5"
-                                onClick={() =>
-                                  focusCell(item.grouping ?? "(Belum diisi)")
-                                }
-                              >
-                                <select
-                                  value={item.grouping ?? ""}
-                                  disabled={isBusy}
-                                  onChange={(e) => {
-                                    const gVal = e.target.value;
-                                    void submitRowUpdate(item, {
-                                      action: "INLINE_EDIT",
-                                      grouping: gVal || undefined,
-                                      clearGrouping: !gVal,
-                                    });
-                                  }}
-                                  aria-label={`Grouping ${item.shipment}`}
-                                  className={`h-8 w-full rounded-lg border px-2 text-xs font-bold focus:outline-none ${
-                                    needsGroupingHighlight
-                                      ? "border-amber-500 bg-amber-50 text-amber-950"
-                                      : "border-zinc-300 bg-white text-zinc-900"
-                                  }`}
-                                >
-                                  <option value="">
-                                    — Pilih Grouping / Alasan —
-                                  </option>
-                                  {item.grouping &&
-                                    !groupingChoices.includes(item.grouping) && (
-                                      <option value={item.grouping}>
-                                        {item.grouping}
-                                      </option>
-                                    )}
-                                  {groupingChoices.map((g) => (
-                                    <option key={g} value={g}>
-                                      {g}
-                                    </option>
-                                  ))}
-                                </select>
-                                {item.ac_sub_category && !item.grouping && (
-                                  <p className="mt-0.5 truncate px-1 text-[10px] font-bold text-[#00529B]">
-                                    Pilihan AC: {item.ac_sub_category}
-                                  </p>
-                                )}
-                              </div>
-                            );
-                            break;
-
-                          case "kendala":
-                            content = (
-                              <div
-                                className="p-1.5"
-                                onClick={() => focusCell(kendalaVal)}
-                              >
-                                <input
-                                  type="text"
-                                  value={kendalaVal}
-                                  onChange={(e) =>
-                                    handleKendalaChange(item, e.target.value)
-                                  }
-                                  onBlur={() => flushKendalaSave(item)}
-                                  onKeyDown={(e) => {
-                                    if (
-                                      e.key === "Enter" &&
-                                      !e.nativeEvent.isComposing
-                                    ) {
-                                      e.preventDefault();
-                                      flushKendalaSave(item);
-                                    }
-                                  }}
-                                  placeholder="Catatan / kendala..."
-                                  aria-label={`Kendala ${item.shipment}`}
-                                  className="h-8 w-full rounded-lg border border-zinc-200 bg-white px-2 text-xs font-medium text-zinc-900 focus:border-[#00529B] focus:outline-none"
-                                />
-                              </div>
-                            );
-                            break;
-
-                          case "update":
-                            content = (
-                              <div
-                                className="px-2 py-1.5"
-                                onClick={() =>
-                                  focusCell(item.updated_by ?? "-")
-                                }
-                              >
-                                {updSrc.kind !== "NONE" ? (
-                                  <span
-                                    className={`inline-block max-w-full truncate rounded border px-1.5 py-0.25 text-[10px] font-black ${
-                                      updSrc.kind === "AC" ||
-                                      updSrc.kind === "AM"
-                                        ? "border-blue-800 bg-blue-100 text-blue-900"
-                                        : updSrc.kind === "HO"
-                                          ? "border-emerald-800 bg-emerald-100 text-emerald-900"
-                                          : "border-zinc-400 bg-zinc-100 text-zinc-800"
-                                    }`}
-                                  >
-                                    {updSrc.badgeLabel}: {updSrc.actorName}
-                                  </span>
-                                ) : (
-                                  <span className="text-zinc-400">-</span>
-                                )}
-                                <p className="mt-0.5 font-mono text-[10px] font-bold text-zinc-500">
-                                  {item.tanggal} • {formatTimeWib(item.updated_at)}
-                                </p>
-                              </div>
-                            );
-                            break;
-
-                          case "kontrol":
-                            content = (
-                              <div className="flex flex-col items-center justify-center gap-1 p-1.5">
                                 {isBusy ? (
-                                  <span className="inline-flex items-center gap-1 text-[10px] font-black text-[#00529B]">
-                                    <Loader2 className="h-3 w-3 animate-spin" />
-                                    Menyimpan
-                                  </span>
+                                  <Loader2
+                                    className="h-3.5 w-3.5 shrink-0 animate-spin text-[#00529B]"
+                                    aria-hidden="true"
+                                  />
                                 ) : rowErr ? (
                                   <button
                                     type="button"
-                                    onClick={() =>
+                                    title={rowErr}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
                                       void submitRowUpdate(item, {
                                         action: "INLINE_EDIT",
-                                        kendala: kendalaVal,
-                                      })
-                                    }
-                                    className="inline-flex items-center gap-1 rounded border border-red-400 bg-red-50 px-1.5 py-0.5 text-[10px] font-black text-red-700"
+                                        status: item.status,
+                                      });
+                                    }}
+                                    aria-label="Ulangi simpan"
+                                    className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border border-red-400 bg-red-50 text-red-700 hover:bg-red-100 cursor-pointer"
                                   >
-                                    <RotateCcw className="h-2.5 w-2.5" />
-                                    Ulangi
+                                    <RotateCcw
+                                      className="h-3 w-3"
+                                      aria-hidden="true"
+                                    />
                                   </button>
                                 ) : isSaved ? (
-                                  <span className="inline-flex items-center gap-0.5 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-black text-emerald-800">
-                                    <Check className="h-2.5 w-2.5" />
-                                    Tersimpan
-                                  </span>
+                                  <Check
+                                    className="h-3.5 w-3.5 shrink-0 text-emerald-700"
+                                    aria-hidden="true"
+                                  />
                                 ) : null}
+                              </div>
+                            );
+                            break;
 
-                                <Link
-                                  href={`/fokus/?mode=${
-                                    item.nama_ac?.trim() ? "AC" : "TOKO"
-                                  }&kodeToko=${encodeURIComponent(
-                                    item.kode_toko ?? ""
-                                  )}&namaAc=${encodeURIComponent(
-                                    item.nama_ac ?? ""
-                                  )}&cabang=${encodeURIComponent(
-                                    item.cabang ?? ""
-                                  )}&tanggal=${encodeURIComponent(item.tanggal)}`}
-                                  prefetch={false}
-                                  className="inline-flex h-7 items-center gap-1 rounded-lg border border-zinc-900 bg-white px-2 text-[10px] font-black text-[#00529B] hover:bg-[#FFF8D6]"
+                          case "waktu":
+                            content = (
+                              <div className="flex items-center justify-between gap-1 px-1.5 py-0.5">
+                                <span
+                                  title={`${item.tanggal} • ${formatTimeWib(
+                                    item.updated_at
+                                  )} WIB`}
+                                  className="whitespace-nowrap font-mono text-[11px] font-bold text-zinc-500"
                                 >
-                                  <ExternalLink className="h-2.5 w-2.5" />
-                                  <span>Fokus Data</span>
-                                </Link>
+                                  {formatShortTimeWib(item.updated_at)}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setInspectItemId(item.id);
+                                  }}
+                                  title="Lihat Detail Order (AC/AM, PIC HO, Aksi Flow Node, Fokus Data)"
+                                  className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-zinc-300 bg-white px-2 text-[10.5px] font-extrabold text-[#00529B] transition hover:border-[#00529B] hover:bg-blue-50 cursor-pointer"
+                                >
+                                  <Eye
+                                    className="h-3 w-3"
+                                    aria-hidden="true"
+                                  />
+                                  <span>Detail</span>
+                                </button>
                               </div>
                             );
                             break;
@@ -1703,13 +1712,71 @@ export function SpecialRequestsWorkspace({
         )}
       </div>
 
+      {/* Modal Detail Order (AC/AM, PIC HO, Aksi Proses PIC Flow Node, Fokus Data & Edit Catatan) */}
+      {inspectItem && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Detail Order ${inspectItem.shipment}`}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 sm:p-5 backdrop-blur-xs"
+          onClick={() => setInspectItemId(null)}
+        >
+          <div
+            className="flex max-h-[92dvh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border-2 border-zinc-900 bg-slate-100 shadow-[6px_6px_0px_#18181B]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b-2 border-zinc-900 bg-zinc-900 px-4 py-3 text-white">
+              <div className="min-w-0">
+                <p className="text-[10.5px] font-black uppercase tracking-wider text-[#FFD100]">
+                  Detail Lengkap Order • AC/AM, PIC HO, Flow Node &amp; Fokus Data
+                </p>
+                <p className="truncate font-mono text-sm font-black">
+                  {inspectItem.shipment} — {inspectItem.kode_toko || "-"}{" "}
+                  {inspectItem.nama_toko || ""}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInspectItemId(null)}
+                aria-label="Tutup detail order"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-zinc-800 text-white hover:bg-zinc-700 cursor-pointer"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4">
+              <SpecialRequestsDetailView
+                embedded
+                items={[inspectItem]}
+                workflowNodes={workflowNodes}
+                statusDropdownChoices={statusDropdownChoices}
+                groupingChoices={groupingChoices}
+                savingRowIds={savingRowIds}
+                savedRowIds={savedRowIds}
+                rowErrors={rowErrors}
+                kendalaDrafts={kendalaDrafts}
+                copiedId={copiedId}
+                copiedDescId={copiedDescId}
+                onCopyShipment={handleCopyShipment}
+                onCopyDescription={handleCopyDescription}
+                onSubmitRowUpdate={submitRowUpdate}
+                onKendalaChange={handleKendalaChange}
+                onFlushKendalaSave={flushKendalaSave}
+                onOpenPreviewProof={(it) => setPreviewProofItem(it)}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Modal Pratinjau Foto Bukti (Bisa Drag & Drop + Unduh Cepat) */}
       {previewProofItem?.proof && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label={`Bukti Foto ${previewProofItem.shipment}`}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
           onClick={() => setPreviewProofItem(null)}
         >
           <div
