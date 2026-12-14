@@ -209,7 +209,17 @@ export type SpecialRequestKind =
   | "LAINNYA";
 
 export type WorkflowTriggerKey = SpecialRequestKind;
-export type WorkflowBadgeTone = "purple" | "emerald" | "red" | "blue" | "amber" | "zinc";
+export type WorkflowBadgeTone =
+  | "purple"
+  | "emerald"
+  | "red"
+  | "blue"
+  | "amber"
+  | "orange"
+  | "teal"
+  | "pink"
+  | "indigo"
+  | "zinc";
 
 export interface WorkflowNode {
   id: string;

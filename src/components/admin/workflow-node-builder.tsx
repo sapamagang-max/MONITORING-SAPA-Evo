@@ -17,6 +17,10 @@ import {
 import { AlertBanner } from "@/components/ui/alert-banner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  getWorkflowToneMeta,
+  WORKFLOW_TONE_OPTIONS,
+} from "@/lib/workflow-status";
 import type {
   DropdownOption,
   WorkflowBadgeTone,
@@ -46,20 +50,6 @@ const TRIGGER_DEFINITIONS: Array<{
     wireColor: "#D97706",
   },
   {
-    key: "AKAN_DIKIRIM",
-    title: "AKAN DIKIRIM",
-    subtitle: "AC/AM mengisi jadwal / proses kirim",
-    accentClass: "border-sky-900 bg-[#00529B] text-white",
-    wireColor: "#00529B",
-  },
-  {
-    key: "SELESAI_KIRIM",
-    title: "SELESAI KIRIM",
-    subtitle: "AC/AM menandai sudah dikirim ke konsumen",
-    accentClass: "border-emerald-900 bg-emerald-700 text-white",
-    wireColor: "#047857",
-  },
-  {
     key: "DC_BELUM",
     title: "DC BELUM KIRIM",
     subtitle: "Barang dari DC / gudang belum dikirim",
@@ -69,23 +59,10 @@ const TRIGGER_DEFINITIONS: Array<{
   {
     key: "LAINNYA",
     title: "INPUT AC/AM LAINNYA",
-    subtitle: "Pembaruan AC/AM di luar kategori di atas",
+    subtitle: "Pengajuan AC/AM lainnya di luar 3 kategori utama",
     accentClass: "border-zinc-900 bg-zinc-600 text-white",
     wireColor: "#52525B",
   },
-];
-
-const BADGE_TONE_OPTIONS: Array<{
-  value: WorkflowBadgeTone;
-  label: string;
-  chipClass: string;
-}> = [
-  { value: "purple", label: "Ungu (Batal)", chipClass: "bg-purple-700 text-white" },
-  { value: "emerald", label: "Hijau (Selesai/Kirim)", chipClass: "bg-emerald-700 text-white" },
-  { value: "red", label: "Merah (Ditolak)", chipClass: "bg-[#E31E24] text-white" },
-  { value: "blue", label: "Biru (Proses/Follow Up)", chipClass: "bg-[#00529B] text-white" },
-  { value: "amber", label: "Kuning (Menunggu)", chipClass: "bg-amber-500 text-zinc-950" },
-  { value: "zinc", label: "Abu-abu (Netral)", chipClass: "bg-zinc-700 text-white" },
 ];
 
 interface WorkflowWire {
@@ -347,7 +324,7 @@ export function WorkflowNodeBuilder({
             )}
           </div>
           <p className="text-xs font-semibold text-zinc-700">
-            Pilih kondisi input AC/AM di kiri, atur node pilihan <strong>Aksi Proses PIC</strong> di tengah, dan sambungkan ke <strong>Status Monitoring + Grouping/Alasan</strong> otomatis di kanan.
+            Atur daftar pilihan <strong>STATUS MONITORING</strong> &amp; <strong>warna</strong> secara terpisah untuk setiap jenis pengajuan AC/AM. Pesanan yang belum diproses PIC otomatis berstatus <strong>Belum</strong>; sedangkan <strong>AKAN DIKIRIM</strong> &amp; <strong>SELESAI KIRIM</strong> otomatis tidak masuk antrean Pengajuan.
           </p>
         </div>
 
@@ -390,7 +367,7 @@ export function WorkflowNodeBuilder({
       {successMsg && <AlertBanner variant="success" title={successMsg} />}
 
       {/* Pemilih Kondisi Trigger (Input AC/AM) */}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {TRIGGER_DEFINITIONS.map((trig) => {
           const count = nodes.filter(
             (n) => n.triggerKey === trig.key && n.isActive
@@ -569,16 +546,24 @@ export function WorkflowNodeBuilder({
 
                     <label className="mt-2 block">
                       <span className="text-[10px] font-extrabold uppercase text-zinc-500">
-                        Teks Pilihan di Dropdown PIC
+                        Teks Pilihan di Dropdown STATUS MONITORING
                       </span>
                       <input
                         type="text"
                         value={node.actionLabel}
-                        onChange={(e) =>
-                          updateNode(node.id, { actionLabel: e.target.value })
-                        }
+                        onChange={(e) => {
+                          const nextVal = e.target.value;
+                          const shouldSyncStatus =
+                            !node.nextStatus.trim() ||
+                            node.nextStatus.trim() === node.actionLabel.trim() ||
+                            node.actionLabel === "Opsi Aksi Baru";
+                          updateNode(node.id, {
+                            actionLabel: nextVal,
+                            ...(shouldSyncStatus ? { nextStatus: nextVal } : {}),
+                          });
+                        }}
                         maxLength={100}
-                        placeholder="Misal: Pembatalan Ditolak"
+                        placeholder="Misal: Pembatalan Selesai / Titik Sudah Disesuaikan"
                         className="mt-1 h-8 w-full rounded-lg border-2 border-zinc-900 bg-[#FFFDF5] px-2.5 text-xs font-extrabold text-zinc-900 focus:border-[#00529B] focus:outline-none"
                       />
                     </label>
@@ -615,10 +600,10 @@ export function WorkflowNodeBuilder({
                       </label>
                     </div>
 
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                       <label className="block">
                         <span className="text-[10px] font-bold text-zinc-600">
-                          Status Penanganan
+                          Status Tersimpan (Monitoring &amp; TemPad AC/AM)
                         </span>
                         <input
                           type="text"
@@ -640,7 +625,7 @@ export function WorkflowNodeBuilder({
 
                       <label className="block">
                         <span className="text-[10px] font-bold text-zinc-600">
-                          Auto Grouping / Alasan
+                          Auto Grouping / Alasan (Opsional)
                         </span>
                         <select
                           value={node.nextGrouping ?? ""}
@@ -665,45 +650,53 @@ export function WorkflowNodeBuilder({
                           ))}
                         </select>
                       </label>
+                    </div>
 
-                      <label className="block">
-                        <span className="text-[10px] font-bold text-zinc-600">
-                          Warna Penanda
-                        </span>
-                        <select
-                          value={node.badgeTone}
-                          onChange={(e) =>
-                            updateNode(node.id, {
-                              badgeTone: e.target.value as WorkflowBadgeTone,
-                            })
-                          }
-                          className="mt-0.5 h-8 w-full rounded-lg border border-zinc-300 bg-white px-2 text-xs font-bold text-zinc-900 focus:border-[#00529B] focus:outline-none"
-                        >
-                          {BADGE_TONE_OPTIONS.map((tone) => (
-                            <option key={tone.value} value={tone.value}>
-                              {tone.label}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
+                    <div className="mt-2">
+                      <span className="block text-[10px] font-bold text-zinc-600">
+                        Pilih Warna Status (tampil di PIC &amp; TemPad AC/AM)
+                      </span>
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {WORKFLOW_TONE_OPTIONS.map((tone) => {
+                          const selected = node.badgeTone === tone.value;
+                          return (
+                            <button
+                              key={tone.value}
+                              type="button"
+                              onClick={() =>
+                                updateNode(node.id, {
+                                  badgeTone: tone.value as WorkflowBadgeTone,
+                                })
+                              }
+                              title={tone.label}
+                              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-black transition cursor-pointer ${
+                                selected
+                                  ? `${tone.solidPillClass} ring-2 ring-zinc-900 ring-offset-1`
+                                  : "border-zinc-300 bg-white text-zinc-700 hover:border-zinc-900"
+                              }`}
+                            >
+                              <span
+                                className={`h-2 w-2 rounded-full ${tone.swatchClass} ${
+                                  selected ? "ring-1 ring-white" : ""
+                                }`}
+                              />
+                              <span>{tone.shortLabel}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
 
                     <div className="mt-2 flex items-center gap-2 text-[11px]">
                       <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
                       <span className="font-semibold text-zinc-600">
-                        Saat PIC pilih{" "}
-                        <strong className="text-zinc-900">
-                          {node.actionLabel || "..."}
-                        </strong>{" "}
-                        → Status jadi{" "}
+                        Pratinjau di PIC &amp; AC/AM:{" "}
                         <span
-                          className={`inline-block rounded px-1.5 py-0.25 text-[10px] font-black ${
-                            BADGE_TONE_OPTIONS.find(
-                              (t) => t.value === node.badgeTone
-                            )?.chipClass ?? "bg-emerald-700 text-white"
+                          className={`inline-block rounded-full border px-2 py-0.25 text-[10px] font-black ${
+                            getWorkflowToneMeta(node.badgeTone).solidPillClass
                           }`}
                         >
-                          {node.nextStatus || "-"}
+                          {node.nextStatus || node.actionLabel || "-"}
                         </span>
                       </span>
                     </div>

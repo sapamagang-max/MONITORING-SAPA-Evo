@@ -27,6 +27,7 @@ import {
   RefreshCw,
   RotateCcw,
   Search,
+  Settings2,
   ShieldCheck,
   Table2,
   Truck,
@@ -44,6 +45,10 @@ import {
 } from "@/components/pengajuan/special-requests-detail-view";
 import { AlertBanner } from "@/components/ui/alert-banner";
 import { formatTanggalIndo, getTodayDateWIB } from "@/lib/utils";
+import {
+  getActiveNodesForKind,
+  getStatusMonitoringPillClasses,
+} from "@/lib/workflow-status";
 import type {
   GroupedDropdownOptions,
   SessionUser,
@@ -210,28 +215,6 @@ function kindBadgeInfo(kind: SpecialRequestKind) {
         icon: Inbox,
       };
   }
-}
-
-function statusPillClasses(status: string, isProcessed: boolean): string {
-  const s = status.trim().toLowerCase();
-  if (s === "sudah batal" || s === "pembatalan selesai") {
-    return "border-purple-900 bg-purple-700 text-white";
-  }
-  if (s === "pembatalan ditolak" || s === "pod ditolak") {
-    return "border-red-900 bg-[#E31E24] text-white";
-  }
-  if (
-    s === "sudah dikirim" ||
-    s === "titik sudah disesuaikan" ||
-    s === "status pesanan sudah selesai" ||
-    (isProcessed && s === "selesai")
-  ) {
-    return "border-emerald-900 bg-emerald-700 text-white";
-  }
-  if (!isProcessed) {
-    return "border-amber-600 bg-amber-100 text-amber-950";
-  }
-  return "border-blue-800 bg-blue-100 text-blue-900";
 }
 
 export function SpecialRequestsWorkspace({
@@ -776,11 +759,22 @@ export function SpecialRequestsWorkspace({
                 Pengajuan &amp; Validasi AC / AM
               </h1>
               <p className="text-xs font-medium text-zinc-600">
-                Menampung semua input <strong>AC/AM</strong> (REQ BATAL, Tidak Bisa POD, dan Kirim). Klik teks <strong>Deskripsi AC</strong> untuk langsung menyalin, atau tekan <strong>Detail</strong> untuk melihat AC/AM, PIC HO, Aksi Flow Node &amp; Fokus Data.
+                Fokus pantauan pengajuan <strong>AC/AM</strong> yang perlu follow up PIC (<strong>REQ BATAL</strong>, <strong>Tidak Bisa POD</strong>, dan <strong>DC Belum Kirim</strong>). Pesanan <strong>AKAN DIKIRIM</strong> &amp; <strong>SELESAI KIRIM</strong> otomatis tidak masuk antrean.
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {user.role === "super_admin" && (
+                <Link
+                  href="/admin/?tab=dropdowns"
+                  prefetch={false}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border-2 border-zinc-900 bg-[#FFF8D6] px-3 text-xs font-black text-zinc-900 shadow-[2px_2px_0px_#18181B] transition hover:bg-[#FFD100]"
+                  title="Atur daftar & warna STATUS MONITORING per jenis pengajuan"
+                >
+                  <Settings2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Atur Opsi &amp; Warna</span>
+                </Link>
+              )}
               <div
                 role="group"
                 aria-label="Pilih mode tampilan pengajuan"
@@ -936,7 +930,7 @@ export function SpecialRequestsWorkspace({
               }`}
             >
               <span className="text-[11px] font-black uppercase text-[#00529B]">
-                Input Kirim / AC-AM Lain
+                DC Belum / Lainnya
               </span>
               <p className="mt-1 text-2xl font-black text-[#00529B]">
                 {(summary.otherAcTotal ?? 0).toLocaleString("id-ID")}{" "}
@@ -961,7 +955,7 @@ export function SpecialRequestsWorkspace({
                     },
                     {
                       id: "OTHER_AC",
-                      label: `Input AC/AM (${summary.otherAcTotal ?? 0})`,
+                      label: `DC Belum / Lainnya (${summary.otherAcTotal ?? 0})`,
                     },
                   ] as const
                 ).map((tab) => (
@@ -1586,44 +1580,85 @@ export function SpecialRequestsWorkspace({
                             );
                             break;
 
-                          case "status":
+                          case "status": {
+                            const kindNodes = getActiveNodesForKind(
+                              workflowNodes,
+                              item.request_kind
+                            );
+                            const currentStatusLower = item.status
+                              .trim()
+                              .toLowerCase();
+                            const matchedNode =
+                              kindNodes.find(
+                                (n) =>
+                                  n.nextStatus.trim().toLowerCase() ===
+                                    currentStatusLower ||
+                                  n.actionLabel.trim().toLowerCase() ===
+                                    currentStatusLower
+                              ) ?? null;
+                            const selectVal =
+                              currentStatusLower === "belum" ||
+                              !currentStatusLower
+                                ? "__BELUM__"
+                                : matchedNode
+                                  ? `node:${matchedNode.id}`
+                                  : `custom:${item.status}`;
+
                             content = (
                               <div
                                 className="flex items-center gap-1 px-1.5 py-0.5"
                                 onClick={() => focusCell(item.status)}
                               >
                                 <select
-                                  value={item.status}
+                                  value={selectVal}
                                   disabled={isBusy}
-                                  onChange={(e) =>
-                                    void submitRowUpdate(item, {
-                                      action: "INLINE_EDIT",
-                                      status: e.target.value,
-                                    })
-                                  }
+                                  onChange={(e) => {
+                                    const raw = e.target.value;
+                                    if (raw === "__BELUM__") {
+                                      void submitRowUpdate(item, {
+                                        action: "INLINE_EDIT",
+                                        status: "Belum",
+                                      });
+                                    } else if (raw.startsWith("node:")) {
+                                      void submitRowUpdate(item, {
+                                        nodeId: raw.slice("node:".length),
+                                      });
+                                    } else if (raw.startsWith("custom:")) {
+                                      void submitRowUpdate(item, {
+                                        action: "INLINE_EDIT",
+                                        status: raw.slice("custom:".length),
+                                      });
+                                    }
+                                  }}
                                   aria-label={`Status Monitoring ${item.shipment}`}
-                                  className={`h-7 min-w-0 flex-1 rounded-full border px-2 text-[11px] font-black focus:outline-none cursor-pointer ${statusPillClasses(
+                                  className={`h-7 min-w-0 flex-1 rounded-full border px-2 text-[11px] font-black focus:outline-none cursor-pointer ${getStatusMonitoringPillClasses(
                                     item.status,
+                                    item.request_kind,
+                                    workflowNodes,
                                     item.is_processed
                                   )}`}
                                 >
-                                  {!statusDropdownChoices.includes(
-                                    item.status
-                                  ) && (
+                                  <option
+                                    value="__BELUM__"
+                                    className="bg-white font-semibold text-amber-900"
+                                  >
+                                    Belum
+                                  </option>
+                                  {selectVal.startsWith("custom:") && (
                                     <option
-                                      value={item.status}
+                                      value={selectVal}
                                       className="bg-white font-semibold text-zinc-900"
                                     >
                                       {item.status}
                                     </option>
                                   )}
-                                  {statusDropdownChoices.map((st) => (
+                                  {kindNodes.map((node) => (
                                     <option
-                                      key={st}
-                                      value={st}
+                                      key={node.id}
+                                      value={`node:${node.id}`}
                                       className="bg-white font-semibold text-zinc-900"
                                     >
-                                      {st}
+                                      {node.actionLabel}
                                     </option>
                                   ))}
                                 </select>
@@ -1660,6 +1695,7 @@ export function SpecialRequestsWorkspace({
                               </div>
                             );
                             break;
+                          }
 
                           case "waktu":
                             content = (

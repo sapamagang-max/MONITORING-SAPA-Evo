@@ -33,6 +33,11 @@ import {
 } from "@/components/pengajuan/proof-photo-cell";
 import { formatJamColon } from "@/lib/utils";
 import { parseTicketUpdateSource } from "@/lib/ticket-source";
+import {
+  getActiveNodesForKind,
+  getStatusMonitoringPillClasses,
+  getWorkflowToneMeta,
+} from "@/lib/workflow-status";
 import type {
   SpecialRequestItem,
   SpecialRequestKind,
@@ -150,53 +155,17 @@ function getKindVisual(kind: SpecialRequestKind) {
   }
 }
 
-function getStatusPillCls(status: string, isProcessed: boolean): string {
-  const s = status.trim().toLowerCase();
-  if (s === "sudah batal" || s === "pembatalan selesai") {
-    return "border-purple-800 bg-purple-700 text-white";
-  }
-  if (s === "pembatalan ditolak" || s === "pod ditolak") {
-    return "border-red-800 bg-[#E31E24] text-white";
-  }
-  if (
-    s === "sudah dikirim" ||
-    s === "titik sudah disesuaikan" ||
-    s === "status pesanan sudah selesai" ||
-    (isProcessed && s === "selesai")
-  ) {
-    return "border-emerald-800 bg-emerald-700 text-white";
-  }
-  if (!isProcessed) {
-    return "border-amber-600 bg-amber-100 text-amber-950";
-  }
-  return "border-blue-800 bg-blue-100 text-blue-900";
-}
-
 function getNodeButtonColor(color: string | undefined, active: boolean): string {
+  const tone = getWorkflowToneMeta(color);
   if (active) {
-    return "border-zinc-900 bg-emerald-700 text-white shadow-[2px_2px_0px_#18181B]";
+    return `${tone.solidPillClass} shadow-[2px_2px_0px_#18181B]`;
   }
-  switch ((color ?? "").toLowerCase()) {
-    case "red":
-    case "danger":
-      return "border-red-300 bg-white text-red-800 hover:border-red-600 hover:bg-red-50";
-    case "purple":
-      return "border-purple-300 bg-white text-purple-900 hover:border-purple-600 hover:bg-purple-50";
-    case "emerald":
-    case "green":
-      return "border-emerald-300 bg-white text-emerald-900 hover:border-emerald-600 hover:bg-emerald-50";
-    case "amber":
-    case "yellow":
-      return "border-amber-300 bg-white text-amber-900 hover:border-amber-600 hover:bg-amber-50";
-    default:
-      return "border-slate-300 bg-white text-slate-800 hover:border-[#00529B] hover:bg-blue-50/70";
-  }
+  return tone.outlineButtonClass;
 }
 
 export function SpecialRequestsDetailView({
   items,
   workflowNodes,
-  statusDropdownChoices,
   groupingChoices,
   savingRowIds,
   savedRowIds,
@@ -244,21 +213,18 @@ export function SpecialRequestsDetailView({
           const acDesc = getAcCleanDescription(item);
           const isEditingKendala = Boolean(editingKendalaIds[item.id]);
 
-          const nodeOptions = workflowNodes.filter(
-            (n) =>
-              n.isActive &&
-              (n.triggerKey === item.request_kind || n.triggerKey === "LAINNYA")
+          const actionNodes = getActiveNodesForKind(
+            workflowNodes,
+            item.request_kind
           );
-          const exactNodes = workflowNodes.filter(
-            (n) => n.isActive && n.triggerKey === item.request_kind
-          );
-          const actionNodes = exactNodes.length > 0 ? exactNodes : nodeOptions;
 
           const matchedSelectedNode =
             actionNodes.find(
               (n) =>
                 n.nextStatus.trim().toLowerCase() ===
-                item.status.trim().toLowerCase()
+                  item.status.trim().toLowerCase() ||
+                n.actionLabel.trim().toLowerCase() ===
+                  item.status.trim().toLowerCase()
             ) ?? null;
 
           const proofFileName = item.proof
@@ -295,8 +261,10 @@ export function SpecialRequestsDetailView({
                   </span>
 
                   <span
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-0.5 text-xs font-extrabold ${getStatusPillCls(
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-0.5 text-xs font-extrabold ${getStatusMonitoringPillClasses(
                       item.status,
+                      item.request_kind,
+                      workflowNodes,
                       item.is_processed
                     )}`}
                   >
@@ -781,47 +749,78 @@ export function SpecialRequestsDetailView({
                         )}
                       </div>
 
-                      {/* Status Monitoring */}
+                      {/* Status Monitoring (khusus opsi untuk jenis pengajuan ini) */}
                       <div>
                         <label
                           htmlFor={`detail-status-${item.id}`}
                           className="mb-1.5 block text-[11px] font-extrabold uppercase tracking-wide text-slate-600"
                         >
-                          Status Proses / Monitoring
+                          Status Proses / Monitoring ({kind.label})
                         </label>
-                        <select
-                          id={`detail-status-${item.id}`}
-                          value={item.status}
-                          disabled={isBusy}
-                          onChange={(e) =>
-                            void onSubmitRowUpdate(item, {
-                              action: "INLINE_EDIT",
-                              status: e.target.value,
-                            })
-                          }
-                          className={`h-10 w-full rounded-xl border-2 px-3 text-xs font-black focus:outline-none ${getStatusPillCls(
-                            item.status,
-                            item.is_processed
-                          )}`}
-                        >
-                          {!statusDropdownChoices.includes(item.status) && (
-                            <option
-                              value={item.status}
-                              className="bg-white text-slate-900"
+                        {(() => {
+                          const curLower = item.status.trim().toLowerCase();
+                          const selectVal =
+                            !curLower || curLower === "belum"
+                              ? "__BELUM__"
+                              : matchedSelectedNode
+                                ? `node:${matchedSelectedNode.id}`
+                                : `custom:${item.status}`;
+                          return (
+                            <select
+                              id={`detail-status-${item.id}`}
+                              value={selectVal}
+                              disabled={isBusy}
+                              onChange={(e) => {
+                                const raw = e.target.value;
+                                if (raw === "__BELUM__") {
+                                  void onSubmitRowUpdate(item, {
+                                    action: "INLINE_EDIT",
+                                    status: "Belum",
+                                  });
+                                } else if (raw.startsWith("node:")) {
+                                  void onSubmitRowUpdate(item, {
+                                    nodeId: raw.slice("node:".length),
+                                  });
+                                } else if (raw.startsWith("custom:")) {
+                                  void onSubmitRowUpdate(item, {
+                                    action: "INLINE_EDIT",
+                                    status: raw.slice("custom:".length),
+                                  });
+                                }
+                              }}
+                              className={`h-10 w-full rounded-xl border-2 px-3 text-xs font-black focus:outline-none ${getStatusMonitoringPillClasses(
+                                item.status,
+                                item.request_kind,
+                                workflowNodes,
+                                item.is_processed
+                              )}`}
                             >
-                              {item.status}
-                            </option>
-                          )}
-                          {statusDropdownChoices.map((st) => (
-                            <option
-                              key={st}
-                              value={st}
-                              className="bg-white font-semibold text-slate-900"
-                            >
-                              {st}
-                            </option>
-                          ))}
-                        </select>
+                              <option
+                                value="__BELUM__"
+                                className="bg-white font-semibold text-amber-900"
+                              >
+                                Belum (Belum Diproses PIC)
+                              </option>
+                              {selectVal.startsWith("custom:") && (
+                                <option
+                                  value={selectVal}
+                                  className="bg-white text-slate-900"
+                                >
+                                  {item.status}
+                                </option>
+                              )}
+                              {actionNodes.map((node) => (
+                                <option
+                                  key={node.id}
+                                  value={`node:${node.id}`}
+                                  className="bg-white font-semibold text-slate-900"
+                                >
+                                  {node.actionLabel}
+                                </option>
+                              ))}
+                            </select>
+                          );
+                        })()}
                       </div>
 
                       {/* Grouping HO (Opsional untuk penyesuaian monitoring internal) */}
