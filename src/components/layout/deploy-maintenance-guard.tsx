@@ -2,10 +2,9 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
-  Loader2,
+  CheckCircle2,
   MessageCircle,
   RefreshCw,
-  Wrench,
   X,
 } from "lucide-react";
 
@@ -43,8 +42,6 @@ export function DeployMaintenanceGuard() {
 
   const [isUpdating, setIsUpdating] = useState(false);
   const [recoveredBanner, setRecoveredBanner] = useState(false);
-  const [attemptCount, setAttemptCount] = useState(0);
-  const [countdownSecs, setCountdownSecs] = useState(60);
   const [checkingManual, setCheckingManual] = useState(false);
 
   const probeHealthOnce = useCallback(async (forceManual = false) => {
@@ -61,11 +58,9 @@ export function DeployMaintenanceGuard() {
         if (wasUpdatingRef.current) {
           wasUpdatingRef.current = false;
           setRecoveredBanner(true);
-          window.setTimeout(() => setRecoveredBanner(false), 5000);
+          window.setTimeout(() => setRecoveredBanner(false), 4500);
         }
         setIsUpdating(false);
-        setAttemptCount(0);
-        setCountdownSecs(60);
         window.dispatchEvent(new CustomEvent("sapa:server-recovered"));
         return true;
       }
@@ -83,17 +78,17 @@ export function DeployMaintenanceGuard() {
     return false;
   }, []);
 
-  // Daftarkan Service Worker ringan khusus fallback halaman 502 / offline saat deploy ulang
+  // Daftarkan Service Worker ringan khusus fallback halaman saat server sedang pembaruan
   useEffect(() => {
     if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
     navigator.serviceWorker
       .register("/sw-maintenance.js", { scope: "/" })
       .catch(() => {
-        // Abaikan jika browser memblokir Service Worker (mis. mode incognito ketat)
+        // Abaikan jika browser memblokir Service Worker
       });
   }, []);
 
-  // Pantau kegagalan /api/* (502/503/504 atau connection refused) & event SSE putus
+  // Pantau kegagalan /api/* (502/503/504 atau koneksi gagal) & event SSE putus
   useEffect(() => {
     if (typeof window === "undefined") return;
     const originalFetch = window.fetch.bind(window);
@@ -150,17 +145,11 @@ export function DeployMaintenanceGuard() {
     if (!isUpdating) return;
 
     const pollTimer = window.setInterval(() => {
-      setAttemptCount((n) => n + 1);
       void probeHealthOnce(false);
-    }, 4000);
-
-    const secTimer = window.setInterval(() => {
-      setCountdownSecs((prev) => (prev > 1 ? prev - 1 : 60));
-    }, 1000);
+    }, 3500);
 
     return () => {
       window.clearInterval(pollTimer);
-      window.clearInterval(secTimer);
     };
   }, [isUpdating, probeHealthOnce]);
 
@@ -190,9 +179,10 @@ export function DeployMaintenanceGuard() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-4 left-4 z-50 rounded-xl border-2 border-zinc-900 bg-emerald-700 px-4 py-2 text-xs font-black text-white shadow-[3px_3px_0px_#18181B]"
+          className="fixed bottom-4 left-4 z-50 inline-flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white shadow-lg"
         >
-          Pembaruan server selesai! Koneksi aktif kembali.
+          <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>Pembaruan selesai, koneksi sistem aktif kembali.</span>
         </div>
       )}
 
@@ -203,71 +193,103 @@ export function DeployMaintenanceGuard() {
           e.preventDefault();
           handleDismissTemporarily();
         }}
-        className="wa-chat-dialog"
-        style={{ maxWidth: "32rem" }}
+        className="maint-dialog"
       >
-        <div className="overflow-hidden rounded-2xl border-2 border-zinc-900 bg-white shadow-[6px_6px_0px_#18181B]">
-          <div className="flex h-1.5 w-full">
-            <div className="h-full w-2/3 bg-[#E31E24]" />
-            <div className="h-full w-1/3 bg-[#FFD100]" />
-          </div>
+        <div className="relative overflow-hidden rounded-3xl border border-slate-200 bg-white/95 shadow-2xl">
+          <div
+            className="h-1 w-full"
+            style={{
+              background:
+                "linear-gradient(90deg, #E31E24 0%, #00529B 55%, #FFD100 100%)",
+            }}
+          />
 
-          <div className="flex items-start justify-between gap-3 border-b-2 border-zinc-900 bg-[#00529B] px-5 py-4 text-white">
-            <div>
-              <span className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-900 bg-[#FFD100] px-2.5 py-0.5 text-[11px] font-black uppercase tracking-wide text-zinc-950">
-                <Wrench className="h-3 w-3" aria-hidden="true" />
-                Pembaruan Sistem Berjalan
-              </span>
-              <h1 id={titleId} className="mt-2 text-lg font-black leading-snug">
-                Website Sedang Dalam Pembaruan (±1 Menit)
-              </h1>
+          <button
+            type="button"
+            onClick={handleDismissTemporarily}
+            aria-label="Tutup sementara notifikasi pembaruan"
+            className="absolute right-4 top-4 inline-flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 cursor-pointer"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+
+          <div className="px-6 pb-6 pt-8 text-center">
+            <div className="relative mx-auto mb-5 grid h-[84px] w-[84px] place-items-center">
+              <div
+                className="maint-orb-aura absolute inset-1 rounded-full"
+                style={{
+                  background:
+                    "radial-gradient(circle, rgba(0,82,155,0.16) 0%, rgba(0,82,155,0) 70%)",
+                }}
+              />
+              <progress
+                aria-label="Menghubungkan pembaruan sistem"
+                className="maint-progress-ring"
+              />
+              <div
+                aria-hidden="true"
+                className="relative z-10 grid h-14 w-14 place-items-center rounded-full border border-slate-200 bg-white shadow-sm"
+              >
+                <RefreshCw className="maint-float h-6 w-6 text-[#00529B]" />
+              </div>
             </div>
-            <button
-              type="button"
-              onClick={handleDismissTemporarily}
-              aria-label="Tutup sementara notifikasi pembaruan"
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-2 border-zinc-900 bg-white text-zinc-900 hover:bg-zinc-100 cursor-pointer"
+
+            <span className="inline-flex items-center gap-2 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-[11px] font-bold tracking-wide text-[#00529B]">
+              <span className="h-2 w-2 rounded-full bg-[#00529B] animate-pulse" />
+              <span>Pembaruan Sistem Berjalan</span>
+            </span>
+
+            <h1
+              id={titleId}
+              className="mt-3.5 text-xl font-extrabold tracking-tight text-slate-900"
             >
-              <X className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </div>
+              Website Sedang Dalam Pembaruan
+            </h1>
 
-          <div className="space-y-3.5 p-5 text-sm text-zinc-800">
-            <div className="rounded-xl border-2 border-amber-400 bg-amber-50 p-3.5">
-              <p className="font-extrabold text-amber-950">
-                Mohon tunggu sekitar 1 menit ya. Server sedang memuat versi terbaru website HO SAPA.
-              </p>
-              <p className="mt-1.5 flex items-center gap-2 text-xs font-bold text-[#00529B]">
-                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                <span>
-                  Mencoba menghubungkan ulang otomatis ({countdownSecs}s
-                  {attemptCount > 0 ? ` • percobaan #${attemptCount}` : ""})
-                </span>
+            <p className="mx-auto mt-2 max-w-[34ch] text-sm leading-relaxed text-slate-600">
+              Mohon tunggu sebentar, kami sedang menyiapkan pembaruan sistem untuk kenyamanan Anda. Halaman ini akan terhubung kembali secara otomatis.
+            </p>
+
+            <div className="mt-5">
+              <div
+                aria-hidden="true"
+                className="relative h-1 w-full overflow-hidden rounded-full bg-slate-100"
+              >
+                <div
+                  className="maint-sweep h-full w-2/5 rounded-full"
+                  style={{
+                    background:
+                      "linear-gradient(90deg, #00529B, #38BDF8, #00529B)",
+                  }}
+                />
+              </div>
+              <p className="mt-2.5 text-xs font-semibold text-slate-500">
+                {checkingManual
+                  ? "Memeriksa koneksi ke server..."
+                  : "Menghubungkan kembali secara otomatis..."}
               </p>
             </div>
 
-            <div className="rounded-xl border-2 border-emerald-500 bg-emerald-50 p-3.5 text-xs text-emerald-950">
-              <p className="font-bold">
-                Punya saran perbaikan website atau ada kendala mendesak? Silakan hubungi tim HO lewat WhatsApp:
-              </p>
-              <p className="mt-1 font-mono text-sm font-black text-emerald-800">
+            <div className="mt-5 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs leading-relaxed text-slate-600">
+              Ada saran untuk perbaikan website atau kendala? Hubungi tim HO melalui WhatsApp{" "}
+              <span className="font-mono font-bold text-slate-900">
                 {HO_WHATSAPP_DISPLAY}
-              </p>
+              </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+            <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               <button
                 type="button"
                 disabled={checkingManual}
                 onClick={() => void probeHealthOnce(true)}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border-2 border-zinc-900 bg-[#FFD100] px-4 py-2.5 text-xs font-black text-zinc-950 shadow-[2px_2px_0px_#18181B] hover:bg-amber-300 disabled:opacity-60 cursor-pointer"
+                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-[#00529B] px-4 text-xs font-bold text-white transition hover:bg-[#003F7A] disabled:opacity-60 cursor-pointer"
               >
                 <RefreshCw
                   className={`h-3.5 w-3.5 ${checkingManual ? "animate-spin" : ""}`}
                   aria-hidden="true"
                 />
                 <span>
-                  {checkingManual ? "Memeriksa..." : "Coba Hubungkan Ulang"}
+                  {checkingManual ? "Memeriksa..." : "Cek & Muat Ulang"}
                 </span>
               </button>
 
@@ -275,7 +297,7 @@ export function DeployMaintenanceGuard() {
                 href={HO_WHATSAPP_WA_ME}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border-2 border-zinc-900 bg-[#128C7E] px-4 py-2.5 text-xs font-black text-white shadow-[2px_2px_0px_#18181B] hover:bg-[#075E54]"
+                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-[#128C7E] px-4 text-xs font-bold text-white transition hover:bg-[#0D7064]"
               >
                 <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Chat HO ({HO_WHATSAPP_DISPLAY})</span>
@@ -287,7 +309,7 @@ export function DeployMaintenanceGuard() {
 
       <footer className="mt-auto border-t border-zinc-200 bg-white/90 px-4 py-2 text-center text-[11px] font-semibold text-zinc-600">
         <span>
-          HO SAPA Monitoring • Punya saran atau masukan perbaikan website?{" "}
+          HO SAPA Monitoring • Ada saran perbaikan website?{" "}
         </span>
         <a
           href={HO_WHATSAPP_WA_ME}

@@ -1,4 +1,4 @@
-// Service Worker khusus fallback navigasi saat server Railway sedang restart / update.
+// Service Worker khusus fallback navigasi saat server Railway sedang restart / pembaruan sistem.
 // TIDAK menyimpan cache API, aset JS/CSS, atau data sensitif agar selalu fresh & aman.
 
 self.addEventListener("install", () => {
@@ -17,6 +17,10 @@ function buildMaintenanceHtml() {
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Website Sedang Dalam Pembaruan | HO SAPA</title>
   <style>
+    @property --arc-start { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+    @property --arc-end { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+    @property --maint-dash { syntax: "*"; inherits: false; initial-value: , maint-dash 2.4s ease-in-out infinite; }
+
     * { box-sizing: border-box; }
     body {
       margin: 0;
@@ -25,124 +29,286 @@ function buildMaintenanceHtml() {
       align-items: center;
       justify-content: center;
       padding: 20px;
-      background: #FFFDF5;
-      color: #18181B;
+      color: #0F172A;
+      background-color: #F8FAFC;
+      background-image:
+        radial-gradient(640px 360px at 15% 10%, rgba(0, 82, 155, 0.10), transparent 65%),
+        radial-gradient(560px 340px at 88% 90%, rgba(227, 30, 36, 0.08), transparent 65%),
+        radial-gradient(480px 300px at 80% 15%, rgba(255, 209, 0, 0.12), transparent 65%);
       font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
     }
     .card {
       width: 100%;
-      max-width: 480px;
-      background: #FFFFFF;
-      border: 2.5px solid #18181B;
-      border-radius: 20px;
-      box-shadow: 5px 5px 0 #18181B;
+      max-width: 440px;
+      background: rgba(255, 255, 255, 0.96);
+      border: 1px solid #E2E8F0;
+      border-radius: 24px;
+      box-shadow: 0 24px 60px -15px rgba(15, 23, 42, 0.14), 0 4px 16px -4px rgba(15, 23, 42, 0.06);
       overflow: hidden;
+      animation: card-enter 420ms cubic-bezier(0.16, 1, 0.3, 1);
     }
-    .stripe { display: flex; height: 6px; }
-    .stripe-red { width: 66.66%; background: #E31E24; }
-    .stripe-yellow { width: 33.34%; background: #FFD100; }
-    .head {
+    .accent-bar {
+      height: 4px;
+      width: 100%;
+      background: linear-gradient(90deg, #E31E24 0%, #00529B 55%, #FFD100 100%);
+    }
+    .content {
+      padding: 32px 26px 26px;
+      text-align: center;
+    }
+    .orb-wrap {
+      position: relative;
+      width: 84px;
+      height: 84px;
+      margin: 0 auto 20px;
+      display: grid;
+      place-items: center;
+    }
+    .orb-aura {
+      position: absolute;
+      inset: 4px;
+      border-radius: 999px;
+      background: radial-gradient(circle, rgba(0, 82, 155, 0.16) 0%, rgba(0, 82, 155, 0) 70%);
+      animation: aura-breathe 2.8s ease-in-out infinite;
+    }
+    .orb-core {
+      position: relative;
+      width: 56px;
+      height: 56px;
+      border-radius: 999px;
+      background: #FFFFFF;
+      border: 1px solid #E2E8F0;
+      box-shadow: 0 8px 20px -6px rgba(0, 82, 155, 0.25);
+      display: grid;
+      place-items: center;
+      z-index: 2;
+    }
+    .orb-core svg {
+      width: 24px;
+      height: 24px;
+      color: #00529B;
+      animation: gentle-float 3s ease-in-out infinite;
+    }
+    progress.maint-ring:indeterminate {
+      position: absolute;
+      inset: 0;
+      width: 84px;
+      height: 84px;
+      border-radius: 50%;
+      appearance: none;
+      --_from: calc(90deg + var(--arc-start, 0deg));
+      --_to: calc(90deg + var(--arc-end, 158deg));
+      --thickness: 4px;
+      background: conic-gradient(from var(--_from), #00529B calc(var(--_to) - var(--_from)), transparent 0) #E2E8F0;
+      animation: ring-spin 1.4s linear infinite var(--maint-dash, );
+    }
+    @supports (background-clip: border-area) {
+      progress.maint-ring:indeterminate {
+        background-clip: border-area;
+        border: var(--thickness) solid transparent;
+        background-origin: border-box;
+      }
+    }
+    @supports not (background-clip: border-area) {
+      progress.maint-ring:indeterminate {
+        mask-image: radial-gradient(farthest-side, transparent calc(100% - var(--thickness)), #000 calc(100% - var(--thickness)));
+        border: 0;
+      }
+    }
+    progress.maint-ring:indeterminate::-webkit-progress-bar,
+    progress.maint-ring:indeterminate::-webkit-progress-value,
+    progress.maint-ring:indeterminate::-moz-progress-bar {
+      display: none;
+      background: none;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: #EFF6FF;
+      border: 1px solid #BFDBFE;
+      color: #00529B;
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+    .pill-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
       background: #00529B;
-      color: #FFFFFF;
-      padding: 18px 20px;
-      border-bottom: 2px solid #18181B;
-    }
-    .badge {
-      display: inline-block;
-      background: #FFD100;
-      color: #18181B;
-      font-size: 11px;
-      font-weight: 900;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      padding: 3px 9px;
-      border-radius: 8px;
-      border: 1.5px solid #18181B;
+      animation: dot-pulse 1.8s ease-in-out infinite;
     }
     h1 {
-      margin: 10px 0 0;
+      margin: 14px 0 8px;
       font-size: 20px;
-      font-weight: 900;
-      line-height: 1.25;
-    }
-    .body { padding: 18px 20px 20px; font-size: 14px; line-height: 1.55; }
-    .status-box {
-      background: #FFFBEB;
-      border: 1.5px solid #F59E0B;
-      border-radius: 12px;
-      padding: 12px 14px;
-      margin-bottom: 14px;
-      font-weight: 700;
-      color: #78350F;
-    }
-    .status-meta {
-      margin-top: 6px;
-      font-size: 12px;
       font-weight: 800;
-      color: #00529B;
+      letter-spacing: -0.02em;
+      line-height: 1.3;
+      color: #0F172A;
     }
-    .contact-box {
-      background: #ECFDF5;
-      border: 1.5px solid #10B981;
-      border-radius: 12px;
+    .subtitle {
+      margin: 0 auto 18px;
+      max-width: 34ch;
+      font-size: 13.5px;
+      line-height: 1.6;
+      color: #475569;
+    }
+    .progress-track {
+      position: relative;
+      height: 4px;
+      width: 100%;
+      border-radius: 999px;
+      background: #F1F5F9;
+      overflow: hidden;
+      margin-bottom: 10px;
+    }
+    .progress-sweep {
+      position: absolute;
+      inset: 0 auto 0 0;
+      width: 42%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #00529B, #38BDF8, #00529B);
+      animation: sweep-slide 1.7s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+    }
+    .poll-text {
+      margin: 0 0 20px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #64748B;
+    }
+    .feedback-box {
+      border-radius: 14px;
+      border: 1px solid #E2E8F0;
+      background: #F8FAFC;
       padding: 12px 14px;
-      margin-bottom: 16px;
-      font-size: 13px;
-      color: #064E3B;
+      margin-bottom: 18px;
+      font-size: 12.5px;
+      line-height: 1.5;
+      color: #334155;
     }
-    .contact-num {
-      display: inline-block;
-      margin-top: 4px;
+    .feedback-box strong {
+      color: #0F172A;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-weight: 900;
-      font-size: 14px;
-      color: #047857;
+      font-size: 13px;
     }
     .actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 9px;
+    }
+    @media (min-width: 420px) {
+      .actions { grid-template-columns: 1fr 1fr; }
     }
     .btn {
-      flex: 1 1 180px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      padding: 11px 14px;
+      gap: 7px;
+      height: 42px;
+      padding: 0 14px;
       border-radius: 12px;
-      border: 2px solid #18181B;
-      font-size: 13px;
-      font-weight: 900;
+      border: 1px solid transparent;
+      font-size: 12.5px;
+      font-weight: 700;
       text-decoration: none;
       cursor: pointer;
+      transition: background-color 150ms ease, transform 150ms ease;
     }
-    .btn-primary { background: #FFD100; color: #18181B; }
-    .btn-wa { background: #128C7E; color: #FFFFFF; }
+    .btn:active { transform: scale(0.98); }
+    .btn-primary {
+      background: #00529B;
+      color: #FFFFFF;
+    }
+    .btn-primary:hover { background: #003F7A; }
+    .btn-wa {
+      background: #128C7E;
+      color: #FFFFFF;
+    }
+    .btn-wa:hover { background: #0D7064; }
+
+    @keyframes card-enter {
+      from { opacity: 0; transform: translateY(10px) scale(0.985); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    @keyframes aura-breathe {
+      0%, 100% { transform: scale(0.95); opacity: 0.7; }
+      50% { transform: scale(1.12); opacity: 1; }
+    }
+    @keyframes gentle-float {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-2.5px); }
+    }
+    @keyframes dot-pulse {
+      0%, 100% { transform: scale(0.9); opacity: 0.55; }
+      50% { transform: scale(1.25); opacity: 1; }
+    }
+    @keyframes sweep-slide {
+      0% { transform: translateX(-110%); }
+      100% { transform: translateX(260%); }
+    }
+    @keyframes ring-spin {
+      to { rotate: 1turn; }
+    }
+    @keyframes maint-dash {
+      from { --arc-start: 0deg; --arc-end: 8deg; }
+      50% { --arc-start: 100deg; --arc-end: 345deg; }
+      to { --arc-start: 360deg; --arc-end: 368deg; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .card, .orb-aura, .orb-core svg, .pill-dot, .progress-sweep { animation: none; }
+      progress.maint-ring:indeterminate {
+        animation-duration: 6s;
+        --maint-dash: ;
+        --arc-end: 158deg;
+      }
+    }
   </style>
 </head>
 <body>
   <main class="card">
-    <div class="stripe"><div class="stripe-red"></div><div class="stripe-yellow"></div></div>
-    <header class="head">
-      <span class="badge">Pembaruan Sistem Berjalan</span>
-      <h1>Website Sedang Dalam Pembaruan</h1>
-    </header>
-    <div class="body">
-      <div class="status-box">
-        <div>Server sedang diperbarui untuk peningkatan performa &amp; fitur terbaru. <strong>Mohon tunggu sekitar 1 menit.</strong></div>
-        <div class="status-meta" id="poll-status">Menghubungkan ulang otomatis dalam <span id="countdown">60</span> detik...</div>
+    <div class="accent-bar"></div>
+    <div class="content">
+      <div class="orb-wrap">
+        <div class="orb-aura"></div>
+        <progress aria-label="Menghubungkan ulang ke server" class="maint-ring"></progress>
+        <div class="orb-core" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+            <path d="M3 3v5h5" />
+            <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+            <path d="M16 16h5v5" />
+          </svg>
+        </div>
       </div>
 
-      <div class="contact-box">
-        <div>Jika ada kendala mendesak atau saran perbaikan website, silakan chat tim HO:</div>
-        <div class="contact-num">+62 821-3021-9577</div>
+      <span class="pill">
+        <span class="pill-dot" aria-hidden="true"></span>
+        <span>Pembaruan Sistem Berjalan</span>
+      </span>
+
+      <h1>Website Sedang Dalam Pembaruan</h1>
+      <p class="subtitle">
+        Mohon tunggu sebentar, kami sedang menyiapkan pembaruan sistem untuk kenyamanan Anda. Halaman ini akan terhubung kembali secara otomatis.
+      </p>
+
+      <div class="progress-track" aria-hidden="true">
+        <div class="progress-sweep"></div>
+      </div>
+      <p class="poll-text" id="poll-status">Menghubungkan kembali secara otomatis...</p>
+
+      <div class="feedback-box">
+        Ada saran untuk perbaikan website atau kendala? Hubungi tim HO melalui WhatsApp <strong>+62 821-3021-9577</strong>
       </div>
 
       <div class="actions">
-        <button type="button" class="btn btn-primary" onclick="checkNow()">Muat Ulang Sekarang</button>
+        <button type="button" class="btn btn-primary" onclick="checkNow(true)">Cek &amp; Muat Ulang</button>
         <a
           class="btn btn-wa"
-          href="https://wa.me/6282130219577?text=Halo%20Tim%20HO%20SAPA%2C%20saya%20ingin%20memberikan%20saran%2Fkendala%20perbaikan%20website%20HO%20SAPA%3A%20"
+          href="https://wa.me/6282130219577?text=Halo%20Tim%20HO%20SAPA%2C%20saya%20ingin%20menyampaikan%20saran%2Fkendala%20perbaikan%20website%20HO%20SAPA%3A%20"
           target="_blank"
           rel="noopener noreferrer"
         >Chat HO (+62 821-3021-9577)</a>
@@ -150,31 +316,27 @@ function buildMaintenanceHtml() {
     </div>
   </main>
   <script>
-    var secs = 60;
     var statusEl = document.getElementById("poll-status");
-    function checkNow() {
-      if (statusEl) statusEl.textContent = "Memeriksa status server...";
+    function checkNow(manual) {
+      if (manual && statusEl) {
+        statusEl.textContent = "Memeriksa koneksi ke server...";
+      }
       fetch("/api/health?_t=" + Date.now(), { cache: "no-store" })
         .then(function (r) {
           if (r && r.ok) {
-            if (statusEl) statusEl.textContent = "Server aktif kembali! Membuka halaman...";
+            if (statusEl) statusEl.textContent = "Terhubung kembali! Membuka halaman...";
             window.location.reload();
           } else if (statusEl) {
-            statusEl.innerHTML = 'Server masih dalam pembaruan. Coba lagi otomatis (<span id="countdown">' + secs + '</span>s)...';
+            statusEl.textContent = "Pembaruan masih berlangsung, mohon tunggu sebentar...";
           }
         })
         .catch(function () {
           if (statusEl) {
-            statusEl.innerHTML = 'Server masih memuat ulang. Tunggu ±1 menit (<span id="countdown">' + secs + '</span>s)...';
+            statusEl.textContent = "Pembaruan masih berlangsung, mohon tunggu sebentar...";
           }
         });
     }
-    setInterval(function () {
-      secs = secs > 1 ? secs - 1 : 60;
-      var el = document.getElementById("countdown");
-      if (el) el.textContent = String(secs);
-    }, 1000);
-    setInterval(checkNow, 4000);
+    setInterval(function () { checkNow(false); }, 3500);
   </script>
 </body>
 </html>`;
@@ -201,7 +363,7 @@ self.addEventListener("fetch", (event) => {
             headers: {
               "Content-Type": "text/html; charset=utf-8",
               "Cache-Control": "no-store",
-              "Retry-After": "15",
+              "Retry-After": "10",
             },
           });
         }
@@ -213,7 +375,7 @@ self.addEventListener("fetch", (event) => {
           headers: {
             "Content-Type": "text/html; charset=utf-8",
             "Cache-Control": "no-store",
-            "Retry-After": "15",
+            "Retry-After": "10",
           },
         });
       }
