@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { AlertBanner } from "@/components/ui/alert-banner";
 import { AnalyticsSimpleSummary } from "@/components/admin/analytics-simple-summary";
+import { DriveArchivePanel } from "@/components/admin/drive-archive-panel";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { InfoPopup } from "@/components/ui/info-popup";
@@ -667,6 +668,9 @@ export function CleanupTab() {
     <div className="space-y-5">
       {/* Bagian 0: Ringkasan Simpel Analytics & Laporan + Akses ke /analytics */}
       <AnalyticsSimpleSummary />
+
+      {/* Bagian 0B: Pusat Data Google Drive (`Pusat_Data_Monitoring`) & Saklar Auto-Purge */}
+      <DriveArchivePanel />
 
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
         <span className="text-xs font-bold text-zinc-600">

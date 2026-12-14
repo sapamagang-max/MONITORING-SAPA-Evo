@@ -14,6 +14,8 @@ export interface AnalyticsOverviewMeta {
   prevDateFrom: string;
   prevDateTo: string;
   servedFromRam: boolean;
+  driveArchivedDaysUsed?: number;
+  archiveNotice?: string | null;
   availableMinDate: string | null;
   availableMaxDate: string | null;
   facets: AnalyticsFacets;
@@ -385,7 +387,93 @@ export interface AnalyticsDrilldownResponse {
   pageSize: number;
   truncated: boolean;
   servedFromRam: boolean;
+  driveArchivedDaysUsed?: number;
+  archiveNotice?: string | null;
   rows: AnalyticsDrilldownRow[];
+}
+
+export interface FriendlyArchiveDiagnostic {
+  code: string;
+  title: string;
+  reason: string;
+  solution: string;
+  technical: string;
+}
+
+export interface DriveArchiveIndexItem {
+  id: number;
+  archiveScope:
+    | "DAILY"
+    | "REGION_DAILY"
+    | "REGION_MONTHLY"
+    | "REGION_YEARLY"
+    | "NATIONAL_MONTHLY"
+    | "NATIONAL_YEARLY"
+    | string;
+  periodKey: string;
+  region: string;
+  tanggal: string | null;
+  rowCount: number;
+  uniqueShipments: number;
+  uploadLogCount: number;
+  tempadLogCount: number;
+  driveFolderId: string | null;
+  excelFileId: string | null;
+  excelFileName: string | null;
+  excelWebLink: string | null;
+  excelSizeBytes: number;
+  auditExcelFileId: string | null;
+  auditExcelWebLink: string | null;
+  machineJsonlFileId: string | null;
+  machineSummaryFileId: string | null;
+  machineSizeBytes: number;
+  status: "PENDING" | "UPLOADED" | "VERIFIED" | "FAILED" | string;
+  verifiedAt: string | null;
+  purgedFromDbAt: string | null;
+  lastError: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DriveArchiveSettings {
+  id: number;
+  rootFolderName: string;
+  autoBackupEnabled: boolean;
+  autoPurgeOldestEnabled: boolean;
+  retentionDays: number;
+  maxPurgeDaysPerRun: number;
+  backupHourWib: number;
+  lastBackupRunAt: string | null;
+  lastPurgeRunAt: string | null;
+  lastRunStatus: string | null;
+  lastRunSummary: string | null;
+  updatedBy: string | null;
+  updatedAt: string;
+}
+
+export interface AnalyticsArchivesResponse {
+  ok: boolean;
+  driveReady: boolean;
+  settings: DriveArchiveSettings;
+  lastDiagnostic?: FriendlyArchiveDiagnostic | null;
+  summary: {
+    totalDailyArchives: number;
+    totalVerifiedDays: number;
+    totalFailedDays?: number;
+    totalPurgedDays: number;
+    totalArchivedRows: number;
+    totalExcelBytes: number;
+    totalMachineBytes: number;
+    cutoffDate: string;
+    readyToPurgeCount: number;
+    oldestReadyDate: string | null;
+  };
+  dailyArchives: DriveArchiveIndexItem[];
+  regionDailyArchives: DriveArchiveIndexItem[];
+  regionMonthlyArchives: DriveArchiveIndexItem[];
+  regionYearlyArchives: DriveArchiveIndexItem[];
+  nationalMonthlyArchives: DriveArchiveIndexItem[];
+  nationalYearlyArchives: DriveArchiveIndexItem[];
 }
 
 export interface AnalyticsGlobalFilters {

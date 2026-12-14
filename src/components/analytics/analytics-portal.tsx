@@ -10,6 +10,7 @@ import {
   FileSpreadsheet,
   Filter,
   Globe2,
+  HardDrive,
   Loader2,
   Maximize2,
   Minimize2,
@@ -21,6 +22,7 @@ import {
 } from "lucide-react";
 import { useHoAuth } from "@/components/layout/ho-app-shell";
 import { TabDataExplorer } from "@/components/analytics/tab-data-explorer";
+import { TabDriveArchive } from "@/components/analytics/tab-drive-archive";
 import { TabGroupingSla } from "@/components/analytics/tab-grouping-sla";
 import { TabPicUploads } from "@/components/analytics/tab-pic-uploads";
 import { TabRegionalChannel } from "@/components/analytics/tab-regional-channel";
@@ -33,7 +35,12 @@ import type {
   PicUploadAnalyticsResponse,
 } from "@/types/analytics";
 
-type AnalyticsTabKey = "GROUPING" | "PIC_UPLOADS" | "REGIONAL" | "EXPLORER";
+type AnalyticsTabKey =
+  | "GROUPING"
+  | "PIC_UPLOADS"
+  | "REGIONAL"
+  | "EXPLORER"
+  | "DRIVE_ARCHIVE";
 
 type DatePresetKey =
   | "TODAY"
@@ -153,11 +160,19 @@ export function AnalyticsPortal() {
           cache: "no-store",
         });
         const json = (await res.json()) as AnalyticsOverviewResponse & {
-          error?: { message?: string };
+          error?: {
+            title?: string;
+            reason?: string;
+            action?: string;
+            message?: string;
+          };
         };
         if (!res.ok || !json.ok) {
+          const msg = [json.error?.title, json.error?.reason, json.error?.action]
+            .filter(Boolean)
+            .join(" — ");
           setErrorMsg(
-            json.error?.message || "Gagal memuat data Analytics & Laporan."
+            msg || json.error?.message || "Gagal memuat data Analytics & Laporan."
           );
           return;
         }
@@ -362,7 +377,16 @@ export function AnalyticsPortal() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 print:hidden">
-            {overview?.meta.servedFromRam ? (
+            {overview?.meta.driveArchivedDaysUsed &&
+            overview.meta.driveArchivedDaysUsed > 0 ? (
+              <span
+                title="Data historis di luar Supabase otomatis digabung dari arsip Google Drive"
+                className="hidden items-center gap-1.5 rounded-full border border-sky-400/35 bg-sky-400/15 px-2.5 py-1 text-[11px] font-semibold text-sky-100 lg:inline-flex"
+              >
+                <HardDrive className="h-3 w-3 text-sky-300" />
+                RAM + Drive ({overview.meta.driveArchivedDaysUsed}h)
+              </span>
+            ) : overview?.meta.servedFromRam ? (
               <span
                 title="Dihitung 100% dari RAM Server tanpa membebani kuota Egress database"
                 className="hidden items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-400/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 lg:inline-flex"
@@ -690,6 +714,11 @@ export function AnalyticsPortal() {
                   label: "4. Penarikan Data & Rincian",
                   icon: Database,
                 },
+                {
+                  id: "DRIVE_ARCHIVE",
+                  label: "5. Arsip Google Drive",
+                  icon: HardDrive,
+                },
               ] as const
             ).map((tab) => {
               const Icon = tab.icon;
@@ -717,8 +746,14 @@ export function AnalyticsPortal() {
       {/* Main Content Area */}
       <main className="mx-auto max-w-[1600px] px-4 py-6 sm:px-6 lg:px-8">
         {errorMsg ? (
-          <div className="rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 text-sm font-medium text-rose-800">
+          <div className="mb-4 rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 text-sm font-medium text-rose-800">
             {errorMsg}
+          </div>
+        ) : null}
+
+        {overview?.meta.archiveNotice && activeTab !== "DRIVE_ARCHIVE" ? (
+          <div className="mb-4 rounded-2xl border border-sky-200 bg-sky-50/90 px-5 py-3 text-xs font-medium text-sky-900">
+            {overview.meta.archiveNotice}
           </div>
         ) : null}
 
@@ -768,6 +803,10 @@ export function AnalyticsPortal() {
               handleExportSummaryWorkbook(rows)
             }
           />
+        )}
+
+        {activeTab === "DRIVE_ARCHIVE" && (
+          <TabDriveArchive isSuperAdmin={user?.role === "super_admin"} />
         )}
 
         {/* Executive Footer */}
