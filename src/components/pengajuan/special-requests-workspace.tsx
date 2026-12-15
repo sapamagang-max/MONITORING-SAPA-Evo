@@ -21,6 +21,7 @@ import {
   LayoutList,
   Loader2,
   Maximize2,
+  MessageSquareShare,
   Minimize2,
   PackageCheck,
   Radio,
@@ -33,6 +34,11 @@ import {
   Truck,
   X,
 } from "lucide-react";
+import {
+  AcFeedbackBatchModal,
+  isSpecialRequestFeedbackReady,
+  isSpecialRequestNeedsAcAction,
+} from "@/components/pengajuan/ac-feedback-batch-modal";
 import {
   buildProofDownloadFilename,
   ProofPhotoCell,
@@ -271,6 +277,20 @@ export function SpecialRequestsWorkspace({
   const [inspectItemId, setInspectItemId] = useState<number | null>(null);
   const [previewProofItem, setPreviewProofItem] =
     useState<SpecialRequestItem | null>(null);
+  const [showFeedbackModal, setShowFeedbackModal] = useState(false);
+
+  const feedbackStats = useMemo(() => {
+    const acSet = new Set<string>();
+    let needsActionCount = 0;
+    for (const it of items) {
+      if (!isSpecialRequestFeedbackReady(it)) continue;
+      acSet.add(it.nama_ac!.trim().toUpperCase());
+      if (isSpecialRequestNeedsAcAction(it, workflowNodes)) {
+        needsActionCount += 1;
+      }
+    }
+    return { readyAcCount: acSet.size, needsActionCount };
+  }, [items, workflowNodes]);
   const [activeCell, setActiveCell] = useState<{
     rowId: number;
     colId: PengajuanColId;
@@ -764,6 +784,27 @@ export function SpecialRequestsWorkspace({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowFeedbackModal(true)}
+                className={`inline-flex h-9 items-center gap-1.5 rounded-xl border-2 border-zinc-900 px-3 text-xs font-black shadow-[2px_2px_0px_#18181B] transition cursor-pointer ${
+                  feedbackStats.needsActionCount > 0
+                    ? "bg-orange-500 text-white hover:bg-orange-600"
+                    : feedbackStats.readyAcCount > 0
+                      ? "bg-[#107C41] text-white hover:bg-[#0B5A30]"
+                      : "bg-white text-zinc-700 hover:bg-zinc-100"
+                }`}
+                title="Kirim rekap hasil proses PIC (termasuk POD Terkunci / Ditolak / Selesai) ke AC sekaligus via WhatsApp"
+              >
+                <MessageSquareShare className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Feedback WA ke AC</span>
+                {feedbackStats.readyAcCount > 0 && (
+                  <span className="rounded-md bg-black/20 px-1.5 py-0.5 text-[10.5px] font-black">
+                    {feedbackStats.readyAcCount} AC
+                  </span>
+                )}
+              </button>
+
               {user.role === "super_admin" && (
                 <Link
                   href="/admin/?tab=dropdowns"
@@ -1939,6 +1980,15 @@ export function SpecialRequestsWorkspace({
           </div>
         </div>
       )}
+      <AcFeedbackBatchModal
+        open={showFeedbackModal}
+        onClose={() => setShowFeedbackModal(false)}
+        items={items}
+        workflowNodes={workflowNodes}
+        tanggal={tanggal}
+        picName={user.nama}
+        onContactUpdated={() => void fetchData({ silent: true, fresh: true })}
+      />
     </main>
   );
 }

@@ -295,7 +295,9 @@ export interface SpecialRequestItem {
   nama_konsumen: string | null;
   sla: string | null;
   nama_ac: string | null;
+  no_ac?: string | null;
   nama_am: string | null;
+  no_am?: string | null;
   pic: string | null;
   status: string;
   grouping: string | null;
