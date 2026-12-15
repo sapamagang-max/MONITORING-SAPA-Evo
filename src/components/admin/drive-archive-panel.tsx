@@ -45,6 +45,7 @@ export function DriveArchivePanel() {
   const [savingSettings, setSavingSettings] = useState(false);
   const [runningBackup, setRunningBackup] = useState(false);
   const [runningPurge, setRunningPurge] = useState(false);
+  const [resettingStatus, setResettingStatus] = useState(false);
 
   const [manualDate, setManualDate] = useState<string>(() => yesterdayWibIso());
   const [rebuildRollup, setRebuildRollup] = useState<boolean>(true);
@@ -57,20 +58,23 @@ export function DriveArchivePanel() {
     actionHint?: string;
   } | null>(null);
 
-  const loadState = useCallback(async (): Promise<AnalyticsArchivesResponse | null> => {
-    setLoading(true);
-    try {
-      const res = await fetch("/api/analytics/archives", { cache: "no-store" });
-      const json = (await res.json()) as AnalyticsArchivesResponse;
-      if (res.ok && json.ok) {
-        setData(json);
-        return json;
+  const loadState = useCallback(
+    async (silent = false): Promise<AnalyticsArchivesResponse | null> => {
+      if (!silent) setLoading(true);
+      try {
+        const res = await fetch("/api/analytics/archives", { cache: "no-store" });
+        const json = (await res.json()) as AnalyticsArchivesResponse;
+        if (res.ok && json.ok) {
+          setData(json);
+          return json;
+        }
+        return null;
+      } finally {
+        if (!silent) setLoading(false);
       }
-      return null;
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    },
+    []
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -84,11 +88,11 @@ export function DriveArchivePanel() {
 
   const isBackgroundRunning = data?.settings.lastRunStatus === "RUNNING";
 
-  // Auto-poll setiap 2.5 detik saat proses backup latar belakang sedang RUNNING
+  // Auto-poll setiap 2.5 detik (silent) saat proses backup latar belakang sedang RUNNING
   useEffect(() => {
     if (!isBackgroundRunning) return;
     const timer = window.setInterval(() => {
-      void loadState().then((fresh) => {
+      void loadState(true).then((fresh) => {
         if (!fresh) return;
         const st = fresh.settings;
         if (st.lastRunStatus === "OK") {
@@ -112,6 +116,39 @@ export function DriveArchivePanel() {
     }, 2500);
     return () => window.clearInterval(timer);
   }, [isBackgroundRunning, loadState]);
+
+  async function handleResetStuckStatus() {
+    setResettingStatus(true);
+    setFeedback(null);
+    try {
+      const res = await fetch("/api/admin/archive/reset-status", {
+        method: "POST",
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        setFeedback({
+          tone: "warning",
+          title: json?.error?.title || "Status Belum Bisa Di-reset",
+          detail: json?.error?.reason || "Proses backup masih aktif berjalan di server.",
+          actionHint: json?.error?.action,
+        });
+      } else {
+        setFeedback({
+          tone: "info",
+          title: "Status Backup Berhasil Di-reset",
+          detail: json.message || "Anda dapat memulai ulang proses backup sekarang.",
+        });
+      }
+      await loadState(true);
+    } catch {
+      setFeedback({
+        tone: "error",
+        title: "Gagal Menghubungi Server",
+      });
+    } finally {
+      setResettingStatus(false);
+    }
+  }
 
   async function patchSettings(payload: {
     autoBackupEnabled?: boolean;
@@ -339,7 +376,24 @@ export function DriveArchivePanel() {
       </CardHeader>
 
       <CardContent className="space-y-4 pt-0">
-        {feedback ? (
+        {isBackgroundRunning && st?.lastRunSummary ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-[#00529B] bg-sky-50 px-3.5 py-2.5 text-xs text-sky-950">
+            <div className="flex items-center gap-2 font-bold">
+              <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#00529B]" />
+              <span>{st.lastRunSummary}</span>
+            </div>
+            <button
+              type="button"
+              disabled={resettingStatus}
+              onClick={() => void handleResetStuckStatus()}
+              className="rounded-lg border border-sky-300 bg-white px-2.5 py-1 text-[11px] font-bold text-sky-800 hover:bg-sky-100 disabled:opacity-50"
+            >
+              {resettingStatus ? "Memeriksa..." : "Cek / Reset Status"}
+            </button>
+          </div>
+        ) : null}
+
+        {feedback && !isBackgroundRunning ? (
           <AlertBanner
             variant={feedback.tone}
             title={feedback.title}
@@ -348,7 +402,7 @@ export function DriveArchivePanel() {
           />
         ) : null}
 
-        {!feedback && data?.lastDiagnostic ? (
+        {!feedback && !isBackgroundRunning && data?.lastDiagnostic ? (
           <AlertBanner
             variant="warning"
             title={`Diagnosa Otomatis: ${data.lastDiagnostic.title}`}
