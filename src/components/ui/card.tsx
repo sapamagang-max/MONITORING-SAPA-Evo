@@ -35,15 +35,6 @@ export function CardTitle({
   );
 }
 
-export function CardDescription({
-  className,
-  ...props
-}: React.HTMLAttributes<HTMLParagraphElement>) {
-  return (
-    <p className={cn("mt-1 text-sm text-zinc-600", className)} {...props} />
-  );
-}
-
 export function CardContent({
   className,
   ...props

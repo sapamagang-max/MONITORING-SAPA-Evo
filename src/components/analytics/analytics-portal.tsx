@@ -27,6 +27,7 @@ import { TabGroupingSla } from "@/components/analytics/tab-grouping-sla";
 import { TabPicUploads } from "@/components/analytics/tab-pic-uploads";
 import { TabRegionalChannel } from "@/components/analytics/tab-regional-channel";
 import { exportExecutiveWorkbook } from "@/lib/analytics-excel";
+import { getTodayDateWIB, shiftDateWIB } from "@/lib/utils";
 import type {
   AnalyticsDrilldownRow,
   AnalyticsGlobalFilters,
@@ -53,36 +54,24 @@ type DatePresetKey =
   | "ALL"
   | "CUSTOM";
 
-function todayWibIso(): string {
-  const now = new Date();
-  const wib = new Date(now.getTime() + 7 * 3600 * 1000);
-  return wib.toISOString().slice(0, 10);
-}
-
-function shiftIsoDate(iso: string, deltaDays: number): string {
-  const [y, m, d] = iso.split("-").map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
-  return dt.toISOString().slice(0, 10);
-}
-
 function computePresetDates(
   preset: Exclude<DatePresetKey, "CUSTOM">,
   minAvailableDate?: string | null
 ): { dateFrom: string; dateTo: string } {
-  const today = todayWibIso();
+  const today = getTodayDateWIB();
   const [y, m] = today.split("-").map(Number);
 
   switch (preset) {
     case "TODAY":
       return { dateFrom: today, dateTo: today };
     case "7D":
-      return { dateFrom: shiftIsoDate(today, -6), dateTo: today };
+      return { dateFrom: shiftDateWIB(today, -6), dateTo: today };
     case "14D":
-      return { dateFrom: shiftIsoDate(today, -13), dateTo: today };
+      return { dateFrom: shiftDateWIB(today, -13), dateTo: today };
     case "30D":
-      return { dateFrom: shiftIsoDate(today, -29), dateTo: today };
+      return { dateFrom: shiftDateWIB(today, -29), dateTo: today };
     case "90D":
-      return { dateFrom: shiftIsoDate(today, -89), dateTo: today };
+      return { dateFrom: shiftDateWIB(today, -89), dateTo: today };
     case "THIS_MONTH": {
       const start = `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-01`;
       return { dateFrom: start, dateTo: today };
@@ -98,7 +87,7 @@ function computePresetDates(
     }
     case "ALL":
       return {
-        dateFrom: minAvailableDate || shiftIsoDate(today, -364),
+        dateFrom: minAvailableDate || shiftDateWIB(today, -364),
         dateTo: today,
       };
   }

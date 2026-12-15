@@ -1,6 +1,8 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
 
+export const fmtInt = new Intl.NumberFormat("id-ID");
+
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
@@ -67,13 +69,6 @@ export function formatJamColon(jam: string | null | undefined): string {
     return `${match[1].padStart(2, "0")}:${match[2].padStart(2, "0")}`;
   }
   return normalized;
-}
-
-/**
- * Mengubah jam ke format sortable 24-jam "HH:MM" untuk membandingkan urutan kronologis.
- */
-export function normalizeJamSortKey(jam: string | null | undefined): string {
-  return formatJamColon(jam);
 }
 
 /**

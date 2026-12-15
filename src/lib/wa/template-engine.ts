@@ -620,63 +620,6 @@ function getOver12HoursCount(ctx: WaContextData): number {
   return count;
 }
 
-export function pickAutoTemplate(
-  templates: WaTemplateRecord[],
-  ctx: WaContextData
-): { template: WaTemplateRecord; reason: string } {
-  const pool =
-    templates.filter((t) => t.is_active).length > 0
-      ? templates.filter((t) => t.is_active)
-      : DEFAULT_LOCAL_TEMPLATES;
-
-  const over12 = getOver12HoursCount(ctx);
-
-  if (ctx.mode === "ticket") {
-    const match =
-      pool.find((t) => t.auto_rule === "default_ticket") ??
-      pool.find((t) => t.kategori === "ticket_detail") ??
-      pool[0];
-    return { template: match, reason: "Otomatis: Detail 1 Shipment" };
-  }
-
-  if (ctx.mode === "store") {
-    if (over12 > 0) {
-      const urgentStore =
-        pool.find((t) => t.auto_rule === "default_store") ??
-        pool.find((t) => t.auto_rule === "if_over_12h") ??
-        pool[0];
-      return {
-        template: urgentStore,
-        reason: `Otomatis: Fokus Toko (ada ${over12} lewat 12 Jam)`,
-      };
-    }
-    const match =
-      pool.find((t) => t.auto_rule === "default_store") ??
-      pool.find((t) => t.kategori === "store_followup") ??
-      pool[0];
-    return { template: match, reason: "Otomatis: Follow-Up Per Toko" };
-  }
-
-  // Mode AC
-  if (over12 > 0) {
-    const urgent =
-      pool.find((t) => t.auto_rule === "if_over_12h") ??
-      pool.find((t) => t.kategori === "ac_urgent");
-    if (urgent) {
-      return {
-        template: urgent,
-        reason: `Otomatis: Ada ${over12} pesanan > 12 Jam`,
-      };
-    }
-  }
-
-  const def =
-    pool.find((t) => t.auto_rule === "default_ac") ??
-    pool.find((t) => t.kategori === "ac_followup") ??
-    pool[0];
-  return { template: def, reason: "Otomatis: Standar Follow-Up AC" };
-}
-
 export function renderWaTemplate(
   templateText: string,
   ctx: WaContextData

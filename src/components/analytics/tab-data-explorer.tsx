@@ -11,6 +11,7 @@ import {
   Search,
 } from "lucide-react";
 import { exportDrilldownTableOnly } from "@/lib/analytics-excel";
+import { fmtInt } from "@/lib/utils";
 import type {
   AnalyticsDrilldownResponse,
   AnalyticsDrilldownRow,
@@ -25,8 +26,6 @@ interface TabDataExplorerProps {
   preset: DrilldownPresetFilter | null;
   onExportFullWorkbookWithDetails: (rows: AnalyticsDrilldownRow[]) => void;
 }
-
-const fmtInt = new Intl.NumberFormat("id-ID");
 
 function sourcePill(src: AnalyticsDrilldownRow["followupSource"]) {
   switch (src) {

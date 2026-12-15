@@ -15,6 +15,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { BiChartCard } from "@/components/analytics/bi-chart-card";
+import { fmtInt } from "@/lib/utils";
 import type {
   AnalyticsOverviewResponse,
   DrilldownPresetFilter,
@@ -24,8 +25,6 @@ interface TabGroupingSlaProps {
   data: AnalyticsOverviewResponse;
   onDrilldown: (preset: DrilldownPresetFilter) => void;
 }
-
-const fmtInt = new Intl.NumberFormat("id-ID");
 
 function DeltaBadge({
   value,

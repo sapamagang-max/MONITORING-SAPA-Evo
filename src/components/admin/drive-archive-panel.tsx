@@ -14,14 +14,8 @@ import {
 import { AlertBanner } from "@/components/ui/alert-banner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { fmtInt, getTodayDateWIB, shiftDateWIB } from "@/lib/utils";
 import type { AnalyticsArchivesResponse } from "@/types/analytics";
-
-const fmtInt = new Intl.NumberFormat("id-ID");
-
-function yesterdayWibIso(): string {
-  const now = new Date(Date.now() + 7 * 3600 * 1000 - 86400 * 1000);
-  return now.toISOString().slice(0, 10);
-}
 
 function formatWibDateTime(iso: string | null): string {
   if (!iso) return "Belum pernah berjalan";
@@ -47,7 +41,9 @@ export function DriveArchivePanel() {
   const [runningPurge, setRunningPurge] = useState(false);
   const [resettingStatus, setResettingStatus] = useState(false);
 
-  const [manualDate, setManualDate] = useState<string>(() => yesterdayWibIso());
+  const [manualDate, setManualDate] = useState<string>(() =>
+    shiftDateWIB(getTodayDateWIB(), -1)
+  );
   const [rebuildRollup, setRebuildRollup] = useState<boolean>(true);
   const [includeYearly, setIncludeYearly] = useState<boolean>(false);
 

@@ -12,14 +12,13 @@ import {
   UploadCloud,
 } from "lucide-react";
 import { BiChartCard } from "@/components/analytics/bi-chart-card";
+import { fmtInt } from "@/lib/utils";
 import type { PicUploadAnalyticsResponse } from "@/types/analytics";
 
 interface TabPicUploadsProps {
   data: PicUploadAnalyticsResponse | null;
   loading: boolean;
 }
-
-const fmtInt = new Intl.NumberFormat("id-ID");
 
 function ratingBadgeClass(rating: string): string {
   switch (rating) {

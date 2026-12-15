@@ -16,6 +16,7 @@ import {
   RefreshCw,
   ShieldCheck,
 } from "lucide-react";
+import { fmtInt } from "@/lib/utils";
 import type {
   AnalyticsArchivesResponse,
   DriveArchiveIndexItem,
@@ -24,8 +25,6 @@ import type {
 interface TabDriveArchiveProps {
   isSuperAdmin: boolean;
 }
-
-const fmtInt = new Intl.NumberFormat("id-ID");
 
 function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return "0 B";

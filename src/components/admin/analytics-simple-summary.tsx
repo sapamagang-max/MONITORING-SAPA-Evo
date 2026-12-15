@@ -15,18 +15,7 @@ import type {
   AnalyticsOverviewResponse,
   PicUploadAnalyticsResponse,
 } from "@/types/analytics";
-
-const fmtInt = new Intl.NumberFormat("id-ID");
-
-function todayWibIso(): string {
-  const wib = new Date(Date.now() + 7 * 3600 * 1000);
-  return wib.toISOString().slice(0, 10);
-}
-
-function shiftIsoDate(iso: string, deltaDays: number): string {
-  const [y, m, d] = iso.split("-").map(Number);
-  return new Date(Date.UTC(y, m - 1, d + deltaDays)).toISOString().slice(0, 10);
-}
+import { fmtInt, getTodayDateWIB, shiftDateWIB } from "@/lib/utils";
 
 export function AnalyticsSimpleSummary() {
   const [overview, setOverview] = useState<AnalyticsOverviewResponse | null>(
@@ -38,8 +27,8 @@ export function AnalyticsSimpleSummary() {
 
   useEffect(() => {
     let active = true;
-    const dateTo = todayWibIso();
-    const dateFrom = shiftIsoDate(dateTo, -6);
+    const dateTo = getTodayDateWIB();
+    const dateFrom = shiftDateWIB(dateTo, -6);
 
     Promise.all([
       fetch(
