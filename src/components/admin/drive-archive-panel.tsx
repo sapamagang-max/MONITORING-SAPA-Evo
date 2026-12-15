@@ -51,20 +51,22 @@ export function DriveArchivePanel() {
   const [includeYearly, setIncludeYearly] = useState<boolean>(false);
 
   const [feedback, setFeedback] = useState<{
-    tone: "success" | "error" | "warning";
+    tone: "success" | "error" | "warning" | "info";
     title: string;
     detail?: string;
     actionHint?: string;
   } | null>(null);
 
-  const loadState = useCallback(async () => {
+  const loadState = useCallback(async (): Promise<AnalyticsArchivesResponse | null> => {
     setLoading(true);
     try {
       const res = await fetch("/api/analytics/archives", { cache: "no-store" });
       const json = (await res.json()) as AnalyticsArchivesResponse;
       if (res.ok && json.ok) {
         setData(json);
+        return json;
       }
+      return null;
     } finally {
       setLoading(false);
     }
@@ -79,6 +81,37 @@ export function DriveArchivePanel() {
       cancelled = true;
     };
   }, [loadState]);
+
+  const isBackgroundRunning = data?.settings.lastRunStatus === "RUNNING";
+
+  // Auto-poll setiap 2.5 detik saat proses backup latar belakang sedang RUNNING
+  useEffect(() => {
+    if (!isBackgroundRunning) return;
+    const timer = window.setInterval(() => {
+      void loadState().then((fresh) => {
+        if (!fresh) return;
+        const st = fresh.settings;
+        if (st.lastRunStatus === "OK") {
+          setFeedback({
+            tone: "success",
+            title: "Backup ke Google Drive Berhasil!",
+            detail: st.lastRunSummary || "Data berhasil diarsipkan ke Pusat_Data_Monitoring.",
+          });
+        } else if (st.lastRunStatus === "ERROR") {
+          setFeedback({
+            tone: "error",
+            title: fresh.lastDiagnostic?.title || "Backup ke Google Drive Gagal",
+            detail:
+              fresh.lastDiagnostic?.reason ||
+              st.lastRunSummary ||
+              "Terjadi kendala saat mengunggah ke Google Drive.",
+            actionHint: fresh.lastDiagnostic?.solution,
+          });
+        }
+      });
+    }, 2500);
+    return () => window.clearInterval(timer);
+  }, [isBackgroundRunning, loadState]);
 
   async function patchSettings(payload: {
     autoBackupEnabled?: boolean;
@@ -143,35 +176,60 @@ export function DriveArchivePanel() {
           includeYearly,
         }),
       });
-      const json = await res.json();
-      if (!res.ok || !json.ok) {
+      const rawText = await res.text();
+      let json: Record<string, unknown> | null = null;
+      try {
+        json = JSON.parse(rawText) as Record<string, unknown>;
+      } catch {
+        json = null;
+      }
+
+      if (!res.ok || !json?.ok) {
+        const errObj = (json?.error as Record<string, string> | undefined) ?? undefined;
         setFeedback({
           tone: "error",
           title:
-            json?.error?.title ||
-            "Gagal Menjalankan Backup ke Google Drive",
+            errObj?.title || `Gagal Menjalankan Backup (HTTP ${res.status})`,
           detail:
-            json?.error?.reason ||
-            json?.error?.message ||
-            "Periksa koneksi dan izin folder Google Drive.",
-          actionHint: json?.error?.action,
+            errObj?.reason ||
+            errObj?.message ||
+            (json?.message as string | undefined) ||
+            rawText.slice(0, 220) ||
+            "Server tidak mengembalikan detail error.",
+          actionHint:
+            errObj?.action ||
+            "Periksa log backend atau status Google Drive di server.",
         });
         await loadState();
         return;
       }
-      setFeedback({
-        tone: "success",
-        title: "Backup ke Google Drive Berhasil!",
-        detail:
-          json.message ||
-          `Data ${manualDate} berhasil diarsipkan ke folder Pusat_Data_Monitoring.`,
-      });
+
+      if (json.started) {
+        setFeedback({
+          tone: "info",
+          title: "Sedang Mengarsipkan ke Google Drive...",
+          detail:
+            (json.message as string | undefined) ||
+            `Mengemas & mengunggah data ${manualDate} ke Pusat_Data_Monitoring (status otomatis ter-update tiap 2,5 detik).`,
+        });
+      } else {
+        setFeedback({
+          tone: "success",
+          title: "Backup ke Google Drive Berhasil!",
+          detail:
+            (json.message as string | undefined) ||
+            `Data ${manualDate} berhasil diarsipkan ke folder Pusat_Data_Monitoring.`,
+        });
+      }
       await loadState();
-    } catch {
+    } catch (err) {
       setFeedback({
         tone: "error",
         title: "Gagal Menghubungi Server",
-        detail: "Proses backup manual terputus.",
+        detail:
+          err instanceof Error
+            ? `Koneksi terputus: ${err.message}`
+            : "Proses backup manual terputus.",
       });
     } finally {
       setRunningBackup(false);
@@ -437,15 +495,24 @@ export function DriveArchivePanel() {
 
                   <Button
                     size="sm"
-                    disabled={runningBackup || !data.driveReady || !manualDate}
+                    disabled={
+                      runningBackup ||
+                      isBackgroundRunning ||
+                      !data.driveReady ||
+                      !manualDate
+                    }
                     onClick={() => void handleRunBackupNow()}
                   >
-                    {runningBackup ? (
+                    {runningBackup || isBackgroundRunning ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     ) : (
                       <CloudUpload className="h-3.5 w-3.5" />
                     )}
-                    <span>Arsipkan ke Drive</span>
+                    <span>
+                      {isBackgroundRunning
+                        ? "Sedang Mengarsipkan..."
+                        : "Arsipkan ke Drive"}
+                    </span>
                   </Button>
                 </div>
               </div>
