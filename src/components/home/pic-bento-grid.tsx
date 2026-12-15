@@ -7,6 +7,7 @@ import {
   BarChart3,
   CheckCircle2,
   Clock,
+  Flame,
   GitBranch,
   Inbox,
   Layers,
@@ -127,376 +128,409 @@ export function PicBentoGrid({
       </div>
 
       {/* BENTO GRID LAYOUT (#01 s/d #09) */}
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-6 lg:grid-cols-12">
-        {/* #01 — Ringkasan Antrean Saya */}
-        <div className="flex flex-col justify-between rounded-2xl border-2 border-zinc-900 bg-[#00529B] p-5 text-white shadow-[4px_4px_0px_#18181B] md:col-span-6 lg:col-span-5 lg:row-span-2">
-          <div className="space-y-4">
-            <BentoTag
-              number="01"
-              title="Ringkasan Antrean Saya"
-              tagBg="bg-[#FFD100] text-zinc-900"
-              titleColor="text-white"
-            />
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        {/* KOLOM KIRI (5/12): #01 Pengajuan AC/AM (Sorotan Utama) + #02 Ringkasan Antrean Saya (Kompak) */}
+        <div className="flex flex-col gap-4 lg:col-span-5">
+          {/* #01 — Pengajuan AC/AM Real-Time (Prioritas Utama + Efek Sorotan Api saat ada antrean) */}
+          {(() => {
+            const sr = summary.specialRequests ?? {
+              reqBatalPending: 0,
+              reqBatalDone: 0,
+              reqBatalTotal: 0,
+              tidakPodPending: 0,
+              tidakPodDone: 0,
+              tidakPodTotal: 0,
+              totalPending: 0,
+              totalAll: 0,
+            };
+            const hasPending = sr.totalPending > 0;
+            return (
+              <div
+                className={`relative flex flex-1 flex-col justify-between overflow-hidden rounded-2xl border-2 border-zinc-900 p-5 transition-all ${
+                  hasPending
+                    ? "bg-gradient-to-br from-[#FFF5F5] via-white to-[#FFFBEB] shadow-[4px_4px_0px_#E31E24] ring-2 ring-orange-400/50"
+                    : "bg-white shadow-[3px_3px_0px_#18181B]"
+                }`}
+              >
+                {hasPending ? (
+                  <div className="pointer-events-none absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-[#E31E24] via-orange-500 to-[#FFD100] animate-pulse" />
+                ) : null}
 
-            <div>
-              <p className="text-xs font-bold uppercase text-blue-100">
-                Pesanan Pending (Belum Selesai)
-              </p>
-              <div className="mt-1 flex items-baseline gap-3">
-                <span className="text-4xl font-black tracking-tight sm:text-5xl">
-                  {summary.myPendingTickets.toLocaleString("id-ID")}
-                </span>
-                <span className="text-sm font-bold text-blue-100">
-                  dari {summary.myTotalTickets.toLocaleString("id-ID")} pesanan
-                </span>
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <BentoTag
+                      number="01"
+                      title="Pengajuan AC/AM"
+                      tagBg={
+                        hasPending
+                          ? "bg-[#E31E24] text-white"
+                          : "bg-[#00529B] text-white"
+                      }
+                    />
+                    <div className="flex items-center gap-1.5">
+                      {hasPending ? (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-orange-500 bg-gradient-to-r from-[#E31E24] to-orange-500 px-2.5 py-0.5 text-[10px] font-black text-white shadow-xs animate-pulse">
+                          <Flame className="h-3 w-3 fill-[#FFD100] text-[#FFD100]" />
+                          SEGERA PROSES
+                        </span>
+                      ) : null}
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-700 bg-emerald-50 px-2 py-0.5 text-[10px] font-black text-emerald-800">
+                        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-600" />
+                        LIVE
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Angka Besar Utama: Jumlah Menunggu Proses -> Klik langsung filter Menunggu Proses */}
+                  <Link
+                    href="/pengajuan/?state=PENDING"
+                    prefetch={false}
+                    className={`group relative block overflow-hidden rounded-xl border-2 border-zinc-900 p-4 transition-transform hover:-translate-y-0.5 ${
+                      hasPending
+                        ? "bg-gradient-to-r from-[#FFE4E6] via-[#FFF1F2] to-[#FEF3C7] hover:from-[#FECDD3] hover:to-[#FDE68A]"
+                        : "bg-emerald-50/70 hover:bg-emerald-100/70"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wide ${
+                          hasPending ? "text-[#B91C1C]" : "text-emerald-900"
+                        }`}
+                      >
+                        {hasPending ? (
+                          <Flame className="h-3.5 w-3.5 animate-bounce text-orange-600" />
+                        ) : (
+                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" />
+                        )}
+                        Menunggu Proses PIC
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-[10px] font-black text-zinc-700 group-hover:text-zinc-950">
+                        <span>Proses Sekarang</span>
+                        <ArrowRight className="h-3 w-3" />
+                      </span>
+                    </div>
+                    <div className="mt-1.5 flex items-baseline gap-2.5">
+                      <p
+                        className={`text-4xl font-black leading-none tabular-nums sm:text-5xl ${
+                          hasPending
+                            ? "text-[#E31E24] drop-shadow-[0_1px_8px_rgba(227,30,36,0.28)]"
+                            : "text-emerald-700"
+                        }`}
+                      >
+                        {sr.totalPending.toLocaleString("id-ID")}
+                      </p>
+                      <p className="text-xs font-bold text-zinc-600">
+                        belum diproses{" "}
+                        <span className="text-zinc-400">
+                          (dari {sr.totalAll.toLocaleString("id-ID")} total)
+                        </span>
+                      </p>
+                    </div>
+                  </Link>
+
+                  {/* Rincian Cepat Menunggu Proses per Jenis */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <Link
+                      href="/pengajuan/?kind=REQ_BATAL&state=PENDING"
+                      prefetch={false}
+                      className="flex items-center justify-between gap-1 rounded-xl border border-red-200 bg-[#FFF5F5] px-3 py-2 text-xs transition hover:border-zinc-900 hover:bg-[#FFE4E6]"
+                    >
+                      <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase text-[#B91C1C]">
+                        <Ban className="h-3 w-3 shrink-0" />
+                        REQ BATAL
+                      </span>
+                      <span className="font-mono text-xs font-black text-[#E31E24]">
+                        {sr.reqBatalPending}
+                      </span>
+                    </Link>
+
+                    <Link
+                      href="/pengajuan/?kind=TIDAK_BISA_POD&state=PENDING"
+                      prefetch={false}
+                      className="flex items-center justify-between gap-1 rounded-xl border border-amber-200 bg-[#FFFBEB] px-3 py-2 text-xs transition hover:border-zinc-900 hover:bg-[#FEF3C7]"
+                    >
+                      <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase text-amber-900">
+                        <PackageCheck className="h-3 w-3 shrink-0" />
+                        Tdk POD
+                      </span>
+                      <span className="font-mono text-xs font-black text-amber-800">
+                        {sr.tidakPodPending}
+                      </span>
+                    </Link>
+                  </div>
+                </div>
+
+                <Link
+                  href="/pengajuan/?state=PENDING"
+                  prefetch={false}
+                  className={`mt-4 inline-flex h-10 items-center justify-between rounded-xl border-2 border-zinc-900 px-3.5 text-xs font-black transition-colors ${
+                    hasPending
+                      ? "bg-[#FFD100] text-zinc-900 shadow-[2px_2px_0px_#18181B] hover:bg-[#F2C600]"
+                      : "bg-[#FFF8D6] text-zinc-900 hover:bg-[#FFD100]"
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <Inbox className="h-3.5 w-3.5 text-[#00529B]" />
+                    Lihat Menunggu Proses ({sr.totalPending})
+                  </span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
               </div>
+            );
+          })()}
+
+          {/* #02 — Ringkasan Antrean Saya (Versi Ringkas & Sederhana di bawah #01) */}
+          <div className="flex flex-col justify-between rounded-2xl border-2 border-zinc-900 bg-[#00529B] p-4 text-white shadow-[3px_3px_0px_#18181B]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <BentoTag
+                number="02"
+                title="Ringkasan Antrean Saya"
+                tagBg="bg-[#FFD100] text-zinc-900"
+                titleColor="text-white"
+              />
+              <span className="rounded-full border border-white/25 bg-white/15 px-2.5 py-0.5 text-[11px] font-black text-[#FFD100]">
+                {completionPct}% selesai
+              </span>
             </div>
 
-            <div className="space-y-2 rounded-xl border-2 border-zinc-900 bg-white/15 p-3.5">
-              <div className="flex items-center justify-between text-xs font-bold">
-                <span>Progres Selesai Hari Ini</span>
-                <span>{completionPct}%</span>
-              </div>
-              <div className="h-2.5 w-full overflow-hidden rounded-full border border-zinc-900 bg-white/25">
-                <div
-                  className="h-full bg-[#FFD100]"
-                  style={{ width: `${completionPct}%` }}
-                />
-              </div>
-              <div className="flex justify-between text-xs font-bold text-blue-100">
-                <span className="inline-flex items-center gap-1">
-                  <CheckCircle2 className="h-3.5 w-3.5 text-[#FFD100]" />
-                  Selesai: {summary.myDoneTickets.toLocaleString("id-ID")}
-                </span>
-                <span>
-                  Pending: {summary.myPendingTickets.toLocaleString("id-ID")}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <Link
-            href={`/monitoring/?pic=${encodeURIComponent(summary.picName)}`}
-            prefetch={false}
-            className="mt-5 inline-flex h-10 items-center justify-center gap-2 rounded-xl border-2 border-zinc-900 bg-[#FFD100] px-4 text-sm font-black text-zinc-900 shadow-[2px_2px_0px_#18181B] transition-all hover:bg-[#F2C600] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none"
-          >
-            <span>Buka Monitoring Saya</span>
-            <ArrowRight className="h-4 w-4" />
-          </Link>
-        </div>
-
-        {/* #02 — Cabang yang Saya Pegang */}
-        <div className="flex flex-col justify-between rounded-2xl border-2 border-zinc-900 bg-white p-5 shadow-[3px_3px_0px_#18181B] md:col-span-3 lg:col-span-4">
-          <div className="space-y-3">
-            <BentoTag number="02" title="Cabang yang Saya Pegang" />
-            <div className="flex items-baseline justify-between">
+            <div className="mt-3 flex flex-wrap items-end justify-between gap-3">
               <div>
-                <span className="text-2xl font-black text-zinc-900">
-                  {summary.myBranches.length} Cabang
-                </span>
-                <span className="ml-2 text-xs font-bold text-zinc-500">
-                  ({summary.myTotalStores.toLocaleString("id-ID")} toko)
-                </span>
+                <p className="text-[10px] font-bold uppercase text-blue-100">
+                  Pesanan Pending (Belum Selesai)
+                </p>
+                <div className="mt-0.5 flex items-baseline gap-2">
+                  <span className="text-3xl font-black tracking-tight tabular-nums">
+                    {summary.myPendingTickets.toLocaleString("id-ID")}
+                  </span>
+                  <span className="text-xs font-bold text-blue-100">
+                    / {summary.myTotalTickets.toLocaleString("id-ID")} total •{" "}
+                    <span className="text-[#FFD100]">
+                      {summary.myDoneTickets.toLocaleString("id-ID")} selesai
+                    </span>
+                  </span>
+                </div>
               </div>
-              <MapPin className="h-5 w-5 text-[#E31E24]" />
-            </div>
-            {summary.myBranches.length > 0 ? (
-              <div className="flex flex-wrap gap-1.5">
-                {summary.myBranches.map((b) => (
-                  <Badge key={b.cabang} variant="neutral">
-                    {b.cabang}
-                    {b.totalToko > 0 ? ` (${b.totalToko})` : ""}
-                  </Badge>
-                ))}
-              </div>
-            ) : (
-              <p className="text-xs font-semibold text-zinc-500">
-                Belum ada cabang dipetakan.
-              </p>
-            )}
-          </div>
-        </div>
 
-        {/* #03 — Pesanan DS vs REG Saya */}
-        <div className="flex flex-col justify-between rounded-2xl border-2 border-zinc-900 bg-[#DBEAFE] p-5 shadow-[3px_3px_0px_#18181B] md:col-span-3 lg:col-span-3">
-          <BentoTag number="03" title="Pesanan DS vs REG Saya" />
-          <div className="mt-3 grid grid-cols-2 gap-2.5">
-            <div className="rounded-xl border-2 border-zinc-900 bg-white p-3">
-              <span className="text-[11px] font-black uppercase text-[#00529B]">
-                DS
-              </span>
-              <p className="mt-1 text-2xl font-black text-zinc-900">
-                {summary.myDsTickets.toLocaleString("id-ID")}
-              </p>
+              <Link
+                href={`/monitoring/?pic=${encodeURIComponent(summary.picName)}`}
+                prefetch={false}
+                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border-2 border-zinc-900 bg-[#FFD100] px-3.5 text-xs font-black text-zinc-900 shadow-[2px_2px_0px_#18181B] transition-all hover:bg-[#F2C600] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none"
+              >
+                <span>Buka Monitoring Saya</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
             </div>
-            <div className="rounded-xl border-2 border-zinc-900 bg-white p-3">
-              <span className="text-[11px] font-black uppercase text-[#E31E24]">
-                REG
-              </span>
-              <p className="mt-1 text-2xl font-black text-zinc-900">
-                {summary.myRegTickets.toLocaleString("id-ID")}
-              </p>
+
+            <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full border border-zinc-900 bg-white/20">
+              <div
+                className="h-full bg-[#FFD100] transition-all"
+                style={{ width: `${completionPct}%` }}
+              />
             </div>
           </div>
         </div>
 
-        {/* #04 — Data SLA Pesanan (7. > 12 Jam Paling Atas & Merah) */}
-        <div className="flex flex-col justify-between rounded-2xl border-2 border-zinc-900 bg-white p-5 shadow-[3px_3px_0px_#18181B] md:col-span-3 lg:col-span-4">
-          <div className="flex items-center justify-between gap-2">
-            <BentoTag number="04" title="Data SLA Pending" />
-            <span className="text-[11px] font-black text-zinc-500">
-              {summary.myPendingTickets.toLocaleString("id-ID")} pending
-            </span>
+        {/* KOLOM KANAN (7/12): #03 Cabang, #04 DS/REG, #05 SLA Pending, #06 Akses Cepat */}
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-6 lg:col-span-7 lg:grid-cols-7">
+          {/* #03 — Cabang yang Saya Pegang */}
+          <div className="flex flex-col justify-between rounded-2xl border-2 border-zinc-900 bg-white p-5 shadow-[3px_3px_0px_#18181B] md:col-span-3 lg:col-span-4">
+            <div className="space-y-3">
+              <BentoTag number="03" title="Cabang yang Saya Pegang" />
+              <div className="flex items-baseline justify-between">
+                <div>
+                  <span className="text-2xl font-black text-zinc-900">
+                    {summary.myBranches.length} Cabang
+                  </span>
+                  <span className="ml-2 text-xs font-bold text-zinc-500">
+                    ({summary.myTotalStores.toLocaleString("id-ID")} toko)
+                  </span>
+                </div>
+                <MapPin className="h-5 w-5 text-[#E31E24]" />
+              </div>
+              {summary.myBranches.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {summary.myBranches.map((b) => (
+                    <Badge key={b.cabang} variant="neutral">
+                      {b.cabang}
+                      {b.totalToko > 0 ? ` (${b.totalToko})` : ""}
+                    </Badge>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs font-semibold text-zinc-500">
+                  Belum ada cabang dipetakan.
+                </p>
+              )}
+            </div>
           </div>
 
-          <div className="mt-3 space-y-2">
-            {summary.mySlaBreakdown.map((item) => {
-              const isOver12 = item.sla.startsWith("7.");
-              const isOver6 = item.sla.startsWith("6.");
-              const isMid = item.sla.startsWith("5.") || item.sla.startsWith("4.");
-              const targetHref = `/monitoring/?pic=${encodeURIComponent(
-                summary.picName
-              )}&sla=${encodeURIComponent(item.sla)}`;
+          {/* #04 — Pesanan DS vs REG Saya */}
+          <div className="flex flex-col justify-between rounded-2xl border-2 border-zinc-900 bg-[#DBEAFE] p-5 shadow-[3px_3px_0px_#18181B] md:col-span-3 lg:col-span-3">
+            <BentoTag number="04" title="Pesanan DS vs REG Saya" />
+            <div className="mt-3 grid grid-cols-2 gap-2.5">
+              <div className="rounded-xl border-2 border-zinc-900 bg-white p-3">
+                <span className="text-[11px] font-black uppercase text-[#00529B]">
+                  DS
+                </span>
+                <p className="mt-1 text-2xl font-black text-zinc-900">
+                  {summary.myDsTickets.toLocaleString("id-ID")}
+                </p>
+              </div>
+              <div className="rounded-xl border-2 border-zinc-900 bg-white p-3">
+                <span className="text-[11px] font-black uppercase text-[#E31E24]">
+                  REG
+                </span>
+                <p className="mt-1 text-2xl font-black text-zinc-900">
+                  {summary.myRegTickets.toLocaleString("id-ID")}
+                </p>
+              </div>
+            </div>
+          </div>
 
-              if (isOver12) {
+          {/* #05 — Data SLA Pending (7. > 12 Jam Paling Atas & Merah) */}
+          <div className="flex flex-col justify-between rounded-2xl border-2 border-zinc-900 bg-white p-5 shadow-[3px_3px_0px_#18181B] md:col-span-3 lg:col-span-4">
+            <div className="flex items-center justify-between gap-2">
+              <BentoTag number="05" title="Data SLA Pending" />
+              <span className="text-[11px] font-black text-zinc-500">
+                {summary.myPendingTickets.toLocaleString("id-ID")} pending
+              </span>
+            </div>
+
+            <div className="mt-3 space-y-2">
+              {summary.mySlaBreakdown.map((item) => {
+                const isOver12 = item.sla.startsWith("7.");
+                const isOver6 = item.sla.startsWith("6.");
+                const isMid = item.sla.startsWith("5.") || item.sla.startsWith("4.");
+                const targetHref = `/monitoring/?pic=${encodeURIComponent(
+                  summary.picName
+                )}&sla=${encodeURIComponent(item.sla)}`;
+
+                if (isOver12) {
+                  return (
+                    <Link
+                      key={item.sla}
+                      href={targetHref}
+                      prefetch={false}
+                      className={`flex items-center justify-between rounded-xl border-2 border-zinc-900 px-3.5 py-2.5 transition-transform hover:-translate-y-0.5 ${
+                        item.pendingCount > 0
+                          ? "bg-[#E31E24] text-white shadow-[2px_2px_0px_#18181B]"
+                          : "bg-[#FFE4E6] text-[#9F1239]"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <AlertTriangle
+                          className={`h-4 w-4 shrink-0 ${
+                            item.pendingCount > 0 ? "text-[#FFD100]" : "text-[#E31E24]"
+                          }`}
+                        />
+                        <div>
+                          <p className="text-xs font-black leading-tight">
+                            {item.sla}
+                          </p>
+                          <p
+                            className={`text-[10px] font-bold ${
+                              item.pendingCount > 0 ? "text-red-100" : "text-[#9F1239]/80"
+                            }`}
+                          >
+                            {item.pendingCount > 0
+                              ? "Prioritas utama — segera selesaikan!"
+                              : "Aman, belum ada lewat 12 jam"}
+                          </p>
+                        </div>
+                      </div>
+                      <span
+                        className={`rounded-lg border-2 border-zinc-900 px-2.5 py-0.5 font-mono text-base font-black ${
+                          item.pendingCount > 0
+                            ? "bg-[#FFD100] text-zinc-900"
+                            : "bg-white text-[#9F1239]"
+                        }`}
+                      >
+                        {item.pendingCount.toLocaleString("id-ID")}
+                      </span>
+                    </Link>
+                  );
+                }
+
                 return (
                   <Link
                     key={item.sla}
                     href={targetHref}
                     prefetch={false}
-                    className={`flex items-center justify-between rounded-xl border-2 border-zinc-900 px-3.5 py-2.5 transition-transform hover:-translate-y-0.5 ${
-                      item.pendingCount > 0
-                        ? "bg-[#E31E24] text-white shadow-[2px_2px_0px_#18181B]"
-                        : "bg-[#FFE4E6] text-[#9F1239]"
-                    }`}
+                    className="flex items-center justify-between rounded-lg border border-zinc-200 bg-[#FFFDF5] px-3 py-1.5 text-xs transition-colors hover:border-zinc-900 hover:bg-[#FFF8D6]"
                   >
-                    <div className="flex items-center gap-2">
-                      <AlertTriangle
-                        className={`h-4 w-4 shrink-0 ${
-                          item.pendingCount > 0 ? "text-[#FFD100]" : "text-[#E31E24]"
-                        }`}
-                      />
-                      <div>
-                        <p className="text-xs font-black leading-tight">
-                          {item.sla}
-                        </p>
-                        <p
-                          className={`text-[10px] font-bold ${
-                            item.pendingCount > 0 ? "text-red-100" : "text-[#9F1239]/80"
-                          }`}
-                        >
-                          {item.pendingCount > 0
-                            ? "Prioritas utama — segera selesaikan!"
-                            : "Aman, belum ada lewat 12 jam"}
-                        </p>
-                      </div>
-                    </div>
+                    <span className="font-bold text-zinc-800">{item.sla}</span>
                     <span
-                      className={`rounded-lg border-2 border-zinc-900 px-2.5 py-0.5 font-mono text-base font-black ${
-                        item.pendingCount > 0
-                          ? "bg-[#FFD100] text-zinc-900"
-                          : "bg-white text-[#9F1239]"
+                      className={`min-w-[2.25rem] rounded-md border border-zinc-900 px-2 py-0.5 text-center font-mono text-xs font-black ${
+                        item.pendingCount === 0
+                          ? "bg-white text-zinc-400"
+                          : isOver6
+                          ? "bg-[#FED7AA] text-[#9A3412]"
+                          : isMid
+                          ? "bg-[#FEF3C7] text-amber-900"
+                          : "bg-[#DBEAFE] text-[#00529B]"
                       }`}
                     >
                       {item.pendingCount.toLocaleString("id-ID")}
                     </span>
                   </Link>
                 );
-              }
-
-              return (
-                <Link
-                  key={item.sla}
-                  href={targetHref}
-                  prefetch={false}
-                  className="flex items-center justify-between rounded-lg border border-zinc-200 bg-[#FFFDF5] px-3 py-1.5 text-xs transition-colors hover:border-zinc-900 hover:bg-[#FFF8D6]"
-                >
-                  <span className="font-bold text-zinc-800">{item.sla}</span>
-                  <span
-                    className={`min-w-[2.25rem] rounded-md border border-zinc-900 px-2 py-0.5 text-center font-mono text-xs font-black ${
-                      item.pendingCount === 0
-                        ? "bg-white text-zinc-400"
-                        : isOver6
-                        ? "bg-[#FED7AA] text-[#9A3412]"
-                        : isMid
-                        ? "bg-[#FEF3C7] text-amber-900"
-                        : "bg-[#DBEAFE] text-[#00529B]"
-                    }`}
-                  >
-                    {item.pendingCount.toLocaleString("id-ID")}
-                  </span>
-                </Link>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* #05 — Akses Cepat & Skala Nasional */}
-        <div className="flex flex-col justify-between rounded-2xl border-2 border-zinc-900 bg-[#FFD100] p-5 shadow-[3px_3px_0px_#18181B] md:col-span-3 lg:col-span-3">
-          <BentoTag
-            number="05"
-            title="Akses Cepat & Nasional"
-            tagBg="bg-white text-zinc-900"
-          />
-
-          <div className="mt-3 flex items-center justify-between rounded-xl border-2 border-zinc-900 bg-white px-3.5 py-2.5 text-xs font-bold">
-            <span className="flex items-center gap-1.5 text-zinc-700">
-              <Layers className="h-4 w-4 text-[#00529B]" />
-              Total Nasional
-            </span>
-            <span className="font-black text-zinc-900">
-              {summary.nationalPendingTickets.toLocaleString("id-ID")} pending /{" "}
-              {summary.nationalTotalTickets.toLocaleString("id-ID")}
-            </span>
+              })}
+            </div>
           </div>
 
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Link href="/monitoring/?pic=ALL" prefetch={false}>
-              <Button variant="outline" size="sm">
-                <Activity className="h-3.5 w-3.5" />
-                Semua Monitoring
-              </Button>
-            </Link>
-            <Link href="/upload/" prefetch={false}>
-              <Button variant="outline" size="sm">
-                <Upload className="h-3.5 w-3.5" />
-                Upload Data
-              </Button>
-            </Link>
-            <Link href="/upload/?tab=schedule" prefetch={false}>
-              <Button variant="outline" size="sm">
-                <Clock className="h-3.5 w-3.5" />
-                Jadwal Upload PIC
-              </Button>
-            </Link>
-            {userRole === "super_admin" ? (
-              <Link href="/admin/?tab=branches" prefetch={false}>
+          {/* #06 — Akses Cepat & Skala Nasional */}
+          <div className="flex flex-col justify-between rounded-2xl border-2 border-zinc-900 bg-[#FFD100] p-5 shadow-[3px_3px_0px_#18181B] md:col-span-3 lg:col-span-3">
+            <BentoTag
+              number="06"
+              title="Akses Cepat & Nasional"
+              tagBg="bg-white text-zinc-900"
+            />
+
+            <div className="mt-3 flex items-center justify-between rounded-xl border-2 border-zinc-900 bg-white px-3.5 py-2.5 text-xs font-bold">
+              <span className="flex items-center gap-1.5 text-zinc-700">
+                <Layers className="h-4 w-4 text-[#00529B]" />
+                Total Nasional
+              </span>
+              <span className="font-black text-zinc-900">
+                {summary.nationalPendingTickets.toLocaleString("id-ID")} pending /{" "}
+                {summary.nationalTotalTickets.toLocaleString("id-ID")}
+              </span>
+            </div>
+
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Link href="/monitoring/?pic=ALL" prefetch={false}>
                 <Button variant="outline" size="sm">
-                  <GitBranch className="h-3.5 w-3.5" />
-                  Pembagian Cabang
+                  <Activity className="h-3.5 w-3.5" />
+                  Semua Monitoring
                 </Button>
               </Link>
-            ) : null}
+              <Link href="/upload/" prefetch={false}>
+                <Button variant="outline" size="sm">
+                  <Upload className="h-3.5 w-3.5" />
+                  Upload Data
+                </Button>
+              </Link>
+              <Link href="/upload/?tab=schedule" prefetch={false}>
+                <Button variant="outline" size="sm">
+                  <Clock className="h-3.5 w-3.5" />
+                  Jadwal Upload PIC
+                </Button>
+              </Link>
+              {userRole === "super_admin" ? (
+                <Link href="/admin/?tab=branches" prefetch={false}>
+                  <Button variant="outline" size="sm">
+                    <GitBranch className="h-3.5 w-3.5" />
+                    Pembagian Cabang
+                  </Button>
+                </Link>
+              ) : null}
+            </div>
           </div>
         </div>
 
-        {/* #06 — Pengajuan AC/AM Real-Time (Angka Besar = Menunggu Proses) */}
-        {(() => {
-          const sr = summary.specialRequests ?? {
-            reqBatalPending: 0,
-            reqBatalDone: 0,
-            reqBatalTotal: 0,
-            tidakPodPending: 0,
-            tidakPodDone: 0,
-            tidakPodTotal: 0,
-            totalPending: 0,
-            totalAll: 0,
-          };
-          const hasPending = sr.totalPending > 0;
-          return (
-            <div className="flex min-h-[165px] flex-col justify-between rounded-2xl border-2 border-zinc-900 bg-white p-5 shadow-[3px_3px_0px_#18181B] md:col-span-3 lg:col-span-4">
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <BentoTag
-                    number="06"
-                    title="Pengajuan AC/AM"
-                    tagBg="bg-[#E31E24] text-white"
-                  />
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-700 bg-emerald-50 px-2 py-0.5 text-[10px] font-black text-emerald-800">
-                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-600" />
-                    LIVE
-                  </span>
-                </div>
-
-                {/* Angka Besar Utama: Jumlah Menunggu Proses -> Klik langsung filter Menunggu Proses */}
-                <Link
-                  href="/pengajuan/?state=PENDING"
-                  prefetch={false}
-                  className={`group block rounded-xl border-2 border-zinc-900 p-3.5 transition-transform hover:-translate-y-0.5 ${
-                    hasPending
-                      ? "bg-[#FFF5F5] hover:bg-[#FFE4E6]"
-                      : "bg-emerald-50/70 hover:bg-emerald-100/70"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span
-                      className={`text-[11px] font-black uppercase tracking-wide ${
-                        hasPending ? "text-[#B91C1C]" : "text-emerald-900"
-                      }`}
-                    >
-                      Menunggu Proses PIC
-                    </span>
-                    <span className="inline-flex items-center gap-1 text-[10px] font-black text-zinc-600 group-hover:text-zinc-950">
-                      <span>Proses</span>
-                      <ArrowRight className="h-3 w-3" />
-                    </span>
-                  </div>
-                  <div className="mt-1 flex items-baseline gap-2.5">
-                    <p
-                      className={`text-4xl font-black leading-none tabular-nums ${
-                        hasPending ? "text-[#E31E24]" : "text-emerald-700"
-                      }`}
-                    >
-                      {sr.totalPending.toLocaleString("id-ID")}
-                    </p>
-                    <p className="text-[11px] font-bold text-zinc-600">
-                      belum diproses{" "}
-                      <span className="text-zinc-400">
-                        (dari {sr.totalAll.toLocaleString("id-ID")} total)
-                      </span>
-                    </p>
-                  </div>
-                </Link>
-
-                {/* Rincian Cepat Menunggu Proses per Jenis */}
-                <div className="grid grid-cols-2 gap-2">
-                  <Link
-                    href="/pengajuan/?kind=REQ_BATAL&state=PENDING"
-                    prefetch={false}
-                    className="flex items-center justify-between gap-1 rounded-xl border border-red-200 bg-[#FFF5F5] px-2.5 py-2 text-xs transition hover:border-zinc-900 hover:bg-[#FFE4E6]"
-                  >
-                    <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase text-[#B91C1C]">
-                      <Ban className="h-3 w-3 shrink-0" />
-                      REQ BATAL
-                    </span>
-                    <span className="font-mono text-xs font-black text-[#E31E24]">
-                      {sr.reqBatalPending}
-                    </span>
-                  </Link>
-
-                  <Link
-                    href="/pengajuan/?kind=TIDAK_BISA_POD&state=PENDING"
-                    prefetch={false}
-                    className="flex items-center justify-between gap-1 rounded-xl border border-amber-200 bg-[#FFFBEB] px-2.5 py-2 text-xs transition hover:border-zinc-900 hover:bg-[#FEF3C7]"
-                  >
-                    <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase text-amber-900">
-                      <PackageCheck className="h-3 w-3 shrink-0" />
-                      Tdk POD
-                    </span>
-                    <span className="font-mono text-xs font-black text-amber-800">
-                      {sr.tidakPodPending}
-                    </span>
-                  </Link>
-                </div>
-              </div>
-
-              <Link
-                href="/pengajuan/?state=PENDING"
-                prefetch={false}
-                className="mt-3 inline-flex h-9 items-center justify-between rounded-xl border-2 border-zinc-900 bg-[#FFF8D6] px-3.5 text-xs font-black text-zinc-900 transition-colors hover:bg-[#FFD100]"
-              >
-                <span className="inline-flex items-center gap-1.5">
-                  <Inbox className="h-3.5 w-3.5 text-[#00529B]" />
-                  Lihat Menunggu Proses ({sr.totalPending})
-                </span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
-            </div>
-          );
-        })()}
-
+        {/* BARIS BAWAH: #07 Analytics & Laporan, #08 Slot Kosong C, #09 Slot Kosong D */}
         {/* #07 — Analytics & Laporan (Portal Executive BI) */}
-        <div className="flex min-h-[145px] flex-col justify-between rounded-2xl border-2 border-zinc-900 bg-gradient-to-br from-[#09192F] via-[#0D2546] to-[#00478F] p-5 text-white shadow-[4px_4px_0px_#18181B] md:col-span-3 lg:col-span-3">
+        <div className="flex min-h-[145px] flex-col justify-between rounded-2xl border-2 border-zinc-900 bg-gradient-to-br from-[#09192F] via-[#0D2546] to-[#00478F] p-5 text-white shadow-[4px_4px_0px_#18181B] lg:col-span-5">
           <div className="space-y-2.5">
             <BentoTag
               number="07"
@@ -524,7 +558,7 @@ export function PicBentoGrid({
         </div>
 
         {/* #08 — Slot Kosong C */}
-        <div className="flex min-h-[145px] flex-col justify-between rounded-2xl border-2 border-dashed border-zinc-900 bg-white/80 p-5 md:col-span-3 lg:col-span-2">
+        <div className="flex min-h-[145px] flex-col justify-between rounded-2xl border-2 border-dashed border-zinc-900 bg-white/80 p-5 lg:col-span-3">
           <BentoTag
             number="08"
             title="Slot Kosong C"
@@ -537,7 +571,7 @@ export function PicBentoGrid({
         </div>
 
         {/* #09 — Slot Kosong D */}
-        <div className="flex min-h-[145px] flex-col justify-between rounded-2xl border-2 border-dashed border-zinc-900 bg-white/80 p-5 md:col-span-3 lg:col-span-3">
+        <div className="flex min-h-[145px] flex-col justify-between rounded-2xl border-2 border-dashed border-zinc-900 bg-white/80 p-5 lg:col-span-4">
           <BentoTag
             number="09"
             title="Slot Kosong D"

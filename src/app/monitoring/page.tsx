@@ -125,12 +125,7 @@ function MonitoringPageContent() {
   const profileData = initPayload.profile;
   const initialViewMode = "shipment" as const;
   const initialPageSize = profileData?.preferensi?.default_page_size ?? 50;
-  const initialPic = initialQuery
-    ? "ALL"
-    : urlPic ||
-      (profileData?.preferensi?.auto_filter_my_pic === false
-        ? "ALL"
-        : user.nama);
+  const initialPic = initialQuery ? "ALL" : urlPic || user.nama;
 
   const initialData: InitialDashboardData = {
     tanggal: initPayload.tanggal,
