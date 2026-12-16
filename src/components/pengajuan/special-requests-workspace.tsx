@@ -109,7 +109,7 @@ const DEFAULT_COLUMNS: ColDef[] = [
   },
   { id: "bukti", label: "BUKTI", width: 102, minWidth: 90 },
   { id: "status", label: "STATUS MONITORING", width: 185, minWidth: 150 },
-  { id: "waktu", label: "WAKTU & DETAIL", width: 132, minWidth: 112 },
+  { id: "waktu", label: "WAKTU & DETAIL", width: 172, minWidth: 148 },
 ];
 
 const COL_MAP: Record<PengajuanColId, ColDef> = Object.fromEntries(
@@ -278,18 +278,45 @@ export function SpecialRequestsWorkspace({
   const [previewProofItem, setPreviewProofItem] =
     useState<SpecialRequestItem | null>(null);
   const [showFeedbackModal, setShowFeedbackModal] = useState(false);
+  const [feedbackTarget, setFeedbackTarget] = useState<{
+    key: string | null;
+    role: "AC" | "AM";
+  }>({ key: null, role: "AC" });
+
+  function openFeedbackModalForItem(item?: SpecialRequestItem) {
+    if (!item) {
+      setFeedbackTarget({ key: null, role: "AC" });
+      setShowFeedbackModal(true);
+      return;
+    }
+    const useAm =
+      (item.source_kind === "AM" && Boolean(item.nama_am?.trim())) ||
+      (!item.nama_ac?.trim() && Boolean(item.nama_am?.trim()));
+    if (useAm && item.nama_am?.trim()) {
+      setFeedbackTarget({ key: item.nama_am.trim(), role: "AM" });
+    } else if (item.nama_ac?.trim()) {
+      setFeedbackTarget({ key: item.nama_ac.trim(), role: "AC" });
+    } else {
+      setFeedbackTarget({ key: null, role: "AC" });
+    }
+    setShowFeedbackModal(true);
+  }
 
   const feedbackStats = useMemo(() => {
-    const acSet = new Set<string>();
+    const recipientSet = new Set<string>();
     let needsActionCount = 0;
     for (const it of items) {
       if (!isSpecialRequestFeedbackReady(it)) continue;
-      acSet.add(it.nama_ac!.trim().toUpperCase());
+      const key =
+        it.nama_ac?.trim().toUpperCase() ||
+        it.nama_am?.trim().toUpperCase() ||
+        "";
+      if (key) recipientSet.add(key);
       if (isSpecialRequestNeedsAcAction(it, workflowNodes)) {
         needsActionCount += 1;
       }
     }
-    return { readyAcCount: acSet.size, needsActionCount };
+    return { readyAcCount: recipientSet.size, needsActionCount };
   }, [items, workflowNodes]);
   const [activeCell, setActiveCell] = useState<{
     rowId: number;
@@ -786,7 +813,7 @@ export function SpecialRequestsWorkspace({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => setShowFeedbackModal(true)}
+                onClick={() => openFeedbackModalForItem()}
                 className={`inline-flex h-9 items-center gap-1.5 rounded-xl border-2 border-zinc-900 px-3 text-xs font-black shadow-[2px_2px_0px_#18181B] transition cursor-pointer ${
                   feedbackStats.needsActionCount > 0
                     ? "bg-orange-500 text-white hover:bg-orange-600"
@@ -794,13 +821,13 @@ export function SpecialRequestsWorkspace({
                       ? "bg-[#107C41] text-white hover:bg-[#0B5A30]"
                       : "bg-white text-zinc-700 hover:bg-zinc-100"
                 }`}
-                title="Kirim rekap hasil proses PIC (termasuk POD Terkunci / Ditolak / Selesai) ke AC sekaligus via WhatsApp"
+                title="Kirim balasan WA ke AC / AM (gabung banyak pesanan dalam 1 chat sederhana)"
               >
                 <MessageSquareShare className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Feedback WA ke AC</span>
+                <span>Chat Balik WA AC/AM</span>
                 {feedbackStats.readyAcCount > 0 && (
                   <span className="rounded-md bg-black/20 px-1.5 py-0.5 text-[10.5px] font-black">
-                    {feedbackStats.readyAcCount} AC
+                    {feedbackStats.readyAcCount}
                   </span>
                 )}
               </button>
@@ -1163,6 +1190,22 @@ export function SpecialRequestsWorkspace({
               </button>
             </div>
 
+            <button
+              type="button"
+              onClick={() => openFeedbackModalForItem()}
+              className={`inline-flex h-7 items-center gap-1 rounded-lg border border-zinc-900 px-2.5 text-[11px] font-black cursor-pointer ${
+                feedbackStats.needsActionCount > 0
+                  ? "bg-orange-500 text-white hover:bg-orange-600"
+                  : feedbackStats.readyAcCount > 0
+                    ? "bg-[#107C41] text-white hover:bg-[#0B5A30]"
+                    : "bg-white text-zinc-800 hover:bg-[#FFF8D6]"
+              }`}
+              title="Kirim balasan WA ke AC / AM"
+            >
+              <MessageSquareShare className="h-3 w-3" aria-hidden="true" />
+              <span>Balas WA ({feedbackStats.readyAcCount})</span>
+            </button>
+
             <Link
               href="/monitoring/"
               prefetch={false}
@@ -1254,6 +1297,7 @@ export function SpecialRequestsWorkspace({
             onKendalaChange={handleKendalaChange}
             onFlushKendalaSave={flushKendalaSave}
             onOpenPreviewProof={(it) => setPreviewProofItem(it)}
+            onOpenReplyWa={(it) => openFeedbackModalForItem(it)}
             isFullMode={isFullMode}
           />
         ) : (
@@ -1738,35 +1782,55 @@ export function SpecialRequestsWorkspace({
                             break;
                           }
 
-                          case "waktu":
+                          case "waktu": {
+                            const canReplyWa =
+                              item.status.trim().toLowerCase() !== "belum" &&
+                              Boolean(item.nama_ac?.trim() || item.nama_am?.trim());
                             content = (
                               <div className="flex items-center justify-between gap-1 px-1.5 py-0.5">
                                 <span
                                   title={`${item.tanggal} • ${formatTimeWib(
                                     item.updated_at
                                   )} WIB`}
-                                  className="whitespace-nowrap font-mono text-[11px] font-bold text-zinc-500"
+                                  className="whitespace-nowrap font-mono text-[10.5px] font-bold text-zinc-500"
                                 >
                                   {formatShortTimeWib(item.updated_at)}
                                 </span>
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setInspectItemId(item.id);
-                                  }}
-                                  title="Lihat Detail Order (AC/AM, PIC HO, Aksi Flow Node, Fokus Data)"
-                                  className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-zinc-300 bg-white px-2 text-[10.5px] font-extrabold text-[#00529B] transition hover:border-[#00529B] hover:bg-blue-50 cursor-pointer"
-                                >
-                                  <Eye
-                                    className="h-3 w-3"
-                                    aria-hidden="true"
-                                  />
-                                  <span>Detail</span>
-                                </button>
+                                <div className="flex shrink-0 items-center gap-1">
+                                  {canReplyWa && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        openFeedbackModalForItem(item);
+                                      }}
+                                      title="Balas WA ke AC/AM (gabung banyak order)"
+                                      className="inline-flex h-6 items-center gap-0.5 rounded-md border border-emerald-700 bg-emerald-50 px-1.5 text-[10px] font-black text-emerald-900 hover:bg-emerald-100 cursor-pointer"
+                                    >
+                                      <MessageSquareShare className="h-2.5 w-2.5" />
+                                      <span>WA</span>
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setInspectItemId(item.id);
+                                    }}
+                                    title="Lihat Detail Order (AC/AM, PIC HO, Aksi Flow Node, Fokus Data)"
+                                    className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-zinc-300 bg-white px-2 text-[10.5px] font-extrabold text-[#00529B] transition hover:border-[#00529B] hover:bg-blue-50 cursor-pointer"
+                                  >
+                                    <Eye
+                                      className="h-3 w-3"
+                                      aria-hidden="true"
+                                    />
+                                    <span>Detail</span>
+                                  </button>
+                                </div>
                               </div>
                             );
                             break;
+                          }
                         }
 
                         return (
@@ -1841,6 +1905,10 @@ export function SpecialRequestsWorkspace({
                 onKendalaChange={handleKendalaChange}
                 onFlushKendalaSave={flushKendalaSave}
                 onOpenPreviewProof={(it) => setPreviewProofItem(it)}
+                onOpenReplyWa={(it) => {
+                  setInspectItemId(null);
+                  openFeedbackModalForItem(it);
+                }}
               />
             </div>
           </div>
@@ -1987,6 +2055,8 @@ export function SpecialRequestsWorkspace({
         workflowNodes={workflowNodes}
         tanggal={tanggal}
         picName={user.nama}
+        initialRecipientKey={feedbackTarget.key}
+        initialRecipientRole={feedbackTarget.role}
         onContactUpdated={() => void fetchData({ silent: true, fresh: true })}
       />
     </main>

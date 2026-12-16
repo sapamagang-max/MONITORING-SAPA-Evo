@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import {
   AlertTriangle,
+  BarChart3,
   Calendar,
   CheckCircle2,
   Clock,
@@ -20,6 +21,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { InfoPopup } from "@/components/ui/info-popup";
+import { UploadRecap7dPanel } from "@/components/upload/upload-recap-7d-panel";
 import { clearDeviceCacheByPrefix } from "@/lib/device-cache";
 import type { FriendlyError } from "@/lib/error-messages";
 import { HELP_CONTENT } from "@/lib/help-content";
@@ -172,6 +174,7 @@ export function TicketsUploader({
     totalRows: number;
   } | null>(null);
   const [summary, setSummary] = useState<UploadSummary | null>(null);
+  const [recapRefreshToken, setRecapRefreshToken] = useState(0);
 
   const activeJam = useManualJam ? manualJam.trim() || autoJam : autoJam;
 
@@ -340,6 +343,7 @@ export function TicketsUploader({
         tanggal: savedTanggal,
         jam: savedJam,
       });
+      setRecapRefreshToken((n) => n + 1);
     } catch {
       setError({
         title: "Koneksi Terputus",
@@ -419,7 +423,21 @@ export function TicketsUploader({
           </button>
         </div>
 
-        <InfoPopup content={HELP_CONTENT.uploadTickets} buttonLabel="Info" />
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              document
+                .getElementById("rekap-upload-7d")
+                ?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }}
+            className="inline-flex h-7 items-center gap-1 rounded-lg border-2 border-zinc-900 bg-[#FFF8D6] px-2.5 text-[11px] font-black text-zinc-900 shadow-[2px_2px_0px_#18181B] hover:bg-[#FFD100] cursor-pointer"
+          >
+            <BarChart3 className="h-3.5 w-3.5 text-[#00529B]" />
+            <span>Rekap Update Hari Ini &amp; 7 Hari</span>
+          </button>
+          <InfoPopup content={HELP_CONTENT.uploadTickets} buttonLabel="Info" />
+        </div>
       </div>
 
       {useManualJam ? (
@@ -852,6 +870,9 @@ export function TicketsUploader({
           </CardContent>
         </Card>
       ) : null}
+
+      {/* Rekap Cepat Siapa yang Sudah Update Data Monitoring (Hari Ini & 7 Hari Kebelakang) */}
+      <UploadRecap7dPanel refreshToken={recapRefreshToken} todayStr={todayDate} />
     </div>
   );
 }

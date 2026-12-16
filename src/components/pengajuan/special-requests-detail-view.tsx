@@ -16,6 +16,7 @@ import {
   GripHorizontal,
   Inbox,
   Loader2,
+  MessageSquareShare,
   PackageCheck,
   Pencil,
   RotateCcw,
@@ -92,6 +93,7 @@ interface SpecialRequestsDetailViewProps {
   onKendalaChange: (item: SpecialRequestItem, nextVal: string) => void;
   onFlushKendalaSave: (item: SpecialRequestItem) => void;
   onOpenPreviewProof: (item: SpecialRequestItem) => void;
+  onOpenReplyWa?: (item: SpecialRequestItem) => void;
   isFullMode?: boolean;
   embedded?: boolean;
 }
@@ -179,6 +181,7 @@ export function SpecialRequestsDetailView({
   onKendalaChange,
   onFlushKendalaSave,
   onOpenPreviewProof,
+  onOpenReplyWa,
   isFullMode = false,
   embedded = false,
 }: SpecialRequestsDetailViewProps) {
@@ -285,6 +288,19 @@ export function SpecialRequestsDetailView({
                       Kemarin ({item.tanggal})
                     </span>
                   )}
+
+                  {onOpenReplyWa &&
+                    item.status.trim().toLowerCase() !== "belum" &&
+                    (item.nama_ac?.trim() || item.nama_am?.trim()) && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenReplyWa(item)}
+                        className="inline-flex items-center gap-1 rounded-lg border-2 border-zinc-900 bg-[#107C41] px-2.5 py-0.5 text-[11px] font-black text-white shadow-[2px_2px_0px_#18181B] hover:bg-[#0B5A30] cursor-pointer"
+                      >
+                        <MessageSquareShare className="h-3 w-3" aria-hidden="true" />
+                        <span>Balas WA AC/AM</span>
+                      </button>
+                    )}
                 </div>
 
                 {/* Shipment, Tipe, Jam, SLA, Fokus Data */}

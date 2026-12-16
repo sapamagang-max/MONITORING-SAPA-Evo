@@ -32,7 +32,8 @@ import { formatTanggalIndo } from "@/lib/utils";
 import { getStatusMonitoringPillClasses } from "@/lib/workflow-status";
 import type { SpecialRequestItem, WorkflowNode } from "@/types/database";
 
-type FeedbackTemplateStyle = "LENGKAP" | "BUTUH_TINDAKAN" | "RINGKAS";
+type FeedbackTemplateStyle = "SEDERHANA" | "LENGKAP" | "BUTUH_TINDAKAN";
+type RecipientRole = "AC" | "AM";
 type AcListFilter = "ALL" | "NEEDS_ACTION" | "UNSENT";
 
 interface SentFeedbackRecord {
@@ -43,6 +44,7 @@ interface SentFeedbackRecord {
 
 interface AcFeedbackGroup {
   key: string;
+  role: RecipientRole;
   namaAc: string;
   cabang: string;
   phone: string;
@@ -59,6 +61,8 @@ export interface AcFeedbackBatchModalProps {
   workflowNodes: WorkflowNode[];
   tanggal: string;
   picName: string;
+  initialRecipientKey?: string | null;
+  initialRecipientRole?: RecipientRole;
   onContactUpdated?: () => void;
 }
 
@@ -115,7 +119,7 @@ export function isSpecialRequestFeedbackReady(
 ): boolean {
   const s = (item.status ?? "").trim().toLowerCase();
   if (!s || s === "belum") return false;
-  return Boolean(item.nama_ac?.trim());
+  return Boolean(item.nama_ac?.trim() || item.nama_am?.trim());
 }
 
 function getKindShortLabel(item: SpecialRequestItem): string {
@@ -128,13 +132,13 @@ function getKindShortLabel(item: SpecialRequestItem): string {
 function formatOrderBullet(
   item: SpecialRequestItem,
   idx: number,
-  compact: boolean
+  simple: boolean
 ): string {
   const tokoLabel = [item.kode_toko, item.nama_toko].filter(Boolean).join(" - ") || "-";
   const kindLabel = getKindShortLabel(item);
   const statusLabel = item.status?.trim() || "Diproses";
-  if (compact) {
-    return `${idx + 1}. \`${item.shipment}\` (${item.kode_toko || "-"}) • ${kindLabel} → *${statusLabel}*`;
+  if (simple) {
+    return `${idx + 1}. \`${item.shipment}\` (${tokoLabel}) → *${statusLabel}*`;
   }
   const konsumenPart = item.nama_konsumen ? ` | ${item.nama_konsumen}` : "";
   return [
@@ -154,7 +158,7 @@ function buildFeedbackMessage(params: {
   const { group, selectedItems, workflowNodes, style, tanggal, picName } = params;
   const sapaan = getAutoSapaanWIB();
   const tglIndo = formatTanggalIndo(tanggal);
-  const linkTempadAc = buildTempadSupervisorUrl("AC", group.namaAc);
+  const linkTempad = buildTempadSupervisorUrl(group.role, group.namaAc);
 
   const needsAction = selectedItems.filter((it) =>
     isSpecialRequestNeedsAcAction(it, workflowNodes)
@@ -163,66 +167,72 @@ function buildFeedbackMessage(params: {
     (it) => !isSpecialRequestNeedsAcAction(it, workflowNodes)
   );
 
-  const compact = style === "RINGKAS";
+  const simple = style === "SEDERHANA";
   const lines: string[] = [];
 
   lines.push(`${sapaan} Bapak/Ibu *${group.namaAc}* (${group.cabang}),`);
 
   if (style === "BUTUH_TINDAKAN") {
     lines.push(
-      `Berikut *Feedback Pengajuan SAPA* tanggal ${tglIndo} yang *memerlukan tindak lanjut dari AC / Toko*:`
+      `Berikut *Balasan Pengajuan SAPA* (${tglIndo}) yang *belum bisa diproses & butuh tindak lanjut toko*:`
     );
     lines.push("");
     if (needsAction.length > 0) {
-      lines.push(`⚠️ *PERLU TINDAK LANJUT AC / TOKO (${needsAction.length} pesanan):*`);
-      needsAction.forEach((it, i) => lines.push(formatOrderBullet(it, i, false)));
+      lines.push(`❌ *BELUM BISA DIPROSES / BUTUH TINDAK LANJUT (${needsAction.length}):*`);
+      needsAction.forEach((it, i) => lines.push(formatOrderBullet(it, i, true)));
     } else {
-      lines.push("_Tidak ada pesanan yang dipilih pada kategori butuh tindak lanjut._");
+      lines.push("_Tidak ada pesanan yang dipilih pada kategori belum bisa diproses._");
     }
     lines.push("");
     lines.push(
-      "Mohon bantu pengecekan & koordinasi dengan tim toko terkait (misal buka kunci POD / konfirmasi ulang / kirim ulang sesuai status di atas)."
+      "Mohon bantu koordinasi dengan toko terkait agar bisa segera kami proses ulang."
     );
   } else {
     lines.push(
-      `Berikut *Update Hasil Proses Pengajuan SAPA* tanggal ${tglIndo} (${selectedItems.length} pesanan):`
+      simple
+        ? `Berikut info hasil pengajuan Anda (${tglIndo}):`
+        : `Berikut *Update Hasil Proses Pengajuan SAPA* tanggal ${tglIndo} (${selectedItems.length} pesanan):`
     );
     lines.push("");
 
     if (needsAction.length > 0) {
-      lines.push(`⚠️ *PERLU TINDAK LANJUT AC / TOKO (${needsAction.length}):*`);
+      lines.push(
+        simple
+          ? `❌ *Belum Bisa Diproses (${needsAction.length}):*`
+          : `⚠️ *BELUM BISA DIPROSES / PERLU TINDAK LANJUT (${needsAction.length}):*`
+      );
       needsAction.forEach((it, i) =>
-        lines.push(formatOrderBullet(it, i, compact))
+        lines.push(formatOrderBullet(it, i, simple))
       );
       lines.push("");
     }
 
     if (doneList.length > 0) {
-      lines.push(`✅ *SUDAH SELESAI DIPROSES PIC (${doneList.length}):*`);
-      doneList.forEach((it, i) => lines.push(formatOrderBullet(it, i, compact)));
+      lines.push(
+        simple
+          ? `✅ *Sudah Selesai Diproses (${doneList.length}):*`
+          : `✅ *SUDAH SELESAI DIPROSES PIC (${doneList.length}):*`
+      );
+      doneList.forEach((it, i) => lines.push(formatOrderBullet(it, i, simple)));
       lines.push("");
     }
 
     if (needsAction.length > 0) {
       lines.push(
-        "Mohon bantu follow-up ke toko terkait untuk pesanan yang bertanda ⚠️ agar bisa segera kami proses ulang."
+        "Mohon bantu follow-up ke toko untuk pesanan ❌ agar bisa diproses ulang."
       );
     } else {
-      lines.push(
-        "Semua pengajuan di atas sudah selesai kami proses. Terima kasih atas koordinasinya 🙏"
-      );
+      lines.push("Semua pengajuan di atas sudah selesai diproses.");
     }
   }
 
-  if (linkTempadAc) {
+  if (linkTempad) {
     lines.push("");
-    lines.push(`Cek detail & status terbaru di TemPad AC:`);
-    lines.push(linkTempadAc);
+    lines.push(`Link TemPad ${group.role}: ${linkTempad}`);
   }
 
   lines.push("");
-  lines.push(`Terima kasih 🙏`);
-  lines.push(`— ${picName || "Tim Monitoring SAPA HO"}`);
+  lines.push(`Terima kasih 🙏 — *${picName || "Tim SAPA HO"}*`);
 
   return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
@@ -261,13 +271,18 @@ export function AcFeedbackBatchModal({
   workflowNodes,
   tanggal,
   picName,
+  initialRecipientKey = null,
+  initialRecipientRole = "AC",
   onContactUpdated,
 }: AcFeedbackBatchModalProps) {
+  const [recipientRole, setRecipientRole] = useState<RecipientRole>(
+    initialRecipientRole
+  );
   const [acSearch, setAcSearch] = useState("");
   const [acListFilter, setAcListFilter] = useState<AcListFilter>("ALL");
   const [selectedAcKey, setSelectedAcKey] = useState<string>("");
   const [templateStyle, setTemplateStyle] =
-    useState<FeedbackTemplateStyle>("LENGKAP");
+    useState<FeedbackTemplateStyle>("SEDERHANA");
   const [selectedIdsByAc, setSelectedIdsByAc] = useState<
     Record<string, number[]>
   >({});
@@ -286,20 +301,26 @@ export function AcFeedbackBatchModal({
   const [copiedMsg, setCopiedMsg] = useState(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
 
-  // Kelompokkan semua pengajuan yang sudah direspon PIC berdasarkan Nama AC
+  // Kelompokkan semua pengajuan yang sudah direspon PIC berdasarkan AC atau AM terpilih
   const acGroups = useMemo<AcFeedbackGroup[]>(() => {
     const map = new Map<string, AcFeedbackGroup>();
     for (const item of items) {
       if (!isSpecialRequestFeedbackReady(item)) continue;
-      const namaAc = item.nama_ac!.trim();
-      const key = namaAc.toUpperCase();
+      const rawName =
+        recipientRole === "AM" ? item.nama_am : item.nama_ac;
+      const rawPhone = recipientRole === "AM" ? item.no_am : item.no_ac;
+      if (!rawName?.trim()) continue;
+
+      const namaTarget = rawName.trim();
+      const key = `${recipientRole}::${namaTarget.toUpperCase()}`;
       let grp = map.get(key);
       if (!grp) {
         grp = {
           key,
-          namaAc,
+          role: recipientRole,
+          namaAc: namaTarget,
           cabang: item.cabang?.trim() || "-",
-          phone: item.no_ac?.trim() || "",
+          phone: rawPhone?.trim() || "",
           items: [],
           needsActionItems: [],
           doneItems: [],
@@ -307,8 +328,8 @@ export function AcFeedbackBatchModal({
         };
         map.set(key, grp);
       }
-      if (!grp.phone && item.no_ac?.trim()) {
-        grp.phone = item.no_ac.trim();
+      if (!grp.phone && rawPhone?.trim()) {
+        grp.phone = rawPhone.trim();
       }
       if (grp.cabang === "-" && item.cabang?.trim()) {
         grp.cabang = item.cabang.trim();
@@ -348,9 +369,9 @@ export function AcFeedbackBatchModal({
     });
 
     return list;
-  }, [items, workflowNodes]);
+  }, [items, workflowNodes, recipientRole]);
 
-  // Hydrate sentMap & cek status Ekstensi Chrome WA saat modal dibuka
+  // Hydrate sentMap & pre-select target AC/AM saat modal dibuka
   useEffect(() => {
     if (!open) return;
     let active = true;
@@ -359,6 +380,12 @@ export function AcFeedbackBatchModal({
       setSentMap(readSentFeedbackMap(tanggal));
       setActionNotice(null);
       setPhoneFeedback(null);
+      setRecipientRole(initialRecipientRole);
+      if (initialRecipientKey) {
+        setSelectedAcKey(`${initialRecipientRole}::${initialRecipientKey.trim().toUpperCase()}`);
+      } else {
+        setSelectedAcKey("");
+      }
     });
     checkExtensionWaStatus()
       .then((res) => {
@@ -370,7 +397,7 @@ export function AcFeedbackBatchModal({
     return () => {
       active = false;
     };
-  }, [open, tanggal]);
+  }, [open, tanggal, initialRecipientKey, initialRecipientRole]);
 
   // Filter daftar AC di panel kiri
   const filteredAcGroups = useMemo(() => {
@@ -498,7 +525,7 @@ export function AcFeedbackBatchModal({
     if (mode === "NEEDS_ACTION") {
       setTemplateStyle("BUTUH_TINDAKAN");
     } else if (templateStyle === "BUTUH_TINDAKAN") {
-      setTemplateStyle("LENGKAP");
+      setTemplateStyle("SEDERHANA");
     }
   }
 
@@ -506,27 +533,36 @@ export function AcFeedbackBatchModal({
     if (!selectedGroup) return;
     const raw = currentPhoneValue.trim();
     if (!raw) {
-      setPhoneFeedback("Masukkan nomor WhatsApp AC terlebih dahulu.");
+      setPhoneFeedback(`Masukkan nomor WhatsApp ${selectedGroup.role} terlebih dahulu.`);
       return;
     }
     setSavingPhone(true);
     setPhoneFeedback(null);
     try {
+      const payload =
+        selectedGroup.role === "AM"
+          ? {
+              scope: "am",
+              cabang: selectedGroup.cabang !== "-" ? selectedGroup.cabang : undefined,
+              namaAm: selectedGroup.namaAc,
+              phone: raw,
+            }
+          : {
+              scope: "ac",
+              cabang: selectedGroup.cabang !== "-" ? selectedGroup.cabang : undefined,
+              namaAc: selectedGroup.namaAc,
+              phone: raw,
+            };
       const res = await fetch("/api/contacts/update", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          scope: "ac",
-          cabang: selectedGroup.cabang !== "-" ? selectedGroup.cabang : undefined,
-          namaAc: selectedGroup.namaAc,
-          phone: raw,
-        }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
-        throw new Error(data.error || "Gagal menyimpan nomor WhatsApp AC.");
+        throw new Error(data.error || `Gagal menyimpan nomor WhatsApp ${selectedGroup.role}.`);
       }
-      setPhoneFeedback("Nomor WA AC tersimpan bersama untuk semua PIC.");
+      setPhoneFeedback(`Nomor WA ${selectedGroup.role} tersimpan bersama untuk semua PIC.`);
       onContactUpdated?.();
     } catch (err) {
       setPhoneFeedback(
@@ -618,12 +654,12 @@ export function AcFeedbackBatchModal({
             </div>
             <div className="min-w-0">
               <h2 className="truncate text-sm font-black uppercase tracking-wide sm:text-base">
-                Kirim Feedback Batch ke AC (WhatsApp)
+                Chat Balik WA ke AC / AM (Pengajuan &amp; Validasi)
               </h2>
               <p className="text-[11px] font-semibold text-blue-100">
-                Otomatis dikelompokkan per AC • Pisahkan{" "}
-                <span className="text-[#FFD100]">Butuh Tindak Lanjut AC/Toko</span>{" "}
-                &amp; <span className="text-emerald-200">Sudah Selesai PIC</span> ({acGroups.length} AC siap • {totalSentAcs} sudah di-WA)
+                Otomatis kumpulkan banyak pesanan per {recipientRole} • Pisahkan{" "}
+                <span className="text-[#FFD100]">Belum Bisa Diproses</span>{" "}
+                &amp; <span className="text-emerald-200">Sudah Selesai</span> ({acGroups.length} {recipientRole} • {totalSentAcs} sudah di-WA)
               </p>
             </div>
           </div>
@@ -653,9 +689,32 @@ export function AcFeedbackBatchModal({
           </div>
         ) : (
           <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-12">
-            {/* Panel Kiri: Daftar AC */}
+            {/* Panel Kiri: Daftar AC / AM */}
             <div className="flex min-h-0 flex-col border-b-2 border-zinc-900 bg-zinc-50 lg:col-span-4 lg:border-r-2 lg:border-b-0">
               <div className="space-y-2 border-b border-zinc-200 bg-white p-3">
+                {/* Switch Target Penerima: AC atau AM */}
+                <div className="grid grid-cols-2 gap-1 rounded-xl border-2 border-zinc-900 bg-zinc-100 p-0.5">
+                  {(["AC", "AM"] as const).map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => {
+                        setRecipientRole(r);
+                        setSelectedAcKey("");
+                        setPhoneFeedback(null);
+                        setActionNotice(null);
+                      }}
+                      className={`h-7 rounded-lg text-[11px] font-black transition cursor-pointer ${
+                        recipientRole === r
+                          ? "bg-[#00529B] text-white"
+                          : "text-zinc-700 hover:bg-zinc-200"
+                      }`}
+                    >
+                      Balas ke {r}
+                    </button>
+                  ))}
+                </div>
+
                 <div className="relative">
                   <Search
                     className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400"
@@ -665,7 +724,7 @@ export function AcFeedbackBatchModal({
                     type="text"
                     value={acSearch}
                     onChange={(e) => setAcSearch(e.target.value)}
-                    placeholder="Cari nama AC atau cabang..."
+                    placeholder={`Cari nama ${recipientRole} atau cabang...`}
                     className="h-8 w-full rounded-lg border border-zinc-300 bg-white pl-8 pr-2.5 text-xs font-semibold text-zinc-900 focus:border-[#00529B] focus:outline-none"
                   />
                 </div>
@@ -811,7 +870,7 @@ export function AcFeedbackBatchModal({
                           }));
                           setPhoneFeedback(null);
                         }}
-                        placeholder="08xxxxxxxxxx (No WA AC)"
+                        placeholder={`08xxxxxxxxxx (No WA ${selectedGroup.role})`}
                         className={`h-8 w-44 rounded-lg border pl-8 pr-2 text-xs font-bold text-zinc-900 focus:border-[#00529B] focus:outline-none ${
                           !currentPhoneValue.trim()
                             ? "border-amber-400 bg-amber-50"
@@ -944,9 +1003,9 @@ export function AcFeedbackBatchModal({
                         </span>
                         {(
                           [
-                            { id: "LENGKAP", label: "Lengkap (Pisah Tindak Lanjut & Selesai)" },
-                            { id: "BUTUH_TINDAKAN", label: "Khusus Butuh Tindakan" },
-                            { id: "RINGKAS", label: "Ringkas (Banyak Order)" },
+                            { id: "SEDERHANA", label: "Sederhana (Cepat)" },
+                            { id: "LENGKAP", label: "Lengkap + Detail" },
+                            { id: "BUTUH_TINDAKAN", label: "Khusus Belum Diproses" },
                           ] as const
                         ).map((opt) => (
                           <button
