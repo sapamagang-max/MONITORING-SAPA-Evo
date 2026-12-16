@@ -154,7 +154,7 @@ export function TicketsUploader({
   currentUserName = "",
 }: TicketsUploaderProps) {
   const [todayDate] = useState<string>(() => getTodayDateWIB());
-  const [autoJam] = useState<string>(() => getCurrentHourWIB());
+  const [autoJam, setAutoJam] = useState<string>(() => getCurrentHourWIB());
   const [useManualJam, setUseManualJam] = useState(false);
   const [manualJam, setManualJam] = useState<string>(() => getCurrentHourWIB());
 
@@ -205,6 +205,7 @@ export function TicketsUploader({
     }
 
     setSelectedFile(file);
+    setAutoJam(getCurrentHourWIB());
     setError(null);
     setSummary(null);
     setParseResult(null);
@@ -241,6 +242,13 @@ export function TicketsUploader({
       return;
     }
 
+    const uploadJam = useManualJam
+      ? manualJam.trim() || getCurrentHourWIB()
+      : getCurrentHourWIB();
+    if (!useManualJam) {
+      setAutoJam(uploadJam);
+    }
+
     setIsUploading(true);
     setError(null);
     setSummary(null);
@@ -262,7 +270,7 @@ export function TicketsUploader({
     let totalDs = 0;
     let totalReg = 0;
     let savedTanggal = todayDate;
-    let savedJam = activeJam;
+    let savedJam = uploadJam;
 
     try {
       for (let i = 0; i < totalBatches; i++) {
@@ -281,7 +289,7 @@ export function TicketsUploader({
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            jam: activeJam,
+            jam: uploadJam,
             uploadSessionId,
             isLastBatch,
             rows: batch,

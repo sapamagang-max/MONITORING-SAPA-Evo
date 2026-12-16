@@ -608,10 +608,17 @@ BEGIN
       jam_history = public.merge_jam_history(public.monitoring_tickets.jam_history, EXCLUDED.jam),
       jam_count = cardinality(public.merge_jam_history(public.monitoring_tickets.jam_history, EXCLUDED.jam)),
 
-      -- 2. Data dinamis dari pusat (hanya timpa jika jam masuk >= last_jam_sort)
+      -- 2. Data dinamis dari pusat (timpa jika jam masuk >= last_jam_sort,
+      --    dan untuk SLA selalu izinkan kenaikan tier mis. '4. > 1 Jam' -> '7. > 12 Jam' meskipun jam lebih awal)
       sla = CASE
         WHEN EXCLUDED.last_jam_sort >= public.monitoring_tickets.last_jam_sort
           THEN COALESCE(EXCLUDED.sla, public.monitoring_tickets.sla)
+        WHEN COALESCE(EXCLUDED.sla, '') ~ '^[1-7]\.'
+          AND COALESCE(public.monitoring_tickets.sla, '') ~ '^[1-7]\.'
+          AND LEFT(EXCLUDED.sla, 1) > LEFT(public.monitoring_tickets.sla, 1)
+          THEN EXCLUDED.sla
+        WHEN NULLIF(BTRIM(COALESCE(public.monitoring_tickets.sla, '')), '') IS NULL
+          THEN EXCLUDED.sla
         ELSE public.monitoring_tickets.sla
       END,
       status_order_pusat = CASE
@@ -653,6 +660,11 @@ BEGIN
       updated_at = now()
     WHERE
       public.merge_jam_history(public.monitoring_tickets.jam_history, EXCLUDED.jam) IS DISTINCT FROM public.monitoring_tickets.jam_history
+      OR (
+        COALESCE(EXCLUDED.sla, '') ~ '^[1-7]\.'
+        AND COALESCE(public.monitoring_tickets.sla, '') ~ '^[1-7]\.'
+        AND LEFT(EXCLUDED.sla, 1) > LEFT(public.monitoring_tickets.sla, 1)
+      )
       OR (
         EXCLUDED.last_jam_sort >= public.monitoring_tickets.last_jam_sort
         AND (
