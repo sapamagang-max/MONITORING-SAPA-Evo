@@ -1783,9 +1783,9 @@ export function SpecialRequestsWorkspace({
                           }
 
                           case "waktu": {
-                            const canReplyWa =
-                              item.status.trim().toLowerCase() !== "belum" &&
-                              Boolean(item.nama_ac?.trim() || item.nama_am?.trim());
+                            const canReplyWa = Boolean(
+                              item.nama_ac?.trim() || item.nama_am?.trim()
+                            );
                             content = (
                               <div className="flex items-center justify-between gap-1 px-1.5 py-0.5">
                                 <span

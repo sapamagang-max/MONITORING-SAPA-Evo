@@ -12,7 +12,8 @@ export type WaTemplateKategori =
   | "ac_followup"
   | "ac_urgent"
   | "store_followup"
-  | "ticket_detail";
+  | "ticket_detail"
+  | "pengajuan_feedback";
 
 export type WaTemplateAutoRule =
   | "manual"
@@ -59,6 +60,8 @@ export interface WaContextData {
   slaTerberat?: string | null;
   stores?: StoreGroupDetail[];
   ticket?: MonitoringTicket | null;
+  /** Variabel tambahan opsional (mis. daftar pengajuan AC/AM) */
+  customVars?: Record<string, string>;
 }
 
 export interface WaVariableDefinition {
@@ -349,6 +352,142 @@ export function buildTempadTokoUrl(
   void kodeToko;
   return buildTempadTokoPortalUrl(baseUrl);
 }
+
+export const PENGAJUAN_FEEDBACK_VARIABLES: WaVariableDefinition[] = [
+  ...WA_TEMPLATE_VARIABLES.filter((v) =>
+    [
+      "sapaan",
+      "tanggal",
+      "jam_sekarang",
+      "nama_ac",
+      "nama_am",
+      "cabang",
+      "nama_pic",
+      "nama_panggilan",
+      "no_kantor_pic",
+      "signature_pic",
+      "link_tempad",
+      "link_tempad_ac",
+      "link_tempad_am",
+    ].includes(v.key)
+  ),
+  {
+    key: "nama_penerima",
+    label: "{{nama_penerima}}",
+    group: "Kontak & Lokasi",
+    description: "Nama AC atau AM penerima pesan balasan",
+  },
+  {
+    key: "jabatan_penerima",
+    label: "{{jabatan_penerima}}",
+    group: "Kontak & Lokasi",
+    description: "Label jabatan penerima (AC atau AM)",
+  },
+  {
+    key: "total_pesanan",
+    label: "{{total_pesanan}}",
+    group: "Angka Rekap",
+    description: "Total pesanan yang dicentang dalam balasan ini",
+  },
+  {
+    key: "jumlah_belum_bisa",
+    label: "{{jumlah_belum_bisa}}",
+    group: "Angka Rekap",
+    description: "Jumlah pesanan yang perlu diproses ulang / tindak lanjut",
+  },
+  {
+    key: "jumlah_belum_proses",
+    label: "{{jumlah_belum_proses}}",
+    group: "Angka Rekap",
+    description: "Jumlah pesanan yang status PIC-nya masih Belum diproses",
+  },
+  {
+    key: "jumlah_selesai",
+    label: "{{jumlah_selesai}}",
+    group: "Angka Rekap",
+    description: "Jumlah pesanan yang sudah selesai diproses PIC",
+  },
+  {
+    key: "daftar_pesanan",
+    label: "{{daftar_pesanan}}",
+    group: "Daftar & Detail",
+    description: "Daftar lengkap semua pesanan dipilih beserta status PIC terkini",
+  },
+  {
+    key: "daftar_belum_bisa",
+    label: "{{daftar_belum_bisa}}",
+    group: "Daftar & Detail",
+    description: "Daftar pesanan yang belum bisa diproses / butuh proses ulang AC",
+  },
+  {
+    key: "daftar_belum_proses",
+    label: "{{daftar_belum_proses}}",
+    group: "Daftar & Detail",
+    description: "Daftar pesanan yang statusnya masih Belum diproses PIC",
+  },
+  {
+    key: "daftar_selesai",
+    label: "{{daftar_selesai}}",
+    group: "Daftar & Detail",
+    description: "Daftar pesanan yang sudah selesai diproses PIC",
+  },
+];
+
+export const DEFAULT_PENGAJUAN_FEEDBACK_TEMPLATES: WaTemplateRecord[] = [
+  {
+    id: -101,
+    nama: "Balasan Pengajuan Simpel (Semua Status)",
+    kategori: "pengajuan_feedback",
+    auto_rule: "manual",
+    is_active: true,
+    created_by: "SYSTEM",
+    owner_user_id: null,
+    is_shared: true,
+    updated_at: new Date().toISOString(),
+    isi_template: [
+      "{{sapaan}} Bapak/Ibu {{jabatan_penerima}} *{{nama_penerima}}* ({{cabang}}),",
+      "",
+      "Berikut status update *{{total_pesanan}} pesanan pengajuan* Anda di Monitoring SAPA:",
+      "",
+      "{{daftar_pesanan}}",
+      "",
+      "Mohon dicek kembali. Pesanan yang masih *Belum* diproses masih dalam antrean tim kami, sedangkan yang ditolak/POD terkunci silakan ditindaklanjuti atau diajukan ulang ya 🙏",
+      "Link TemPad: {{link_tempad}}",
+      "",
+      "Terima kasih.",
+      "{{signature_pic}}",
+    ].join("\n"),
+  },
+  {
+    id: -102,
+    nama: "Balasan Terkelompok (Per Status)",
+    kategori: "pengajuan_feedback",
+    auto_rule: "manual",
+    is_active: true,
+    created_by: "SYSTEM",
+    owner_user_id: null,
+    is_shared: true,
+    updated_at: new Date().toISOString(),
+    isi_template: [
+      "{{sapaan}} Bapak/Ibu {{jabatan_penerima}} *{{nama_penerima}}* ({{cabang}}),",
+      "",
+      "Rekap hasil pengecekan *{{total_pesanan}} pengajuan*:",
+      "",
+      "*1. PERLU PROSES ULANG / TINDAK LANJUT ({{jumlah_belum_bisa}}):*",
+      "{{daftar_belum_bisa}}",
+      "",
+      "*2. BELUM DIPROSES PIC ({{jumlah_belum_proses}}):*",
+      "{{daftar_belum_proses}}",
+      "",
+      "*3. SUDAH SELESAI DIPROSES ({{jumlah_selesai}}):*",
+      "{{daftar_selesai}}",
+      "",
+      "Link TemPad: {{link_tempad}}",
+      "Terima kasih 🙏",
+      "{{signature_pic}}",
+    ].join("\n"),
+  },
+];
 
 export const DEFAULT_LOCAL_TEMPLATES: WaTemplateRecord[] = [
   {
@@ -754,6 +893,7 @@ export function renderWaTemplate(
     kendala: mainTicket?.kendala || "Belum ada catatan kendala",
     nama_konsumen: mainTicket?.nama_konsumen || "-",
     payment: mainTicket?.payment || "-",
+    ...(ctx.customVars ?? {}),
   };
 
   return templateText

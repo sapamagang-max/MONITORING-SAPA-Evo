@@ -1,20 +1,24 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Check,
   CheckCircle2,
+  Clock,
   Copy,
+  Edit3,
   ExternalLink,
   Loader2,
   MessageSquareShare,
   Phone,
+  Plus,
   RotateCcw,
   Save,
   Search,
   Send,
   Sparkles,
+  Trash2,
   Users,
   X,
 } from "lucide-react";
@@ -24,17 +28,24 @@ import {
 } from "@/lib/wa/extension-bridge";
 import {
   buildTempadSupervisorUrl,
+  DEFAULT_PENGAJUAN_FEEDBACK_TEMPLATES,
   formatReadableWaPhone,
-  getAutoSapaanWIB,
+  isOwnedByCurrentPic,
+  isSystemWaTemplate,
   normalizeWaPhone,
+  PENGAJUAN_FEEDBACK_VARIABLES,
+  renderWaTemplate,
+  type WaTemplateRecord,
 } from "@/lib/wa/template-engine";
-import { formatTanggalIndo } from "@/lib/utils";
 import { getStatusMonitoringPillClasses } from "@/lib/workflow-status";
 import type { SpecialRequestItem, WorkflowNode } from "@/types/database";
 
-type FeedbackTemplateStyle = "SEDERHANA" | "LENGKAP" | "BUTUH_TINDAKAN";
 type RecipientRole = "AC" | "AM";
-type AcListFilter = "ALL" | "NEEDS_ACTION" | "UNSENT";
+type AcListFilter = "ALL" | "NEEDS_ACTION" | "PENDING_PIC" | "UNSENT";
+export type SpecialRequestFeedbackCategory =
+  | "NEEDS_ACTION"
+  | "PENDING_PIC"
+  | "DONE";
 
 interface SentFeedbackRecord {
   sentAt: string;
@@ -50,8 +61,15 @@ interface AcFeedbackGroup {
   phone: string;
   items: SpecialRequestItem[];
   needsActionItems: SpecialRequestItem[];
+  pendingPicItems: SpecialRequestItem[];
   doneItems: SpecialRequestItem[];
   signature: string;
+}
+
+interface PicProfileMeta {
+  namaPanggilan: string;
+  noKantor: string;
+  signatureWa: string;
 }
 
 export interface AcFeedbackBatchModalProps {
@@ -67,10 +85,11 @@ export interface AcFeedbackBatchModalProps {
 }
 
 const FEEDBACK_STORAGE_PREFIX = "ho:pengajuan_ac_feedback_v1:";
+const LAST_TEMPLATE_STORAGE_PREFIX = "ho:pengajuan_wa_last_tpl_v1:";
 
 /**
- * Menentukan apakah status hasil proses PIC HO butuh tindak lanjut lagi dari AC / Anak Toko
- * (mis. Pesanan POD Masih Terkunci, POD Ditolak, Pembatalan Ditolak, Eskalasi Pusat Bantuan).
+ * Menentukan apakah status hasil proses PIC HO butuh tindak lanjut / proses ulang
+ * oleh AC / Anak Toko (mis. Pesanan POD Masih Terkunci, POD Ditolak, Pembatalan Ditolak, Eskalasi).
  */
 export function isSpecialRequestNeedsAcAction(
   item: SpecialRequestItem,
@@ -111,14 +130,28 @@ export function isSpecialRequestNeedsAcAction(
 }
 
 /**
- * Mengecek apakah item pengajuan sudah mendapat respon/status dari PIC HO
- * sehingga layak dimasukkan ke batch feedback WA ke AC.
+ * Mengklasifikasikan status item pengajuan untuk tampilan daftar & ringkasan WA:
+ * - PENDING_PIC: Belum diproses PIC (status "Belum")
+ * - NEEDS_ACTION: Sudah dicek/diproses PIC tetapi butuh proses ulang / tindak lanjut AC/Toko
+ * - DONE: Sudah selesai diproses PIC
+ */
+export function getSpecialRequestFeedbackCategory(
+  item: SpecialRequestItem,
+  workflowNodes: WorkflowNode[]
+): SpecialRequestFeedbackCategory {
+  const s = (item.status ?? "").trim().toLowerCase();
+  if (!s || s === "belum") return "PENDING_PIC";
+  if (isSpecialRequestNeedsAcAction(item, workflowNodes)) return "NEEDS_ACTION";
+  return "DONE";
+}
+
+/**
+ * Mengecek apakah item pengajuan memiliki penerima AC/AM untuk dikirim ringkasan WA.
+ * Semua status (termasuk "Belum", "Pembatalan Ditolak", "Sudah Batal", dll.) diikutsertakan.
  */
 export function isSpecialRequestFeedbackReady(
   item: SpecialRequestItem
 ): boolean {
-  const s = (item.status ?? "").trim().toLowerCase();
-  if (!s || s === "belum") return false;
   return Boolean(item.nama_ac?.trim() || item.nama_am?.trim());
 }
 
@@ -129,118 +162,102 @@ function getKindShortLabel(item: SpecialRequestItem): string {
   return "Pengajuan AC";
 }
 
-function formatOrderBullet(
+function formatStatusNarrative(
+  item: SpecialRequestItem,
+  workflowNodes: WorkflowNode[]
+): string {
+  const rawStatus = item.status?.trim() || "Belum";
+  const category = getSpecialRequestFeedbackCategory(item, workflowNodes);
+  if (category === "PENDING_PIC") {
+    return `*${rawStatus}* (Belum diproses PIC / Antrean)`;
+  }
+  if (category === "NEEDS_ACTION") {
+    return `*${rawStatus}* (Perlu proses ulang / tindak lanjut)`;
+  }
+  return `*${rawStatus}* (Selesai diproses)`;
+}
+
+function formatPengajuanBullet(
   item: SpecialRequestItem,
   idx: number,
-  simple: boolean
+  workflowNodes: WorkflowNode[]
 ): string {
-  const tokoLabel = [item.kode_toko, item.nama_toko].filter(Boolean).join(" - ") || "-";
+  const tokoLabel =
+    [item.kode_toko, item.nama_toko].filter(Boolean).join(" - ") || "-";
   const kindLabel = getKindShortLabel(item);
-  const statusLabel = item.status?.trim() || "Diproses";
-  if (simple) {
-    return `${idx + 1}. \`${item.shipment}\` (${tokoLabel}) → *${statusLabel}*`;
-  }
   const konsumenPart = item.nama_konsumen ? ` | ${item.nama_konsumen}` : "";
+  const kendalaPart = item.kendala?.trim()
+    ? `\n   Ket: ${item.kendala.trim()}`
+    : "";
   return [
     `${idx + 1}. *${item.shipment}* — ${tokoLabel}${konsumenPart}`,
-    `   Pengajuan: ${kindLabel} → Status PIC: *${statusLabel}*`,
+    `   Pengajuan: ${kindLabel} | Status: ${formatStatusNarrative(item, workflowNodes)}${kendalaPart}`,
   ].join("\n");
 }
 
-function buildFeedbackMessage(params: {
+function buildPengajuanCustomVars(params: {
   group: AcFeedbackGroup;
   selectedItems: SpecialRequestItem[];
   workflowNodes: WorkflowNode[];
-  style: FeedbackTemplateStyle;
-  tanggal: string;
-  picName: string;
-}): string {
-  const { group, selectedItems, workflowNodes, style, tanggal, picName } = params;
-  const sapaan = getAutoSapaanWIB();
-  const tglIndo = formatTanggalIndo(tanggal);
-  const linkTempad = buildTempadSupervisorUrl(group.role, group.namaAc);
+}): Record<string, string> {
+  const { group, selectedItems, workflowNodes } = params;
+  const needsAction: SpecialRequestItem[] = [];
+  const pendingPic: SpecialRequestItem[] = [];
+  const doneList: SpecialRequestItem[] = [];
 
-  const needsAction = selectedItems.filter((it) =>
-    isSpecialRequestNeedsAcAction(it, workflowNodes)
-  );
-  const doneList = selectedItems.filter(
-    (it) => !isSpecialRequestNeedsAcAction(it, workflowNodes)
-  );
-
-  const simple = style === "SEDERHANA";
-  const lines: string[] = [];
-
-  lines.push(`${sapaan} Bapak/Ibu *${group.namaAc}* (${group.cabang}),`);
-
-  if (style === "BUTUH_TINDAKAN") {
-    lines.push(
-      `Berikut *Balasan Pengajuan SAPA* (${tglIndo}) yang *belum bisa diproses & butuh tindak lanjut toko*:`
-    );
-    lines.push("");
-    if (needsAction.length > 0) {
-      lines.push(`❌ *BELUM BISA DIPROSES / BUTUH TINDAK LANJUT (${needsAction.length}):*`);
-      needsAction.forEach((it, i) => lines.push(formatOrderBullet(it, i, true)));
-    } else {
-      lines.push("_Tidak ada pesanan yang dipilih pada kategori belum bisa diproses._");
-    }
-    lines.push("");
-    lines.push(
-      "Mohon bantu koordinasi dengan toko terkait agar bisa segera kami proses ulang."
-    );
-  } else {
-    lines.push(
-      simple
-        ? `Berikut info hasil pengajuan Anda (${tglIndo}):`
-        : `Berikut *Update Hasil Proses Pengajuan SAPA* tanggal ${tglIndo} (${selectedItems.length} pesanan):`
-    );
-    lines.push("");
-
-    if (needsAction.length > 0) {
-      lines.push(
-        simple
-          ? `❌ *Belum Bisa Diproses (${needsAction.length}):*`
-          : `⚠️ *BELUM BISA DIPROSES / PERLU TINDAK LANJUT (${needsAction.length}):*`
-      );
-      needsAction.forEach((it, i) =>
-        lines.push(formatOrderBullet(it, i, simple))
-      );
-      lines.push("");
-    }
-
-    if (doneList.length > 0) {
-      lines.push(
-        simple
-          ? `✅ *Sudah Selesai Diproses (${doneList.length}):*`
-          : `✅ *SUDAH SELESAI DIPROSES PIC (${doneList.length}):*`
-      );
-      doneList.forEach((it, i) => lines.push(formatOrderBullet(it, i, simple)));
-      lines.push("");
-    }
-
-    if (needsAction.length > 0) {
-      lines.push(
-        "Mohon bantu follow-up ke toko untuk pesanan ❌ agar bisa diproses ulang."
-      );
-    } else {
-      lines.push("Semua pengajuan di atas sudah selesai diproses.");
-    }
+  for (const it of selectedItems) {
+    const cat = getSpecialRequestFeedbackCategory(it, workflowNodes);
+    if (cat === "NEEDS_ACTION") needsAction.push(it);
+    else if (cat === "PENDING_PIC") pendingPic.push(it);
+    else doneList.push(it);
   }
 
-  if (linkTempad) {
-    lines.push("");
-    lines.push(`Link TemPad ${group.role}: ${linkTempad}`);
-  }
+  const allLines = selectedItems.map((it, idx) =>
+    formatPengajuanBullet(it, idx, workflowNodes)
+  );
+  const needsLines = needsAction.map((it, idx) =>
+    formatPengajuanBullet(it, idx, workflowNodes)
+  );
+  const pendingLines = pendingPic.map((it, idx) =>
+    formatPengajuanBullet(it, idx, workflowNodes)
+  );
+  const doneLines = doneList.map((it, idx) =>
+    formatPengajuanBullet(it, idx, workflowNodes)
+  );
 
-  lines.push("");
-  lines.push(`Terima kasih 🙏 — *${picName || "Tim SAPA HO"}*`);
+  const resolvedLink = buildTempadSupervisorUrl(group.role, group.namaAc);
 
-  return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  return {
+    nama_penerima: group.namaAc,
+    jabatan_penerima: group.role,
+    nama_ac: group.role === "AC" ? group.namaAc : selectedItems[0]?.nama_ac || "-",
+    nama_am: group.role === "AM" ? group.namaAc : selectedItems[0]?.nama_am || "-",
+    no_ac: group.role === "AC" ? group.phone || "-" : selectedItems[0]?.no_ac || "-",
+    no_am: group.role === "AM" ? group.phone || "-" : selectedItems[0]?.no_am || "-",
+    link_tempad: resolvedLink || "-",
+    total_pesanan: selectedItems.length.toLocaleString("id-ID"),
+    jumlah_belum_bisa: needsAction.length.toLocaleString("id-ID"),
+    jumlah_belum_proses: pendingPic.length.toLocaleString("id-ID"),
+    jumlah_selesai: doneList.length.toLocaleString("id-ID"),
+    daftar_pesanan:
+      allLines.length > 0 ? allLines.join("\n") : "- Belum ada pesanan dipilih -",
+    daftar_belum_bisa:
+      needsLines.length > 0 ? needsLines.join("\n") : "- Tidak ada -",
+    daftar_belum_proses:
+      pendingLines.length > 0 ? pendingLines.join("\n") : "- Tidak ada -",
+    daftar_selesai:
+      doneLines.length > 0 ? doneLines.join("\n") : "- Tidak ada -",
+  };
 }
 
-function readSentFeedbackMap(tanggal: string): Record<string, SentFeedbackRecord> {
+function readSentFeedbackMap(
+  tanggal: string
+): Record<string, SentFeedbackRecord> {
   if (typeof window === "undefined") return {};
   try {
-    const raw = window.localStorage.getItem(`${FEEDBACK_STORAGE_PREFIX}${tanggal}`);
+    const raw = window.localStorage.getItem(
+      `${FEEDBACK_STORAGE_PREFIX}${tanggal}`
+    );
     if (!raw) return {};
     const parsed = JSON.parse(raw) as Record<string, SentFeedbackRecord>;
     return parsed && typeof parsed === "object" ? parsed : {};
@@ -264,6 +281,40 @@ function writeSentFeedbackMap(
   }
 }
 
+function readLastFeedbackTemplateId(userKey: string): number | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const clean = (userKey || "default")
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, "_");
+    const raw = window.localStorage.getItem(
+      `${LAST_TEMPLATE_STORAGE_PREFIX}${clean}`
+    );
+    if (!raw) return null;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveLastFeedbackTemplateId(userKey: string, templateId: number) {
+  if (typeof window === "undefined") return;
+  try {
+    const clean = (userKey || "default")
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, "_");
+    window.localStorage.setItem(
+      `${LAST_TEMPLATE_STORAGE_PREFIX}${clean}`,
+      String(templateId)
+    );
+  } catch {
+    // Abaikan jika storage penuh
+  }
+}
+
 export function AcFeedbackBatchModal({
   open,
   onClose,
@@ -281,8 +332,6 @@ export function AcFeedbackBatchModal({
   const [acSearch, setAcSearch] = useState("");
   const [acListFilter, setAcListFilter] = useState<AcListFilter>("ALL");
   const [selectedAcKey, setSelectedAcKey] = useState<string>("");
-  const [templateStyle, setTemplateStyle] =
-    useState<FeedbackTemplateStyle>("SEDERHANA");
   const [selectedIdsByAc, setSelectedIdsByAc] = useState<
     Record<string, number[]>
   >({});
@@ -295,19 +344,51 @@ export function AcFeedbackBatchModal({
     base: string;
     text: string;
   } | null>(null);
-  const [sentMap, setSentMap] = useState<Record<string, SentFeedbackRecord>>({});
+  const [sentMap, setSentMap] = useState<Record<string, SentFeedbackRecord>>(
+    {}
+  );
   const [extInstalled, setExtInstalled] = useState(false);
   const [sendingWa, setSendingWa] = useState(false);
   const [copiedMsg, setCopiedMsg] = useState(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
 
-  // Kelompokkan semua pengajuan yang sudah direspon PIC berdasarkan AC atau AM terpilih
+  // State Template Dinamis + Profil PIC (sama seperti WaChatModal)
+  const [templates, setTemplates] = useState<WaTemplateRecord[]>(
+    DEFAULT_PENGAJUAN_FEEDBACK_TEMPLATES
+  );
+  const [selectedTemplateId, setSelectedTemplateId] = useState<number>(
+    DEFAULT_PENGAJUAN_FEEDBACK_TEMPLATES[0].id
+  );
+  const [loadingTemplates, setLoadingTemplates] = useState(false);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const [currentUserName, setCurrentUserName] = useState<string>(picName);
+  const [currentUserRole, setCurrentUserRole] = useState<string>("pic");
+  const [picProfile, setPicProfile] = useState<PicProfileMeta>({
+    namaPanggilan: picName,
+    noKantor: "",
+    signatureWa: "",
+  });
+
+  // State Editor Template Sederhana
+  const [editingMode, setEditingMode] = useState<
+    "none" | "create" | "edit"
+  >("none");
+  const [editingTemplateId, setEditingTemplateId] = useState<number | null>(null);
+  const [tplNama, setTplNama] = useState("");
+  const [tplIsi, setTplIsi] = useState("");
+  const [tplShared, setTplShared] = useState(false);
+  const [savingTpl, setSavingTpl] = useState(false);
+  const [tplError, setTplError] = useState<string | null>(null);
+  const tplTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const userStorageKey = currentUserId || currentUserName || picName || "default";
+
+  // Kelompokkan semua pengajuan (termasuk status Belum) berdasarkan AC atau AM terpilih
   const acGroups = useMemo<AcFeedbackGroup[]>(() => {
     const map = new Map<string, AcFeedbackGroup>();
     for (const item of items) {
       if (!isSpecialRequestFeedbackReady(item)) continue;
-      const rawName =
-        recipientRole === "AM" ? item.nama_am : item.nama_ac;
+      const rawName = recipientRole === "AM" ? item.nama_am : item.nama_ac;
       const rawPhone = recipientRole === "AM" ? item.no_am : item.no_ac;
       if (!rawName?.trim()) continue;
 
@@ -323,6 +404,7 @@ export function AcFeedbackBatchModal({
           phone: rawPhone?.trim() || "",
           items: [],
           needsActionItems: [],
+          pendingPicItems: [],
           doneItems: [],
           signature: "",
         };
@@ -335,19 +417,28 @@ export function AcFeedbackBatchModal({
         grp.cabang = item.cabang.trim();
       }
       grp.items.push(item);
-      if (isSpecialRequestNeedsAcAction(item, workflowNodes)) {
+
+      const cat = getSpecialRequestFeedbackCategory(item, workflowNodes);
+      if (cat === "NEEDS_ACTION") {
         grp.needsActionItems.push(item);
+      } else if (cat === "PENDING_PIC") {
+        grp.pendingPicItems.push(item);
       } else {
         grp.doneItems.push(item);
       }
     }
 
+    const catOrder: Record<SpecialRequestFeedbackCategory, number> = {
+      NEEDS_ACTION: 0,
+      PENDING_PIC: 1,
+      DONE: 2,
+    };
+
     const list = Array.from(map.values()).map((grp) => {
-      // Urutkan item: Butuh Tindakan di atas, lalu terbaru
       grp.items.sort((a, b) => {
-        const aNeed = isSpecialRequestNeedsAcAction(a, workflowNodes) ? 0 : 1;
-        const bNeed = isSpecialRequestNeedsAcAction(b, workflowNodes) ? 0 : 1;
-        if (aNeed !== bNeed) return aNeed - bNeed;
+        const oa = catOrder[getSpecialRequestFeedbackCategory(a, workflowNodes)];
+        const ob = catOrder[getSpecialRequestFeedbackCategory(b, workflowNodes)];
+        if (oa !== ob) return oa - ob;
         return b.id - a.id;
       });
       grp.signature = grp.items
@@ -357,10 +448,12 @@ export function AcFeedbackBatchModal({
       return grp;
     });
 
-    // Prioritaskan AC yang punya pesanan Butuh Tindakan paling banyak
     list.sort((a, b) => {
       if (b.needsActionItems.length !== a.needsActionItems.length) {
         return b.needsActionItems.length - a.needsActionItems.length;
+      }
+      if (b.pendingPicItems.length !== a.pendingPicItems.length) {
+        return b.pendingPicItems.length - a.pendingPicItems.length;
       }
       if (b.items.length !== a.items.length) {
         return b.items.length - a.items.length;
@@ -371,22 +464,29 @@ export function AcFeedbackBatchModal({
     return list;
   }, [items, workflowNodes, recipientRole]);
 
-  // Hydrate sentMap & pre-select target AC/AM saat modal dibuka
+  // Hydrate sentMap, template pengajuan_feedback, & profil PIC saat modal dibuka
   useEffect(() => {
     if (!open) return;
     let active = true;
+
     Promise.resolve().then(() => {
       if (!active) return;
       setSentMap(readSentFeedbackMap(tanggal));
       setActionNotice(null);
       setPhoneFeedback(null);
+      setEditingMode("none");
+      setTplError(null);
       setRecipientRole(initialRecipientRole);
       if (initialRecipientKey) {
-        setSelectedAcKey(`${initialRecipientRole}::${initialRecipientKey.trim().toUpperCase()}`);
+        setSelectedAcKey(
+          `${initialRecipientRole}::${initialRecipientKey.trim().toUpperCase()}`
+        );
       } else {
         setSelectedAcKey("");
       }
+      setLoadingTemplates(true);
     });
+
     checkExtensionWaStatus()
       .then((res) => {
         if (active) setExtInstalled(res.extensionInstalled);
@@ -394,16 +494,101 @@ export function AcFeedbackBatchModal({
       .catch(() => {
         if (active) setExtInstalled(false);
       });
+
+    const tplReq = fetch("/api/wa/templates", { cache: "no-store" })
+      .then((r) => r.json())
+      .catch(() => null);
+    const profReq = fetch("/api/profile", { cache: "no-store" })
+      .then((r) => r.json())
+      .catch(() => null);
+
+    Promise.all([tplReq, profReq])
+      .then(([tplJson, profJson]) => {
+        if (!active) return;
+
+        let resolvedUid: string | null = null;
+        let resolvedUname = picName;
+
+        if (tplJson?.ok) {
+          if (typeof tplJson.currentUserId === "string" && tplJson.currentUserId) {
+            resolvedUid = tplJson.currentUserId;
+            setCurrentUserId(tplJson.currentUserId);
+          }
+          if (
+            typeof tplJson.currentUserName === "string" &&
+            tplJson.currentUserName
+          ) {
+            resolvedUname = tplJson.currentUserName;
+            setCurrentUserName(tplJson.currentUserName);
+          }
+          if (typeof tplJson.currentUserRole === "string" && tplJson.currentUserRole) {
+            setCurrentUserRole(tplJson.currentUserRole);
+          }
+
+          const dbPengajuan = Array.isArray(tplJson.templates)
+            ? (tplJson.templates as WaTemplateRecord[]).filter(
+                (t) => t.kategori === "pengajuan_feedback"
+              )
+            : [];
+          const merged = [...dbPengajuan, ...DEFAULT_PENGAJUAN_FEEDBACK_TEMPLATES];
+          setTemplates(merged);
+
+          const key = resolvedUid || resolvedUname || "default";
+          const lastId = readLastFeedbackTemplateId(key);
+          const exact =
+            lastId != null ? merged.find((t) => t.id === lastId) : null;
+          const firstOwn = merged.find((t) =>
+            isOwnedByCurrentPic(t, resolvedUid, resolvedUname)
+          );
+          const chosen = exact || firstOwn || merged[0];
+          setSelectedTemplateId(chosen.id);
+        } else {
+          setTemplates(DEFAULT_PENGAJUAN_FEEDBACK_TEMPLATES);
+          setSelectedTemplateId(DEFAULT_PENGAJUAN_FEEDBACK_TEMPLATES[0].id);
+        }
+
+        if (profJson?.ok && profJson.myProfile) {
+          const mp = profJson.myProfile;
+          const pref =
+            mp.preferensi && typeof mp.preferensi === "object"
+              ? (mp.preferensi as Record<string, unknown>)
+              : {};
+          setPicProfile({
+            namaPanggilan:
+              (typeof mp.nama_panggilan === "string" && mp.nama_panggilan.trim()) ||
+              (typeof mp.nama === "string" && mp.nama.trim()) ||
+              picName,
+            noKantor: typeof mp.no_kantor === "string" ? mp.no_kantor.trim() : "",
+            signatureWa:
+              typeof pref.signature_wa === "string" ? pref.signature_wa.trim() : "",
+          });
+        }
+      })
+      .finally(() => {
+        if (active) setLoadingTemplates(false);
+      });
+
     return () => {
       active = false;
     };
-  }, [open, tanggal, initialRecipientKey, initialRecipientRole]);
+  }, [open, tanggal, initialRecipientKey, initialRecipientRole, picName]);
 
-  // Filter daftar AC di panel kiri
+  const activeTemplate = useMemo(
+    () =>
+      templates.find((t) => t.id === selectedTemplateId) ??
+      templates[0] ??
+      DEFAULT_PENGAJUAN_FEEDBACK_TEMPLATES[0],
+    [templates, selectedTemplateId]
+  );
+
+  // Filter daftar AC/AM di panel kiri
   const filteredAcGroups = useMemo(() => {
     const q = acSearch.trim().toLowerCase();
     return acGroups.filter((grp) => {
       if (acListFilter === "NEEDS_ACTION" && grp.needsActionItems.length === 0) {
+        return false;
+      }
+      if (acListFilter === "PENDING_PIC" && grp.pendingPicItems.length === 0) {
         return false;
       }
       if (acListFilter === "UNSENT") {
@@ -423,7 +608,6 @@ export function AcFeedbackBatchModal({
     [acGroups, selectedAcKey]
   );
 
-  // Item yang dicentang untuk AC terpilih
   const selectedIdsForCurrentAc = useMemo(() => {
     if (!selectedGroup) return [];
     const custom = selectedIdsByAc[selectedGroup.key];
@@ -440,24 +624,43 @@ export function AcFeedbackBatchModal({
     return selectedGroup.items.filter((it) => idSet.has(it.id));
   }, [selectedGroup, selectedIdsForCurrentAc]);
 
-  // Generate ulang pesan template setiap kali AC / pilihan item / gaya template berubah
+  // Render pesan menggunakan engine template WA standar + variabel pengajuan
   const generatedMessage = useMemo(() => {
     if (!selectedGroup) return "";
-    return buildFeedbackMessage({
+    const tplBody =
+      editingMode !== "none" && tplIsi.trim()
+        ? tplIsi
+        : activeTemplate.isi_template;
+    const customVars = buildPengajuanCustomVars({
       group: selectedGroup,
       selectedItems: selectedItemsForCurrentAc,
       workflowNodes,
-      style: templateStyle,
+    });
+    return renderWaTemplate(tplBody, {
+      mode: "ac",
       tanggal,
-      picName,
+      picLogin: currentUserName || picName,
+      namaPanggilan: picProfile.namaPanggilan || picName,
+      noKantorPic: picProfile.noKantor,
+      signaturePic: picProfile.signatureWa || undefined,
+      cabang: selectedGroup.cabang,
+      namaAc: customVars.nama_ac,
+      noAc: customVars.no_ac,
+      namaAm: customVars.nama_am,
+      noAm: customVars.no_am,
+      customVars,
     });
   }, [
     selectedGroup,
     selectedItemsForCurrentAc,
     workflowNodes,
-    templateStyle,
+    activeTemplate,
+    editingMode,
+    tplIsi,
     tanggal,
+    currentUserName,
     picName,
+    picProfile,
   ]);
 
   const isMessageEdited = Boolean(
@@ -467,7 +670,6 @@ export function AcFeedbackBatchModal({
     ? customMessageDraft!.text
     : generatedMessage;
 
-  // Tutup dengan tombol Escape
   useEffect(() => {
     if (!open) return;
     function onKey(e: KeyboardEvent) {
@@ -499,6 +701,146 @@ export function AcFeedbackBatchModal({
     [tanggal]
   );
 
+  function selectTemplate(tpl: WaTemplateRecord) {
+    setSelectedTemplateId(tpl.id);
+    setCustomMessageDraft(null);
+    setEditingMode("none");
+    setTplError(null);
+    saveLastFeedbackTemplateId(userStorageKey, tpl.id);
+  }
+
+  function openCreateTemplateEditor(copyFrom?: WaTemplateRecord) {
+    setEditingMode("create");
+    setEditingTemplateId(null);
+    setTplNama(
+      copyFrom
+        ? `${copyFrom.nama.replace(/\s*\(Custom.*\)$/i, "")} (Custom)`
+        : "Template Balasan Pengajuan"
+    );
+    setTplIsi(
+      copyFrom
+        ? copyFrom.isi_template
+        : DEFAULT_PENGAJUAN_FEEDBACK_TEMPLATES[0].isi_template
+    );
+    setTplShared(false);
+    setTplError(null);
+  }
+
+  function openEditTemplateEditor(tpl: WaTemplateRecord) {
+    const canModify =
+      tpl.id > 0 &&
+      (isOwnedByCurrentPic(tpl, currentUserId, currentUserName) ||
+        currentUserRole === "super_admin");
+    if (!canModify) {
+      openCreateTemplateEditor(tpl);
+      return;
+    }
+    setEditingMode("edit");
+    setEditingTemplateId(tpl.id);
+    setTplNama(tpl.nama);
+    setTplIsi(tpl.isi_template);
+    setTplShared(Boolean(tpl.is_shared));
+    setTplError(null);
+  }
+
+  function insertVariableAtCursor(variableLabel: string) {
+    const el = tplTextareaRef.current;
+    if (!el) {
+      setTplIsi((prev) => `${prev}${prev.endsWith(" ") || !prev ? "" : " "}${variableLabel}`);
+      return;
+    }
+    const start = el.selectionStart ?? tplIsi.length;
+    const end = el.selectionEnd ?? tplIsi.length;
+    const next =
+      tplIsi.slice(0, start) + variableLabel + tplIsi.slice(end);
+    setTplIsi(next);
+    window.requestAnimationFrame(() => {
+      el.focus();
+      const pos = start + variableLabel.length;
+      el.setSelectionRange(pos, pos);
+    });
+  }
+
+  async function handleSaveTemplate() {
+    const nama = tplNama.trim();
+    const isi = tplIsi.trim();
+    if (nama.length < 2 || isi.length < 5) {
+      setTplError("Nama template minimal 2 huruf dan isi minimal 5 karakter.");
+      return;
+    }
+    setSavingTpl(true);
+    setTplError(null);
+    try {
+      const isEdit = editingMode === "edit" && editingTemplateId != null && editingTemplateId > 0;
+      const res = await fetch(
+        isEdit ? `/api/wa/templates/${editingTemplateId}` : "/api/wa/templates",
+        {
+          method: isEdit ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            nama,
+            kategori: "pengajuan_feedback",
+            isi_template: isi,
+            auto_rule: "manual",
+            is_shared: tplShared,
+          }),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok || !data?.ok || !data?.template) {
+        throw new Error(
+          data?.detail || data?.error || "Gagal menyimpan template pengajuan."
+        );
+      }
+      const saved = data.template as WaTemplateRecord;
+      setTemplates((prev) => {
+        const dbOnly = prev.filter((t) => t.id > 0 && t.id !== saved.id);
+        return [saved, ...dbOnly, ...DEFAULT_PENGAJUAN_FEEDBACK_TEMPLATES];
+      });
+      setSelectedTemplateId(saved.id);
+      saveLastFeedbackTemplateId(userStorageKey, saved.id);
+      setEditingMode("none");
+      setCustomMessageDraft(null);
+      setActionNotice(`Template "${saved.nama}" berhasil disimpan.`);
+    } catch (err) {
+      setTplError(
+        err instanceof Error ? err.message : "Gagal menyimpan template WA."
+      );
+    } finally {
+      setSavingTpl(false);
+    }
+  }
+
+  async function handleDeleteTemplate(tpl: WaTemplateRecord) {
+    if (tpl.id <= 0) return;
+    setSavingTpl(true);
+    setTplError(null);
+    try {
+      const res = await fetch(`/api/wa/templates/${tpl.id}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) {
+        throw new Error(data?.error || "Gagal menghapus template.");
+      }
+      setTemplates((prev) => {
+        const next = prev.filter((t) => t.id !== tpl.id);
+        return next.length > 0 ? next : DEFAULT_PENGAJUAN_FEEDBACK_TEMPLATES;
+      });
+      if (selectedTemplateId === tpl.id) {
+        setSelectedTemplateId(DEFAULT_PENGAJUAN_FEEDBACK_TEMPLATES[0].id);
+      }
+      setEditingMode("none");
+      setActionNotice(`Template "${tpl.nama}" dihapus.`);
+    } catch (err) {
+      setTplError(
+        err instanceof Error ? err.message : "Gagal menghapus template."
+      );
+    } finally {
+      setSavingTpl(false);
+    }
+  }
+
   function toggleItemSelection(itemId: number) {
     if (!selectedGroup) return;
     const current = new Set(selectedIdsForCurrentAc);
@@ -510,30 +852,31 @@ export function AcFeedbackBatchModal({
     }));
   }
 
-  function applyQuickSelection(mode: "ALL" | "NEEDS_ACTION" | "DONE") {
+  function applyQuickSelection(
+    mode: "ALL" | "NEEDS_ACTION" | "PENDING_PIC" | "DONE"
+  ) {
     if (!selectedGroup) return;
     const nextIds =
       mode === "ALL"
         ? selectedGroup.items.map((i) => i.id)
         : mode === "NEEDS_ACTION"
           ? selectedGroup.needsActionItems.map((i) => i.id)
-          : selectedGroup.doneItems.map((i) => i.id);
+          : mode === "PENDING_PIC"
+            ? selectedGroup.pendingPicItems.map((i) => i.id)
+            : selectedGroup.doneItems.map((i) => i.id);
     setSelectedIdsByAc((prev) => ({
       ...prev,
       [selectedGroup.key]: nextIds,
     }));
-    if (mode === "NEEDS_ACTION") {
-      setTemplateStyle("BUTUH_TINDAKAN");
-    } else if (templateStyle === "BUTUH_TINDAKAN") {
-      setTemplateStyle("SEDERHANA");
-    }
   }
 
   async function handleSavePhone() {
     if (!selectedGroup) return;
     const raw = currentPhoneValue.trim();
     if (!raw) {
-      setPhoneFeedback(`Masukkan nomor WhatsApp ${selectedGroup.role} terlebih dahulu.`);
+      setPhoneFeedback(
+        `Masukkan nomor WhatsApp ${selectedGroup.role} terlebih dahulu.`
+      );
       return;
     }
     setSavingPhone(true);
@@ -543,13 +886,15 @@ export function AcFeedbackBatchModal({
         selectedGroup.role === "AM"
           ? {
               scope: "am",
-              cabang: selectedGroup.cabang !== "-" ? selectedGroup.cabang : undefined,
+              cabang:
+                selectedGroup.cabang !== "-" ? selectedGroup.cabang : undefined,
               namaAm: selectedGroup.namaAc,
               phone: raw,
             }
           : {
               scope: "ac",
-              cabang: selectedGroup.cabang !== "-" ? selectedGroup.cabang : undefined,
+              cabang:
+                selectedGroup.cabang !== "-" ? selectedGroup.cabang : undefined,
               namaAc: selectedGroup.namaAc,
               phone: raw,
             };
@@ -560,9 +905,13 @@ export function AcFeedbackBatchModal({
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
-        throw new Error(data.error || `Gagal menyimpan nomor WhatsApp ${selectedGroup.role}.`);
+        throw new Error(
+          data.error || `Gagal menyimpan nomor WhatsApp ${selectedGroup.role}.`
+        );
       }
-      setPhoneFeedback(`Nomor WA ${selectedGroup.role} tersimpan bersama untuk semua PIC.`);
+      setPhoneFeedback(
+        `Nomor WA ${selectedGroup.role} tersimpan bersama untuk semua PIC.`
+      );
       onContactUpdated?.();
     } catch (err) {
       setPhoneFeedback(
@@ -578,7 +927,7 @@ export function AcFeedbackBatchModal({
     const normalized = normalizeWaPhone(currentPhoneValue);
     if (!normalized) {
       setActionNotice(
-        `Nomor WhatsApp untuk AC ${selectedGroup.namaAc} masih kosong. Isi nomor WA terlebih dahulu atau gunakan tombol Salin Pesan.`
+        `Nomor WhatsApp untuk ${selectedGroup.role} ${selectedGroup.namaAc} masih kosong. Isi nomor WA terlebih dahulu atau gunakan tombol Salin Pesan.`
       );
       return;
     }
@@ -618,10 +967,14 @@ export function AcFeedbackBatchModal({
       await navigator.clipboard.writeText(messageText);
       setCopiedMsg(true);
       markGroupAsSent(selectedGroup, selectedItemsForCurrentAc.length);
-      setActionNotice(`Pesan feedback untuk ${selectedGroup.namaAc} disalin ke clipboard.`);
+      setActionNotice(
+        `Pesan feedback untuk ${selectedGroup.namaAc} disalin ke clipboard.`
+      );
       window.setTimeout(() => setCopiedMsg(false), 1800);
     } catch {
-      setActionNotice("Gagal menyalin pesan otomatis. Pilih teks lalu tekan Ctrl+C.");
+      setActionNotice(
+        "Gagal menyalin pesan otomatis. Pilih teks lalu tekan Ctrl+C."
+      );
     }
   }
 
@@ -630,9 +983,17 @@ export function AcFeedbackBatchModal({
   const totalNeedsActionAcs = acGroups.filter(
     (g) => g.needsActionItems.length > 0
   ).length;
+  const totalPendingPicAcs = acGroups.filter(
+    (g) => g.pendingPicItems.length > 0
+  ).length;
   const totalSentAcs = acGroups.filter(
     (g) => sentMap[g.key]?.signature === g.signature
   ).length;
+
+  const canEditActiveTemplate =
+    activeTemplate.id > 0 &&
+    (isOwnedByCurrentPic(activeTemplate, currentUserId, currentUserName) ||
+      currentUserRole === "super_admin");
 
   return (
     <div
@@ -642,7 +1003,7 @@ export function AcFeedbackBatchModal({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Kirim Feedback Batch ke AC via WhatsApp"
+        aria-label="Kirim Feedback Batch ke AC/AM via WhatsApp"
         className="flex h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border-2 border-zinc-900 bg-white shadow-[8px_8px_0px_#18181B]"
         onClick={(e) => e.stopPropagation()}
       >
@@ -654,12 +1015,14 @@ export function AcFeedbackBatchModal({
             </div>
             <div className="min-w-0">
               <h2 className="truncate text-sm font-black uppercase tracking-wide sm:text-base">
-                Chat Balik WA ke AC / AM (Pengajuan &amp; Validasi)
+                Chat Balik WA ke AC / AM (Semua Status Pengajuan)
               </h2>
               <p className="text-[11px] font-semibold text-blue-100">
-                Otomatis kumpulkan banyak pesanan per {recipientRole} • Pisahkan{" "}
-                <span className="text-[#FFD100]">Belum Bisa Diproses</span>{" "}
-                &amp; <span className="text-emerald-200">Sudah Selesai</span> ({acGroups.length} {recipientRole} • {totalSentAcs} sudah di-WA)
+                Gabung semua status per {recipientRole}:{" "}
+                <span className="text-[#FFD100]">Perlu Proses Ulang</span>,{" "}
+                <span className="text-sky-200">Belum Diproses PIC</span> &amp;{" "}
+                <span className="text-emerald-200">Selesai</span> ({acGroups.length}{" "}
+                {recipientRole} • {totalSentAcs} sudah di-WA)
               </p>
             </div>
           </div>
@@ -668,7 +1031,7 @@ export function AcFeedbackBatchModal({
             type="button"
             onClick={onClose}
             aria-label="Tutup modal feedback AC"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border-2 border-zinc-900 bg-white text-zinc-900 hover:bg-red-50 hover:text-red-700"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border-2 border-zinc-900 bg-white text-zinc-900 hover:bg-red-50 hover:text-red-700 cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
@@ -678,13 +1041,12 @@ export function AcFeedbackBatchModal({
           <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
             <Users className="h-10 w-10 text-zinc-300" aria-hidden="true" />
             <p className="text-base font-black text-zinc-800">
-              Belum ada pengajuan yang diproses PIC untuk dikirim feedback
+              Belum ada data pengajuan yang memiliki nama AC atau AM
             </p>
             <p className="max-w-md text-xs font-medium text-zinc-500">
-              Ubah kolom <strong>STATUS MONITORING</strong> pada pengajuan AC (misal{" "}
-              <em>Sudah Batal</em>, <em>Pesanan POD Masih Terkunci</em>, atau{" "}
-              <em>POD Ditolak</em>) terlebih dahulu, lalu buka menu ini untuk mengirim
-              rekap feedback ke AC secara serentak.
+              Daftar AC/AM muncul otomatis begitu ada pengajuan masuk (baik yang
+              masih berstatus <strong>Belum</strong> maupun yang sudah diproses
+              PIC).
             </p>
           </div>
         ) : (
@@ -734,7 +1096,11 @@ export function AcFeedbackBatchModal({
                       { id: "ALL", label: `Semua (${acGroups.length})` },
                       {
                         id: "NEEDS_ACTION",
-                        label: `Butuh Tindakan (${totalNeedsActionAcs})`,
+                        label: `Ulang (${totalNeedsActionAcs})`,
+                      },
+                      {
+                        id: "PENDING_PIC",
+                        label: `Belum (${totalPendingPicAcs})`,
                       },
                       {
                         id: "UNSENT",
@@ -746,7 +1112,7 @@ export function AcFeedbackBatchModal({
                       key={f.id}
                       type="button"
                       onClick={() => setAcListFilter(f.id)}
-                      className={`h-7 rounded-lg border px-2 text-[10.5px] font-black transition ${
+                      className={`h-7 rounded-lg border px-2 text-[10.5px] font-black transition cursor-pointer ${
                         acListFilter === f.id
                           ? "border-zinc-900 bg-zinc-900 text-white"
                           : "border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-100"
@@ -761,7 +1127,7 @@ export function AcFeedbackBatchModal({
               <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-2.5">
                 {filteredAcGroups.length === 0 ? (
                   <p className="py-8 text-center text-xs font-bold text-zinc-500">
-                    Tidak ada AC cocok dengan filter.
+                    Tidak ada {recipientRole} cocok dengan filter.
                   </p>
                 ) : (
                   filteredAcGroups.map((grp) => {
@@ -770,8 +1136,7 @@ export function AcFeedbackBatchModal({
                     const isSentUpToDate = sentRec?.signature === grp.signature;
                     const hasNewUpdateAfterSent =
                       Boolean(sentRec) && !isSentUpToDate;
-                    const resolvedPhone =
-                      phoneOverrides[grp.key] ?? grp.phone;
+                    const resolvedPhone = phoneOverrides[grp.key] ?? grp.phone;
 
                     return (
                       <button
@@ -782,7 +1147,7 @@ export function AcFeedbackBatchModal({
                           setActionNotice(null);
                           setPhoneFeedback(null);
                         }}
-                        className={`w-full rounded-xl border-2 p-2.5 text-left transition ${
+                        className={`w-full rounded-xl border-2 p-2.5 text-left transition cursor-pointer ${
                           isSelected
                             ? "border-zinc-900 bg-[#FFF8D6] shadow-[3px_3px_0px_#18181B]"
                             : "border-zinc-200 bg-white hover:border-zinc-400"
@@ -816,7 +1181,13 @@ export function AcFeedbackBatchModal({
                           {grp.needsActionItems.length > 0 && (
                             <span className="inline-flex items-center gap-0.5 rounded-md border border-orange-400 bg-orange-50 px-1.5 py-0.5 text-[10px] font-black text-orange-800">
                               <AlertTriangle className="h-2.5 w-2.5" />
-                              {grp.needsActionItems.length} Butuh Tindakan
+                              {grp.needsActionItems.length} Ulang
+                            </span>
+                          )}
+                          {grp.pendingPicItems.length > 0 && (
+                            <span className="inline-flex items-center gap-0.5 rounded-md border border-sky-300 bg-sky-50 px-1.5 py-0.5 text-[10px] font-black text-sky-900">
+                              <Clock className="h-2.5 w-2.5" />
+                              {grp.pendingPicItems.length} Belum
                             </span>
                           )}
                           {grp.doneItems.length > 0 && (
@@ -833,10 +1204,10 @@ export function AcFeedbackBatchModal({
               </div>
             </div>
 
-            {/* Panel Kanan: Detail AC Terpilih, Checklist Pesanan & Editor Pesan WA */}
+            {/* Panel Kanan: Checklist Pesanan, Template Simpel & Preview Pesan WA */}
             {selectedGroup && (
               <div className="flex min-h-0 flex-col bg-white lg:col-span-8">
-                {/* Bar Info AC & Input Nomor WA */}
+                {/* Bar Info AC/AM & Input Nomor WA */}
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 bg-zinc-50/80 px-4 py-2.5">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
@@ -882,8 +1253,8 @@ export function AcFeedbackBatchModal({
                       type="button"
                       disabled={savingPhone || !currentPhoneValue.trim()}
                       onClick={() => void handleSavePhone()}
-                      title="Simpan nomor WA AC ke database agar bisa dipakai semua PIC"
-                      className="inline-flex h-8 items-center gap-1 rounded-lg border-2 border-zinc-900 bg-white px-2.5 text-[11px] font-black text-zinc-900 hover:bg-[#FFF8D6] disabled:opacity-50"
+                      title={`Simpan nomor WA ${selectedGroup.role} ke database agar bisa dipakai semua PIC`}
+                      className="inline-flex h-8 items-center gap-1 rounded-lg border-2 border-zinc-900 bg-white px-2.5 text-[11px] font-black text-zinc-900 hover:bg-[#FFF8D6] disabled:opacity-50 cursor-pointer"
                     >
                       {savingPhone ? (
                         <Loader2 className="h-3 w-3 animate-spin" />
@@ -895,9 +1266,9 @@ export function AcFeedbackBatchModal({
                   </div>
                 </div>
 
-                {/* Body Scrollable: Checklist Pesanan + Template & Preview Pesan */}
+                {/* Body Scrollable */}
                 <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
-                  {/* Checklist Pesanan yang Disertakan */}
+                  {/* Checklist Pesanan */}
                   <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-2.5">
                     <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5">
                       <span className="text-[11px] font-black uppercase tracking-wide text-zinc-700">
@@ -908,7 +1279,7 @@ export function AcFeedbackBatchModal({
                         <button
                           type="button"
                           onClick={() => applyQuickSelection("ALL")}
-                          className="rounded-md border border-zinc-300 bg-white px-2 py-0.5 text-[10.5px] font-bold text-zinc-700 hover:bg-zinc-100"
+                          className="rounded-md border border-zinc-300 bg-white px-2 py-0.5 text-[10.5px] font-bold text-zinc-700 hover:bg-zinc-100 cursor-pointer"
                         >
                           Semua ({selectedGroup.items.length})
                         </button>
@@ -916,18 +1287,27 @@ export function AcFeedbackBatchModal({
                           <button
                             type="button"
                             onClick={() => applyQuickSelection("NEEDS_ACTION")}
-                            className="rounded-md border border-orange-300 bg-orange-50 px-2 py-0.5 text-[10.5px] font-extrabold text-orange-800 hover:bg-orange-100"
+                            className="rounded-md border border-orange-300 bg-orange-50 px-2 py-0.5 text-[10.5px] font-extrabold text-orange-800 hover:bg-orange-100 cursor-pointer"
                           >
-                            Hanya Butuh Tindakan ({selectedGroup.needsActionItems.length})
+                            Perlu Proses Ulang ({selectedGroup.needsActionItems.length})
+                          </button>
+                        )}
+                        {selectedGroup.pendingPicItems.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => applyQuickSelection("PENDING_PIC")}
+                            className="rounded-md border border-sky-300 bg-sky-50 px-2 py-0.5 text-[10.5px] font-extrabold text-sky-900 hover:bg-sky-100 cursor-pointer"
+                          >
+                            Belum Diproses ({selectedGroup.pendingPicItems.length})
                           </button>
                         )}
                         {selectedGroup.doneItems.length > 0 && (
                           <button
                             type="button"
                             onClick={() => applyQuickSelection("DONE")}
-                            className="rounded-md border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[10.5px] font-extrabold text-emerald-800 hover:bg-emerald-100"
+                            className="rounded-md border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[10.5px] font-extrabold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
                           >
-                            Hanya Selesai ({selectedGroup.doneItems.length})
+                            Sudah Selesai ({selectedGroup.doneItems.length})
                           </button>
                         )}
                       </div>
@@ -936,7 +1316,7 @@ export function AcFeedbackBatchModal({
                     <div className="max-h-40 space-y-1 overflow-y-auto pr-1">
                       {selectedGroup.items.map((item) => {
                         const checked = selectedIdsForCurrentAc.includes(item.id);
-                        const needsAction = isSpecialRequestNeedsAcAction(
+                        const cat = getSpecialRequestFeedbackCategory(
                           item,
                           workflowNodes
                         );
@@ -951,9 +1331,11 @@ export function AcFeedbackBatchModal({
                             key={item.id}
                             className={`flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-xs transition ${
                               checked
-                                ? needsAction
+                                ? cat === "NEEDS_ACTION"
                                   ? "border-orange-300 bg-orange-50/70"
-                                  : "border-emerald-200 bg-white"
+                                  : cat === "PENDING_PIC"
+                                    ? "border-sky-300 bg-sky-50/50"
+                                    : "border-emerald-200 bg-white"
                                 : "border-zinc-200 bg-zinc-100/60 opacity-60"
                             }`}
                           >
@@ -985,7 +1367,7 @@ export function AcFeedbackBatchModal({
                             <span
                               className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-black ${statusPill}`}
                             >
-                              {item.status}
+                              {item.status || "Belum"}
                             </span>
                           </label>
                         );
@@ -993,50 +1375,218 @@ export function AcFeedbackBatchModal({
                     </div>
                   </div>
 
-                  {/* Gaya Template + Editor Pesan WhatsApp */}
-                  <div className="space-y-2">
+                  {/* Pemilih Template WA Simpel & Dapat Diubah */}
+                  <div className="space-y-2 rounded-xl border border-zinc-200 bg-zinc-50/60 p-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="inline-flex items-center gap-1 text-[11px] font-black uppercase text-zinc-600">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-black uppercase text-zinc-700">
                           <Sparkles className="h-3.5 w-3.5 text-[#00529B]" />
-                          Format Pesan:
+                          Template Pesan:
                         </span>
-                        {(
-                          [
-                            { id: "SEDERHANA", label: "Sederhana (Cepat)" },
-                            { id: "LENGKAP", label: "Lengkap + Detail" },
-                            { id: "BUTUH_TINDAKAN", label: "Khusus Belum Diproses" },
-                          ] as const
-                        ).map((opt) => (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            onClick={() => setTemplateStyle(opt.id)}
-                            className={`h-7 rounded-lg border px-2.5 text-[11px] font-extrabold transition ${
-                              templateStyle === opt.id
-                                ? "border-[#00529B] bg-[#00529B] text-white"
-                                : "border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-100"
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
+                        {loadingTemplates ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-zinc-500" />
+                        ) : (
+                          templates.map((tpl) => {
+                            const isActive = activeTemplate.id === tpl.id;
+                            const isOwn = isOwnedByCurrentPic(
+                              tpl,
+                              currentUserId,
+                              currentUserName
+                            );
+                            const isSys = isSystemWaTemplate(tpl);
+                            return (
+                              <button
+                                key={tpl.id}
+                                type="button"
+                                onClick={() => selectTemplate(tpl)}
+                                className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-black transition cursor-pointer ${
+                                  isActive
+                                    ? "border-zinc-900 bg-[#00529B] text-white"
+                                    : "border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-100"
+                                }`}
+                              >
+                                <span>{tpl.nama}</span>
+                                <span
+                                  className={`rounded px-1 text-[9px] font-extrabold ${
+                                    isActive
+                                      ? "bg-white/20 text-white"
+                                      : isOwn
+                                        ? "bg-blue-50 text-[#00529B]"
+                                        : isSys
+                                          ? "bg-zinc-100 text-zinc-600"
+                                          : "bg-amber-50 text-amber-800"
+                                  }`}
+                                >
+                                  {isOwn ? "Saya" : isSys ? "Bawaan" : "Tim"}
+                                </span>
+                              </button>
+                            );
+                          })
+                        )}
                       </div>
 
+                      <div className="flex flex-wrap items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            editingMode === "none"
+                              ? openEditTemplateEditor(activeTemplate)
+                              : setEditingMode("none")
+                          }
+                          className="inline-flex h-7 items-center gap-1 rounded-lg border border-zinc-900 bg-white px-2 text-[10.5px] font-black text-zinc-900 hover:bg-[#FFF8D6] cursor-pointer"
+                        >
+                          <Edit3 className="h-3 w-3" />
+                          <span>
+                            {editingMode !== "none"
+                              ? "Tutup Editor"
+                              : canEditActiveTemplate
+                                ? "Ubah Template"
+                                : "Salin & Ubah"}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openCreateTemplateEditor()}
+                          className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#00529B] bg-blue-50 px-2 text-[10.5px] font-black text-[#00529B] hover:bg-blue-100 cursor-pointer"
+                        >
+                          <Plus className="h-3 w-3" />
+                          <span>Template Baru</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Panel Editor Template Simpel + Variabel Siap Pakai */}
+                    {editingMode !== "none" && (
+                      <div className="space-y-2 rounded-xl border-2 border-zinc-900 bg-white p-3 shadow-[3px_3px_0px_#18181B]">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-black text-zinc-900">
+                            {editingMode === "edit"
+                              ? "Ubah Template Balasan Pengajuan"
+                              : "Buat Template Balasan Baru"}
+                          </span>
+                          <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-zinc-700">
+                            <input
+                              type="checkbox"
+                              checked={tplShared}
+                              onChange={(e) => setTplShared(e.target.checked)}
+                              className="h-3.5 w-3.5 accent-[#00529B]"
+                            />
+                            <span>Bagikan ke semua PIC</span>
+                          </label>
+                        </div>
+
+                        <input
+                          type="text"
+                          value={tplNama}
+                          onChange={(e) => setTplNama(e.target.value)}
+                          placeholder="Nama template (contoh: Balasan Batal & POD Simpel)"
+                          className="h-8 w-full rounded-lg border border-zinc-300 bg-zinc-50 px-2.5 text-xs font-bold text-zinc-900 focus:border-[#00529B] focus:bg-white focus:outline-none"
+                        />
+
+                        {/* Variabel Siap Pakai (1-Klik Sisipkan) */}
+                        <div className="space-y-1">
+                          <p className="text-[10.5px] font-bold text-zinc-500">
+                            Klik variabel di bawah untuk menyisipkan otomatis ke
+                            isi template:
+                          </p>
+                          <div className="flex max-h-24 flex-wrap gap-1 overflow-y-auto rounded-lg border border-zinc-200 bg-zinc-50 p-1.5">
+                            {PENGAJUAN_FEEDBACK_VARIABLES.map((v) => (
+                              <button
+                                key={v.key}
+                                type="button"
+                                title={v.description}
+                                onClick={() => insertVariableAtCursor(v.label)}
+                                className="rounded border border-blue-200 bg-white px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#00529B] hover:border-[#00529B] hover:bg-blue-50 cursor-pointer"
+                              >
+                                {v.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <textarea
+                          ref={tplTextareaRef}
+                          rows={6}
+                          value={tplIsi}
+                          onChange={(e) => setTplIsi(e.target.value)}
+                          placeholder="Tulis template WA dengan variabel seperti {{sapaan}}, {{nama_penerima}}, {{daftar_pesanan}}, {{signature_pic}}..."
+                          className="w-full rounded-lg border border-zinc-300 bg-white p-2.5 font-mono text-[11.5px] leading-relaxed text-zinc-900 focus:border-[#00529B] focus:outline-none"
+                        />
+
+                        {tplError && (
+                          <p className="rounded-lg border border-red-300 bg-red-50 px-2.5 py-1.5 text-[11px] font-bold text-red-700">
+                            {tplError}
+                          </p>
+                        )}
+
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            {editingMode === "edit" &&
+                              editingTemplateId != null &&
+                              editingTemplateId > 0 && (
+                                <button
+                                  type="button"
+                                  disabled={savingTpl}
+                                  onClick={() =>
+                                    void handleDeleteTemplate(activeTemplate)
+                                  }
+                                  className="inline-flex h-7 items-center gap-1 rounded-lg border border-red-300 bg-red-50 px-2.5 text-[11px] font-black text-red-700 hover:bg-red-100 disabled:opacity-50 cursor-pointer"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                  <span>Hapus</span>
+                                </button>
+                              )}
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingMode("none");
+                                setTplError(null);
+                              }}
+                              className="inline-flex h-7 items-center rounded-lg border border-zinc-300 bg-white px-2.5 text-[11px] font-bold text-zinc-700 hover:bg-zinc-100 cursor-pointer"
+                            >
+                              Batal
+                            </button>
+                            <button
+                              type="button"
+                              disabled={savingTpl}
+                              onClick={() => void handleSaveTemplate()}
+                              className="inline-flex h-7 items-center gap-1 rounded-lg border-2 border-zinc-900 bg-[#00529B] px-3 text-[11px] font-black text-white hover:bg-[#003E78] disabled:opacity-50 cursor-pointer"
+                            >
+                              {savingTpl ? (
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                              ) : (
+                                <Save className="h-3 w-3" />
+                              )}
+                              <span>Simpan Template</span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Preview / Edit Langsung Pesan WhatsApp Siap Kirim */}
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-black uppercase tracking-wide text-zinc-600">
+                        Pratinjau &amp; Edit Pesan Siap Kirim
+                      </span>
                       {isMessageEdited && (
                         <button
                           type="button"
                           onClick={() => setCustomMessageDraft(null)}
-                          className="inline-flex items-center gap-1 text-[11px] font-bold text-[#00529B] hover:underline"
+                          className="inline-flex items-center gap-1 text-[11px] font-bold text-[#00529B] hover:underline cursor-pointer"
                         >
                           <RotateCcw className="h-3 w-3" />
-                          <span>Reset Template</span>
+                          <span>Reset ke Hasil Template</span>
                         </button>
                       )}
                     </div>
 
                     <textarea
-                      rows={11}
+                      rows={9}
                       value={messageText}
                       onChange={(e) =>
                         setCustomMessageDraft({
@@ -1066,7 +1616,8 @@ export function AcFeedbackBatchModal({
                       </span>
                     ) : (
                       <span>
-                        Membuka WhatsApp via <code className="font-mono">wa.me</code> atau salin pesan langsung
+                        Membuka WhatsApp via <code className="font-mono">wa.me</code>{" "}
+                        atau salin pesan langsung
                       </span>
                     )}
                   </div>
@@ -1076,7 +1627,7 @@ export function AcFeedbackBatchModal({
                       type="button"
                       disabled={selectedItemsForCurrentAc.length === 0}
                       onClick={() => void handleCopyMessage()}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-xl border-2 border-zinc-900 bg-white px-3 text-xs font-black text-zinc-900 shadow-[2px_2px_0px_#18181B] hover:bg-[#FFF8D6] disabled:opacity-50"
+                      className="inline-flex h-9 items-center gap-1.5 rounded-xl border-2 border-zinc-900 bg-white px-3 text-xs font-black text-zinc-900 shadow-[2px_2px_0px_#18181B] hover:bg-[#FFF8D6] disabled:opacity-50 cursor-pointer"
                     >
                       {copiedMsg ? (
                         <>
@@ -1097,7 +1648,7 @@ export function AcFeedbackBatchModal({
                         sendingWa || selectedItemsForCurrentAc.length === 0
                       }
                       onClick={() => void handleSendWhatsApp()}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-xl border-2 border-zinc-900 bg-[#107C41] px-4 text-xs font-black text-white shadow-[2px_2px_0px_#18181B] transition hover:bg-[#0B5A30] disabled:opacity-50"
+                      className="inline-flex h-9 items-center gap-1.5 rounded-xl border-2 border-zinc-900 bg-[#107C41] px-4 text-xs font-black text-white shadow-[2px_2px_0px_#18181B] transition hover:bg-[#0B5A30] disabled:opacity-50 cursor-pointer"
                     >
                       {sendingWa ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />

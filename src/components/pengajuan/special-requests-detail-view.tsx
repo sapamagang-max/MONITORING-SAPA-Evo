@@ -290,7 +290,6 @@ export function SpecialRequestsDetailView({
                   )}
 
                   {onOpenReplyWa &&
-                    item.status.trim().toLowerCase() !== "belum" &&
                     (item.nama_ac?.trim() || item.nama_am?.trim()) && (
                       <button
                         type="button"

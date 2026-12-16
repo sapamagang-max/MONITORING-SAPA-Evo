@@ -398,7 +398,11 @@ function WaChatModalInner({
 
         if (tplJson?.ok) {
           if (Array.isArray(tplJson.templates) && tplJson.templates.length > 0) {
-            loadedTemplates = tplJson.templates as WaTemplateRecord[];
+            const monitoringOnly = (tplJson.templates as WaTemplateRecord[]).filter(
+              (t) => t.kategori !== "pengajuan_feedback"
+            );
+            loadedTemplates =
+              monitoringOnly.length > 0 ? monitoringOnly : DEFAULT_LOCAL_TEMPLATES;
             setTemplates(loadedTemplates);
           } else if (Array.isArray(tplJson.templates)) {
             setTemplates(DEFAULT_LOCAL_TEMPLATES);
