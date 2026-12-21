@@ -68,8 +68,11 @@ Pastikan semua perubahan terbaru di kedua folder sudah di-commit & di-push ke Gi
    APP_MODE=ho
    DATABASE_URL=postgres://postgres.xxxx:PASSWORD@aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres?sslmode=require
    PG_STATEMENT_CACHE_CAPACITY=0
-   PG_MAX_CONNECTIONS=15
-   PG_MIN_CONNECTIONS=1
+   PG_MAX_CONNECTIONS=8
+   PG_MIN_CONNECTIONS=0
+   PG_ACQUIRE_TIMEOUT_SECONDS=20
+   PG_IDLE_TIMEOUT_SECONDS=90
+   PG_MAX_LIFETIME_SECONDS=600
    HO_AUTH_SECRET=isi_secret_ho_minimal_32_karakter_sama_seperti_dulu
    TEMPAD_AUTH_SECRET=isi_secret_tempad_minimal_32_karakter
    CACHE_REFRESH_SECONDS=300
@@ -91,8 +94,11 @@ Pastikan semua perubahan terbaru di kedua folder sudah di-commit & di-push ke Gi
    APP_MODE=tempad
    DATABASE_URL=postgres://postgres.xxxx:PASSWORD@aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres?sslmode=require
    PG_STATEMENT_CACHE_CAPACITY=0
-   PG_MAX_CONNECTIONS=15
-   PG_MIN_CONNECTIONS=1
+   PG_MAX_CONNECTIONS=6
+   PG_MIN_CONNECTIONS=0
+   PG_ACQUIRE_TIMEOUT_SECONDS=20
+   PG_IDLE_TIMEOUT_SECONDS=90
+   PG_MAX_LIFETIME_SECONDS=600
    HO_AUTH_SECRET=isi_secret_ho_minimal_32_karakter_sama_seperti_dulu
    TEMPAD_AUTH_SECRET=isi_secret_tempad_minimal_32_karakter
    CACHE_REFRESH_SECONDS=300

@@ -432,7 +432,7 @@ export function MonitoringDashboard({
       });
       setEditingAcKey(null);
       showToast(
-        `No. AC ${row.nama_ac} diperbarui (${savedPhone}) untuk semua PIC!`
+        `No. AC ${row.nama_ac} disimpan permanen (${savedPhone}) untuk semua hari & PIC!`
       );
     } catch {
       showToast("Koneksi terputus saat menyimpan nomor AC.");
