@@ -266,6 +266,8 @@ export interface SpecialRequestSummary {
   otherAcTotal?: number;
   totalPending: number;
   totalAll: number;
+  tokoReqBatalCount?: number;
+  tokoReqPodCount?: number;
 }
 
 export interface TicketProofMeta {

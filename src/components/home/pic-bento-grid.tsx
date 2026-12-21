@@ -142,7 +142,11 @@ export function PicBentoGrid({
               tidakPodTotal: 0,
               totalPending: 0,
               totalAll: 0,
+              tokoReqBatalCount: 0,
+              tokoReqPodCount: 0,
             };
+            const tokoReqBatalCount = sr.tokoReqBatalCount ?? 0;
+            const tokoReqPodCount = sr.tokoReqPodCount ?? 0;
             const hasPending = sr.totalPending > 0;
             return (
               <div
@@ -257,6 +261,42 @@ export function PicBentoGrid({
                         {sr.tidakPodPending}
                       </span>
                     </Link>
+                  </div>
+
+                  {/* Info Ringkas Pengajuan Anak Toko (Tidak Masuk "Menunggu Proses PIC") */}
+                  <div className="space-y-1">
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-zinc-500">
+                      Laporan Anak Toko (Belum Validasi AC/AM)
+                    </p>
+                    <div className="grid grid-cols-2 gap-2">
+                      <Link
+                        href="/monitoring/?q=REQ%20BATAL%20TOKO"
+                        prefetch={false}
+                        title="Anak Toko mengajukan Pembatalan Order (belum divalidasi AC/AM, tidak masuk Menunggu Proses PIC)"
+                        className="flex items-center justify-between gap-1 rounded-lg border border-dashed border-rose-300 bg-rose-50/70 px-2.5 py-1.5 text-[11px] transition hover:border-zinc-900 hover:bg-rose-100/80"
+                      >
+                        <span className="truncate font-extrabold text-rose-900">
+                          Toko • Batal
+                        </span>
+                        <span className="font-mono text-xs font-black tabular-nums text-rose-700">
+                          {tokoReqBatalCount}
+                        </span>
+                      </Link>
+
+                      <Link
+                        href="/monitoring/?q=POD"
+                        prefetch={false}
+                        title="Anak Toko melaporkan kendala POD (belum divalidasi AC/AM, tidak masuk Menunggu Proses PIC)"
+                        className="flex items-center justify-between gap-1 rounded-lg border border-dashed border-amber-300 bg-amber-50/70 px-2.5 py-1.5 text-[11px] transition hover:border-zinc-900 hover:bg-amber-100/80"
+                      >
+                        <span className="truncate font-extrabold text-amber-900">
+                          Toko • POD
+                        </span>
+                        <span className="font-mono text-xs font-black tabular-nums text-amber-800">
+                          {tokoReqPodCount}
+                        </span>
+                      </Link>
+                    </div>
                   </div>
                 </div>
 
