@@ -32,6 +32,7 @@ import {
   parseKendalaTag,
   parseTicketUpdateSource,
 } from "@/lib/ticket-source";
+import { getEffectiveSlaDisplay } from "@/lib/day-sla";
 import { formatJamColon, formatJamRange } from "@/lib/utils";
 import type { MonitoringTicket } from "@/types/database";
 
@@ -807,12 +808,22 @@ function GroupDetailModalInner({
                                   {t.shipment}
                                 </td>
                                 <td className="whitespace-nowrap px-2.5 py-2">
-                                  <Badge
-                                    variant={getSlaVariant(t.sla)}
-                                    className="px-1.5 py-0 text-[10px]"
-                                  >
-                                    {t.sla ?? "-"}
-                                  </Badge>
+                                  {(() => {
+                                    const eff = getEffectiveSlaDisplay(t);
+                                    return (
+                                      <Badge
+                                        variant={
+                                          eff.isDaySla
+                                            ? "danger"
+                                            : getSlaVariant(t.sla)
+                                        }
+                                        title={eff.tooltip || undefined}
+                                        className="px-1.5 py-0 text-[10px]"
+                                      >
+                                        {eff.label}
+                                      </Badge>
+                                    );
+                                  })()}
                                 </td>
                                 <td className="whitespace-nowrap px-2.5 py-2 font-semibold text-zinc-700">
                                   {t.status_order_pusat ?? "-"}

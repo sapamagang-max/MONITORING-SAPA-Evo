@@ -33,6 +33,7 @@ import {
   buildTempadSupervisorUrl,
   formatReadableWaPhone,
 } from "@/lib/wa/template-engine";
+import { getEffectiveSlaDisplay, isDaySlaLabel } from "@/lib/day-sla";
 import { formatJamColon, formatTanggalIndo, getTodayDateWIB } from "@/lib/utils";
 import type {
   SessionUser,
@@ -53,6 +54,9 @@ const EMPTY_SUMMARY: TokoPendingReportSummary = {
 
 function getSlaBadgeClass(sla: string | null): string {
   const s = (sla ?? "").trim();
+  if (isDaySlaLabel(s)) {
+    return "border-red-900 bg-[#E31E24] text-white";
+  }
   if (s.startsWith("7.") || s.startsWith("6.") || s.startsWith("5.")) {
     return "border-red-300 bg-red-100 text-red-900";
   }
@@ -682,13 +686,18 @@ export function TokoReportsWorkspace({ user }: { user: SessionUser }) {
                                 {item.tipe}
                               </span>
 
-                              {item.sla && (
-                                <span
-                                  className={`rounded border px-1.5 py-0.5 text-[10px] font-black ${getSlaBadgeClass(item.sla)}`}
-                                >
-                                  {item.sla}
-                                </span>
-                              )}
+                              {(() => {
+                                const eff = getEffectiveSlaDisplay(item);
+                                if (!eff.isDaySla && !item.sla) return null;
+                                return (
+                                  <span
+                                    title={eff.tooltip || undefined}
+                                    className={`rounded border px-1.5 py-0.5 text-[10px] font-black ${getSlaBadgeClass(eff.label)}`}
+                                  >
+                                    {eff.label}
+                                  </span>
+                                );
+                              })()}
 
                               {item.is_yesterday && (
                                 <span className="rounded border border-amber-400 bg-amber-100 px-1.5 py-0.5 text-[10px] font-black text-amber-950">
@@ -820,13 +829,18 @@ export function TokoReportsWorkspace({ user }: { user: SessionUser }) {
                         )}
                       </td>
                       <td className="px-3 py-2.5">
-                        {item.sla && (
-                          <span
-                            className={`inline-block rounded border px-1.5 py-0.5 text-[10px] font-black ${getSlaBadgeClass(item.sla)}`}
-                          >
-                            {item.sla}
-                          </span>
-                        )}
+                        {(() => {
+                          const eff = getEffectiveSlaDisplay(item);
+                          if (!eff.isDaySla && !item.sla) return null;
+                          return (
+                            <span
+                              title={eff.tooltip || undefined}
+                              className={`inline-block rounded border px-1.5 py-0.5 text-[10px] font-black ${getSlaBadgeClass(eff.label)}`}
+                            >
+                              {eff.label}
+                            </span>
+                          );
+                        })()}
                         <div className="mt-0.5 font-mono text-[10.5px] font-bold text-zinc-600">
                           {formatJamColon(item.jam)}
                         </div>

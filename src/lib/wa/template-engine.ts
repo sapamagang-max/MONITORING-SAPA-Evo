@@ -1,4 +1,5 @@
 import type { StoreGroupDetail } from "@/types/database";
+import { getEffectiveSlaDisplay, isDaySlaLabel } from "@/lib/day-sla";
 import {
   formatJamColon,
   formatJamRange,
@@ -734,7 +735,8 @@ export function resolveLastUsedWaTemplate(
 
 function getOver12HoursCount(ctx: WaContextData): number {
   if (ctx.ticket) {
-    return ctx.ticket.sla?.startsWith("7.") &&
+    const eff = getEffectiveSlaDisplay(ctx.ticket);
+    return (eff.isDaySla || ctx.ticket.sla?.startsWith("7.")) &&
       !["selesai", "done", "closed"].includes(
         (ctx.ticket.status || "").toLowerCase()
       )
@@ -748,12 +750,17 @@ function getOver12HoursCount(ctx: WaContextData): number {
       const done = ["selesai", "done", "closed"].includes(
         (t.status || "").toLowerCase()
       );
-      if (!done && t.sla?.startsWith("7.")) {
+      const eff = getEffectiveSlaDisplay(t);
+      if (!done && (eff.isDaySla || t.sla?.startsWith("7."))) {
         count += 1;
       }
     }
   }
-  if (count === 0 && ctx.slaTerberat?.startsWith("7.") && (ctx.totalPending ?? 0) > 0) {
+  if (
+    count === 0 &&
+    (isDaySlaLabel(ctx.slaTerberat) || ctx.slaTerberat?.startsWith("7.")) &&
+    (ctx.totalPending ?? 0) > 0
+  ) {
     return 1;
   }
   return count;
@@ -790,8 +797,13 @@ export function renderWaTemplate(
 
   let slaTerberat = ctx.slaTerberat ?? null;
   if (!slaTerberat) {
+    let bestDays = 0;
     for (const t of allTickets) {
-      if (t.sla && (!slaTerberat || t.sla > slaTerberat)) {
+      const eff = getEffectiveSlaDisplay(t);
+      if (eff.isDaySla && (eff.days ?? 1) >= bestDays) {
+        bestDays = eff.days ?? 1;
+        slaTerberat = eff.label;
+      } else if (bestDays === 0 && t.sla && (!slaTerberat || t.sla > slaTerberat)) {
         slaTerberat = t.sla;
       }
     }
@@ -812,7 +824,8 @@ export function renderWaTemplate(
   const uniqueShipments = prioritizedTickets.slice(0, 15);
   const daftarShipmentLines = uniqueShipments.map((t, idx) => {
     const jamSpan = formatJamRange(t.first_jam, t.last_jam, t.jam);
-    return `${idx + 1}. \`${t.shipment}\` (${t.tipe}) — ${t.kode_toko ?? "-"} ${t.nama_toko ?? ""} | ${t.sla ?? "-"} | Jam ${jamSpan}`;
+    const eff = getEffectiveSlaDisplay(t);
+    return `${idx + 1}. \`${t.shipment}\` (${t.tipe}) — ${t.kode_toko ?? "-"} ${t.nama_toko ?? ""} | ${eff.label} | Jam ${jamSpan}`;
   });
   if (prioritizedTickets.length > 15) {
     daftarShipmentLines.push(
@@ -884,7 +897,13 @@ export function renderWaTemplate(
         : "- Tidak ada daftar shipment -",
     shipment: mainTicket?.shipment || "-",
     tipe: mainTicket?.tipe || "-",
-    sla: mainTicket?.sla || "-",
+    sla: mainTicket ? getEffectiveSlaDisplay(mainTicket).label : "-",
+    day_sla: mainTicket
+      ? (() => {
+          const eff = getEffectiveSlaDisplay(mainTicket);
+          return eff.isDaySla ? eff.label : "";
+        })()
+      : "",
     jam_muncul: mainTicket
       ? formatJamRange(mainTicket.first_jam, mainTicket.last_jam, mainTicket.jam)
       : "-",

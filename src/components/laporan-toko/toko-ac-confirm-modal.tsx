@@ -26,6 +26,7 @@ import {
   getAutoSapaanWIB,
   normalizeWaPhone,
 } from "@/lib/wa/template-engine";
+import { getEffectiveSlaDisplay } from "@/lib/day-sla";
 import { formatJamColon } from "@/lib/utils";
 import type { QuickPicProfile, TokoPendingReportItem } from "@/types/database";
 
@@ -114,8 +115,10 @@ function buildDefaultValidationMessage(params: {
         it.toko_sub_category?.trim() || it.grouping?.trim() || kindLabel;
       const note = it.clean_kendala.trim();
       const jamPart = formatJamColon(it.jam);
+      const effSla = getEffectiveSlaDisplay(it);
+      const slaText = effSla.isDaySla || it.sla ? effSla.label : "";
       lines.push(
-        `${idx}. *${it.shipment}* (${it.tipe}${it.sla ? ` • ${it.sla}` : ""}${jamPart !== "-" ? ` • Jam ${jamPart}` : ""})`
+        `${idx}. *${it.shipment}* (${it.tipe}${slaText ? ` • ${slaText}` : ""}${jamPart !== "-" ? ` • Jam ${jamPart}` : ""})`
       );
       lines.push(
         `   Laporan Toko: ${kindLabel} — *${reason}*${note ? ` | Ket: ${note}` : ""}`

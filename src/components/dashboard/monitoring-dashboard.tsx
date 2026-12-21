@@ -43,6 +43,7 @@ import {
   type WaChatTarget,
 } from "@/components/dashboard/wa-chat-modal";
 import { AlertBanner } from "@/components/ui/alert-banner";
+import { getEffectiveSlaDisplay, isDaySlaLabel } from "@/lib/day-sla";
 import { Badge } from "@/components/ui/badge";
 import { InfoPopup } from "@/components/ui/info-popup";
 import type { FriendlyError } from "@/lib/error-messages";
@@ -105,7 +106,9 @@ function getSlaBadgeVariant(
   sla: string | null
 ): "danger" | "warning" | "neutral" {
   if (!sla) return "neutral";
-  if (sla.startsWith("7.") || sla.startsWith("6.")) return "danger";
+  if (isDaySlaLabel(sla) || sla.startsWith("7.") || sla.startsWith("6.")) {
+    return "danger";
+  }
   if (sla.startsWith("4.") || sla.startsWith("5.")) return "warning";
   return "neutral";
 }
@@ -849,7 +852,7 @@ export function MonitoringDashboard({
           case "jam":
             return formatJamRange(t.first_jam, t.last_jam, t.jam);
           case "sla":
-            return t.sla ?? "";
+            return getEffectiveSlaDisplay(t).label;
           case "nama_ac":
             return t.nama_ac ?? "";
           case "nama_am":

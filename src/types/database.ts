@@ -135,6 +135,8 @@ export interface MonitoringTicket {
   ship_date: string | null;
   ship_hour: string | null;
   sla: string | null;
+  day_sla?: number | null;
+  order_date?: string | null;
   nama_ac: string | null;
   no_ac: string | null;
   nama_am: string | null;
@@ -296,6 +298,7 @@ export interface SpecialRequestItem {
   cabang: string | null;
   nama_konsumen: string | null;
   sla: string | null;
+  day_sla?: number | null;
   nama_ac: string | null;
   no_ac?: string | null;
   nama_am: string | null;
@@ -338,6 +341,7 @@ export interface TokoPendingReportItem {
   nama_konsumen: string | null;
   status_order_pusat: string | null;
   sla: string | null;
+  day_sla?: number | null;
   nama_ac: string | null;
   no_ac: string | null;
   nama_am: string | null;

@@ -25,6 +25,7 @@ import {
   parseKendalaTag,
   parseTicketUpdateSource,
 } from "@/lib/ticket-source";
+import { getEffectiveSlaDisplay, isDaySlaLabel } from "@/lib/day-sla";
 import { formatJamRange } from "@/lib/utils";
 import type {
   GroupedDropdownOptions,
@@ -114,7 +115,9 @@ function getStatusPillClass(status: string): string {
 
 function getSlaBadgeClass(sla: string | null): string {
   if (!sla) return "bg-zinc-100 text-zinc-500";
-  if (sla.startsWith("7.")) return "bg-[#E31E24] text-white font-black";
+  if (isDaySlaLabel(sla) || sla.startsWith("7.")) {
+    return "bg-[#E31E24] text-white font-black";
+  }
   if (sla.startsWith("6.")) return "bg-orange-200 text-orange-950 font-extrabold";
   if (sla.startsWith("5.") || sla.startsWith("4."))
     return "bg-amber-100 text-amber-950 font-bold";
@@ -622,16 +625,19 @@ export function MonitoringSpreadsheet({
           </div>
         );
 
-      case "sla":
+      case "sla": {
+        const eff = getEffectiveSlaDisplay(t);
         return (
           <div className={cellPadding}>
             <span
-              className={`inline-block rounded px-1.5 py-0.5 text-[10.5px] ${getSlaBadgeClass(t.sla)}`}
+              title={eff.tooltip || undefined}
+              className={`inline-block rounded px-1.5 py-0.5 text-[10.5px] whitespace-nowrap ${getSlaBadgeClass(eff.isDaySla ? eff.label : t.sla)}`}
             >
-              {t.sla || "-"}
+              {eff.label}
             </span>
           </div>
         );
+      }
 
       case "nama_ac":
         return (

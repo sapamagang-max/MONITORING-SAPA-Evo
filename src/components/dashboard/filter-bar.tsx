@@ -16,6 +16,7 @@ import {
   toFacetOptionRows,
   type FacetOptionRow,
 } from "@/components/dashboard/looker-facet-filter";
+import { DAY_SLA_FILTER_LABEL } from "@/lib/day-sla";
 import { SLA_OPTIONS, STANDARD_HOURS } from "@/lib/dashboard/constants";
 import { getTodayDateWIB, shiftDateWIB } from "@/lib/utils";
 import type { MonitoringFacets } from "@/types/database";
@@ -134,7 +135,7 @@ export function FilterBar({
 
   const slaFacetOptions = toFacetOptionRows(
     facets.slaCounts,
-    [...SLA_OPTIONS]
+    [DAY_SLA_FILTER_LABEL, ...SLA_OPTIONS]
   );
 
   const sourceLabelMap: Record<string, string> = {

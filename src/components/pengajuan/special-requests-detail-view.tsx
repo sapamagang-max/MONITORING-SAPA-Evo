@@ -32,6 +32,7 @@ import {
   buildProofDownloadFilename,
   startProofImageDrag,
 } from "@/components/pengajuan/proof-photo-cell";
+import { getEffectiveSlaDisplay } from "@/lib/day-sla";
 import { formatJamColon } from "@/lib/utils";
 import { parseTicketUpdateSource } from "@/lib/ticket-source";
 import {
@@ -337,11 +338,22 @@ export function SpecialRequestsDetailView({
                     {formatJamColon(item.jam)}
                   </span>
 
-                  {item.sla && (
-                    <span className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-extrabold text-slate-800">
-                      SLA {item.sla}
-                    </span>
-                  )}
+                  {(() => {
+                    const eff = getEffectiveSlaDisplay(item);
+                    if (!eff.isDaySla && !item.sla) return null;
+                    return (
+                      <span
+                        title={eff.tooltip || undefined}
+                        className={`rounded-md border px-2 py-1 text-xs font-extrabold ${
+                          eff.isDaySla
+                            ? "border-red-900 bg-[#E31E24] text-white"
+                            : "border-slate-300 bg-white text-slate-800"
+                        }`}
+                      >
+                        {eff.isDaySla ? eff.label : `SLA ${eff.label}`}
+                      </span>
+                    );
+                  })()}
 
                   <Link
                     href={`/fokus/?mode=${

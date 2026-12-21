@@ -448,14 +448,17 @@ export function PicBentoGrid({
 
             <div className="mt-3 space-y-2">
               {summary.mySlaBreakdown.map((item) => {
+                const isDaySla =
+                  item.sla.startsWith("⚠️") ||
+                  item.sla.toLowerCase().includes("hari");
                 const isOver12 = item.sla.startsWith("7.");
                 const isOver6 = item.sla.startsWith("6.");
                 const isMid = item.sla.startsWith("5.") || item.sla.startsWith("4.");
                 const targetHref = `/monitoring/?pic=${encodeURIComponent(
                   summary.picName
-                )}&sla=${encodeURIComponent(item.sla)}`;
+                )}&sla=${encodeURIComponent(isDaySla ? "DAY_SLA" : item.sla)}`;
 
-                if (isOver12) {
+                if (isDaySla || isOver12) {
                   return (
                     <Link
                       key={item.sla}
@@ -482,9 +485,11 @@ export function PicBentoGrid({
                               item.pendingCount > 0 ? "text-red-100" : "text-[#9F1239]/80"
                             }`}
                           >
-                            {item.pendingCount > 0
-                              ? "Prioritas utama — segera selesaikan!"
-                              : "Aman, belum ada lewat 12 jam"}
+                            {isDaySla
+                              ? "Order mengendap lintas hari — segera proses!"
+                              : item.pendingCount > 0
+                                ? "Prioritas utama — segera selesaikan!"
+                                : "Aman, belum ada lewat 12 jam"}
                           </p>
                         </div>
                       </div>
