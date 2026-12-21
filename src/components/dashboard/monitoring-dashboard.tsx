@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Columns3,
+  FileSpreadsheet,
   Loader2,
   Maximize2,
   MessageCircle,
@@ -226,7 +227,56 @@ export function MonitoringDashboard({
   const [waChatTarget, setWaChatTarget] = useState<WaChatTarget | null>(null);
   const [showTempadResponsesModal, setShowTempadResponsesModal] =
     useState(false);
+  const [liveSheetsUrl, setLiveSheetsUrl] = useState<string | null>(null);
+  const [openingSheets, setOpeningSheets] = useState(false);
   const [editingAcKey, setEditingAcKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/integrations/sheets/status", { cache: "no-cache" })
+      .then((r) => r.json())
+      .then((data) => {
+        if (active && data?.ok && data?.sheets?.spreadsheetUrl) {
+          setLiveSheetsUrl(String(data.sheets.spreadsheetUrl));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function handleOpenLiveSheets() {
+    if (liveSheetsUrl) {
+      window.open(liveSheetsUrl, "_blank", "noopener,noreferrer");
+      return;
+    }
+    setOpeningSheets(true);
+    try {
+      const res = await fetch("/api/integrations/sheets/sync-now", {
+        method: "POST",
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) {
+        showToast(
+          data?.error?.reason ||
+            data?.error?.title ||
+            "Google Sheets Live belum siap. Cek panduan Google Sheets API."
+        );
+        return;
+      }
+      const url = data?.sheets?.spreadsheetUrl;
+      if (url) {
+        setLiveSheetsUrl(String(url));
+        showToast("Google Sheets Live (2 Hari) siap! Membuka tab baru...");
+        window.open(String(url), "_blank", "noopener,noreferrer");
+      }
+    } catch {
+      showToast("Gagal menghubungi server saat membuka Google Sheets Live.");
+    } finally {
+      setOpeningSheets(false);
+    }
+  }
   const [acPhoneDraft, setAcPhoneDraft] = useState("");
   const [savingAcPhone, setSavingAcPhone] = useState(false);
   const [contactedAcs, setContactedAcs] = useState<
@@ -931,6 +981,20 @@ export function MonitoringDashboard({
                 <span className="rounded-full bg-zinc-900 px-1.5 py-0.5 text-[10px] font-black text-[#FFD100]">
                   {tempadResponseCount.toLocaleString("id-ID")}
                 </span>
+              </button>
+              <button
+                type="button"
+                onClick={handleOpenLiveSheets}
+                disabled={openingSheets}
+                title="Buka Google Sheets Live (6 tab, rolling 2 hari: Hari Ini & Kemarin)"
+                className="inline-flex h-8 items-center gap-1.5 rounded-xl border-2 border-zinc-900 bg-emerald-600 px-3 text-xs font-black text-white shadow-[2px_2px_0px_#18181B] transition hover:bg-emerald-700 disabled:opacity-60 cursor-pointer"
+              >
+                {openingSheets ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span>Sheets Live</span>
               </button>
               <button
                 type="button"

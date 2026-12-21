@@ -9,6 +9,8 @@ import {
   Clock,
   Copy,
   Edit3,
+  ExternalLink,
+  FileSpreadsheet,
   Inbox,
   Loader2,
   PackageCheck,
@@ -147,8 +149,65 @@ export function TempadResponsesModal({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
+  const [sheetsStatus, setSheetsStatus] = useState<{
+    enabled: boolean;
+    googleDriveReady: boolean;
+    spreadsheetUrl?: string | null;
+    spreadsheetName?: string;
+    lastStatus?: string;
+    lastSyncWib?: string | null;
+    lastError?: string | null;
+    tabCounts?: Record<string, number>;
+  } | null>(null);
+  const [syncingSheets, setSyncingSheets] = useState(false);
+  const [sheetsNotice, setSheetsNotice] = useState<string | null>(null);
 
   const searchRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    fetch("/api/integrations/sheets/status", { cache: "no-cache" })
+      .then((r) => r.json())
+      .then((data) => {
+        if (active && data?.ok && data?.sheets) {
+          setSheetsStatus(data.sheets);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [open, refreshTick]);
+
+  async function handleSyncSheetsNow() {
+    setSyncingSheets(true);
+    setSheetsNotice(null);
+    try {
+      const res = await fetch("/api/integrations/sheets/sync-now", {
+        method: "POST",
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) {
+        const msg =
+          data?.error?.reason ||
+          data?.error?.title ||
+          "Gagal menyinkronkan Google Sheets.";
+        setSheetsNotice(msg);
+        return;
+      }
+      if (data.sheets) {
+        setSheetsStatus(data.sheets);
+        setSheetsNotice(
+          `Berhasil sync 6 tab (2 hari) pada ${data.sheets.lastSyncWib || "barusan"}.`
+        );
+      }
+    } catch {
+      setSheetsNotice("Koneksi terputus saat sinkronisasi Google Sheets.");
+    } finally {
+      setSyncingSheets(false);
+    }
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -383,6 +442,65 @@ export function TempadResponsesModal({
               className="inline-flex h-8 w-8 items-center justify-center rounded-lg border-2 border-zinc-900 bg-white text-zinc-900 hover:bg-[#FFE4E6] cursor-pointer"
             >
               <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+
+        {/* Bar Akses Cepat Google Sheets Live (Auto-Push Rolling 2 Hari) */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-200 bg-emerald-50/90 px-4 py-2 sm:px-5">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
+            <span className="inline-flex items-center gap-1 rounded-md border border-emerald-700 bg-emerald-700 px-2 py-0.5 text-[10.5px] font-black uppercase text-white">
+              <FileSpreadsheet className="h-3 w-3" aria-hidden="true" />
+              Google Sheets Live (2 Hari)
+            </span>
+            {sheetsStatus?.lastSyncWib ? (
+              <span className="font-bold text-emerald-950">
+                Terakhir sync: {sheetsStatus.lastSyncWib} • 6 Tab (Otomatis hapus &gt;2 hari)
+              </span>
+            ) : sheetsStatus && !sheetsStatus.googleDriveReady ? (
+              <span className="font-semibold text-amber-900">
+                Google Workspace belum terhubung di Railway Variables.
+              </span>
+            ) : (
+              <span className="font-semibold text-emerald-900">
+                Auto-sync aktif untuk data Hari Ini &amp; Kemarin (6 tab lengkap).
+              </span>
+            )}
+            {sheetsNotice && (
+              <span className="rounded bg-white px-2 py-0.5 text-[11px] font-bold text-emerald-900 border border-emerald-300">
+                {sheetsNotice}
+              </span>
+            )}
+            {!sheetsNotice && sheetsStatus?.lastError && (
+              <span className="rounded bg-red-50 px-2 py-0.5 text-[11px] font-bold text-red-800 border border-red-200">
+                {sheetsStatus.lastError}
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5">
+            {sheetsStatus?.spreadsheetUrl && (
+              <a
+                href={sheetsStatus.spreadsheetUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex h-7 items-center gap-1 rounded-lg border-2 border-zinc-900 bg-emerald-600 px-2.5 text-[11px] font-black text-white shadow-[1.5px_1.5px_0px_#18181B] hover:bg-emerald-700"
+              >
+                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                <span>Buka Spreadsheet</span>
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={handleSyncSheetsNow}
+              disabled={syncingSheets || (sheetsStatus !== null && !sheetsStatus.googleDriveReady)}
+              className="inline-flex h-7 items-center gap-1 rounded-lg border-2 border-zinc-900 bg-white px-2.5 text-[11px] font-black text-zinc-900 shadow-[1.5px_1.5px_0px_#18181B] hover:bg-emerald-100 disabled:opacity-50 cursor-pointer"
+            >
+              {syncingSheets ? (
+                <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+              ) : (
+                <RefreshCw className="h-3 w-3" aria-hidden="true" />
+              )}
+              <span>{syncingSheets ? "Menyinkronkan..." : "Sync Sheets"}</span>
             </button>
           </div>
         </div>
