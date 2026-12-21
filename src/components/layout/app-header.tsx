@@ -9,6 +9,7 @@ import {
   LayoutGrid,
   LogOut,
   ShieldCheck,
+  Store,
   Upload,
   User,
   UserCheck,
@@ -22,6 +23,7 @@ export type AppActivePath =
   | "/"
   | "/monitoring"
   | "/pengajuan"
+  | "/laporan-toko"
   | "/upload"
   | "/analytics"
   | "/profil"
@@ -86,6 +88,13 @@ export function AppHeader({
       label: "Pengajuan AC/AM",
       icon: Inbox,
       isActive: activePath === "/pengajuan",
+    },
+    {
+      key: "laporan-toko",
+      href: "/laporan-toko/",
+      label: "Laporan Toko",
+      icon: Store,
+      isActive: activePath === "/laporan-toko",
     },
     {
       key: "upload",

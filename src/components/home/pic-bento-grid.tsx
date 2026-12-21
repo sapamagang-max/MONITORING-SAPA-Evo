@@ -265,14 +265,24 @@ export function PicBentoGrid({
 
                   {/* Info Ringkas Pengajuan Anak Toko (Tidak Masuk "Menunggu Proses PIC") */}
                   <div className="space-y-1">
-                    <p className="text-[10px] font-bold uppercase tracking-wide text-zinc-500">
-                      Laporan Anak Toko (Belum Validasi AC/AM)
-                    </p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-[10px] font-bold uppercase tracking-wide text-zinc-500">
+                        Laporan Anak Toko (Belum Validasi AC/AM)
+                      </p>
+                      <Link
+                        href="/laporan-toko/"
+                        prefetch={false}
+                        className="inline-flex items-center gap-0.5 text-[10px] font-black text-[#00529B] hover:underline"
+                      >
+                        <span>Lihat per AC/Toko</span>
+                        <ArrowRight className="h-2.5 w-2.5" />
+                      </Link>
+                    </div>
                     <div className="grid grid-cols-2 gap-2">
                       <Link
-                        href="/monitoring/?q=REQ%20BATAL%20TOKO"
+                        href="/laporan-toko/?kind=BATAL"
                         prefetch={false}
-                        title="Anak Toko mengajukan Pembatalan Order (belum divalidasi AC/AM, tidak masuk Menunggu Proses PIC)"
+                        title="Lihat order Pembatalan dari Anak Toko per AC/Toko & kirim WA minta validasi AC"
                         className="flex items-center justify-between gap-1 rounded-lg border border-dashed border-rose-300 bg-rose-50/70 px-2.5 py-1.5 text-[11px] transition hover:border-zinc-900 hover:bg-rose-100/80"
                       >
                         <span className="truncate font-extrabold text-rose-900">
@@ -284,9 +294,9 @@ export function PicBentoGrid({
                       </Link>
 
                       <Link
-                        href="/monitoring/?q=POD"
+                        href="/laporan-toko/?kind=POD"
                         prefetch={false}
-                        title="Anak Toko melaporkan kendala POD (belum divalidasi AC/AM, tidak masuk Menunggu Proses PIC)"
+                        title="Lihat order Kendala POD dari Anak Toko per AC/Toko & kirim WA minta validasi AC"
                         className="flex items-center justify-between gap-1 rounded-lg border border-dashed border-amber-300 bg-amber-50/70 px-2.5 py-1.5 text-[11px] transition hover:border-zinc-900 hover:bg-amber-100/80"
                       >
                         <span className="truncate font-extrabold text-amber-900">

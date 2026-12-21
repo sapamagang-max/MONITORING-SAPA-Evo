@@ -315,6 +315,48 @@ export interface SpecialRequestItem {
   proof?: TicketProofMeta | null;
 }
 
+export type TokoReportKind = "BATAL" | "POD";
+
+export interface TokoPendingReportSummary {
+  batalCount: number;
+  podCount: number;
+  totalCount: number;
+  uniqueAcCount: number;
+  uniqueTokoCount: number;
+}
+
+export interface TokoPendingReportItem {
+  id: number;
+  tanggal: string;
+  is_yesterday: boolean;
+  jam: string;
+  tipe: TicketTipe;
+  shipment: string;
+  kode_toko: string | null;
+  nama_toko: string | null;
+  cabang: string | null;
+  nama_konsumen: string | null;
+  status_order_pusat: string | null;
+  sla: string | null;
+  nama_ac: string | null;
+  no_ac: string | null;
+  nama_am: string | null;
+  no_am: string | null;
+  no_toko: string | null;
+  pic: string | null;
+  status: string;
+  grouping: string | null;
+  kendala: string | null;
+  clean_kendala: string;
+  toko_sub_category: string | null;
+  nama_pejabat: string | null;
+  kondisi_motor: string | null;
+  jumlah_personil: number | null;
+  updated_by: string | null;
+  updated_at: string;
+  report_kind: TokoReportKind;
+}
+
 export interface PicBentoSummary {
   tanggal: string;
   picName: string;
