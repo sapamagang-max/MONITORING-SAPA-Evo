@@ -5,6 +5,7 @@ import {
   BarChart3,
   GitBranch,
   ListChecks,
+  Server,
   Store,
   Users,
 } from "lucide-react";
@@ -14,6 +15,7 @@ import {
 } from "@/components/admin/branches-tab";
 import { CleanupTab } from "@/components/admin/cleanup-tab";
 import { DropdownsTab } from "@/components/admin/dropdowns-tab";
+import { ServerHealthTab } from "@/components/admin/server-health-tab";
 import { StoresTab } from "@/components/admin/stores-tab";
 import { UsersTab } from "@/components/admin/users-tab";
 import type {
@@ -23,7 +25,13 @@ import type {
   WorkflowNode,
 } from "@/types/database";
 
-type AdminTabKey = "users" | "branches" | "stores" | "dropdowns" | "cleanup";
+type AdminTabKey =
+  | "users"
+  | "branches"
+  | "stores"
+  | "dropdowns"
+  | "cleanup"
+  | "server";
 
 interface AdminWorkspaceProps {
   currentUserId: string;
@@ -67,6 +75,7 @@ export function AdminWorkspace({
     { key: "stores", label: "Master Toko", icon: Store },
     { key: "dropdowns", label: "Opsi Dropdown", icon: ListChecks },
     { key: "cleanup", label: "Analytics & Laporan", icon: BarChart3 },
+    { key: "server", label: "Monitor Server", icon: Server },
   ];
 
   return (
@@ -119,6 +128,8 @@ export function AdminWorkspace({
       ) : null}
 
       {activeTab === "cleanup" ? <CleanupTab /> : null}
+
+      {activeTab === "server" ? <ServerHealthTab /> : null}
     </div>
   );
 }

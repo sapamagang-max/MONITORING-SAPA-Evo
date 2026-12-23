@@ -17,7 +17,13 @@ import type {
   WorkflowNode,
 } from "@/types/database";
 
-type AdminTab = "users" | "branches" | "stores" | "dropdowns" | "cleanup";
+type AdminTab =
+  | "users"
+  | "branches"
+  | "stores"
+  | "dropdowns"
+  | "cleanup"
+  | "server";
 
 const VALID_TABS = new Set<AdminTab>([
   "users",
@@ -25,6 +31,7 @@ const VALID_TABS = new Set<AdminTab>([
   "stores",
   "dropdowns",
   "cleanup",
+  "server",
 ]);
 
 interface AdminInitPayload {
