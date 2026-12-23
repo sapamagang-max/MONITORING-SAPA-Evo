@@ -8,11 +8,13 @@ import {
   BarChart3,
   Building2,
   Calendar,
+  Check,
   CheckCircle2,
   Clock,
   Crown,
   ExternalLink,
   EyeOff,
+  FileText,
   KeyRound,
   Loader2,
   MessageSquareWarning,
@@ -32,6 +34,15 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { WaConfirmBanner } from "@/components/wa/wa-confirm-banner";
+import {
+  buildFullExecutiveTextReport,
+  ExecutiveAcActivityCharts,
+  ExecutiveNationalCharts,
+  ExecutivePicCharts,
+  type ExecGroupingParetoRow,
+  type ExecHourlyRow,
+  type ExecSlaBucket,
+} from "@/components/executive/executive-charts-deck";
 import {
   logWaContactOpened,
   type PendingWaConfirmation,
@@ -200,6 +211,9 @@ interface ExecutiveOverviewPayload {
   regions: RegionRow[];
   branches: BranchRow[];
   picPerformance: PicPerfRow[];
+  slaBreakdown?: ExecSlaBucket[];
+  groupingPareto?: ExecGroupingParetoRow[];
+  hourlyTrend?: ExecHourlyRow[];
   acActivity: {
     activeList: ActiveAcRow[];
     neverOpenedList: NeverOpenedAcRow[];
@@ -279,6 +293,7 @@ export function ExecutiveWorkspace({
   const [data, setData] = useState<ExecutiveOverviewPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [copiedFullReport, setCopiedFullReport] = useState(false);
 
   // Directory state
   const [dirItems, setDirItems] = useState<DirectoryItem[]>([]);
@@ -523,6 +538,36 @@ export function ExecutiveWorkspace({
   }, [data?.tempadPublicUrl]);
 
   const summary = data?.summary;
+  const scopeLabel = useMemo(() => {
+    const parts: string[] = [];
+    if (cabangFilter !== "ALL") parts.push(cabangFilter);
+    else if (regionFilter !== "ALL") parts.push(regionFilter);
+    else parts.push("Nasional");
+    if (tipeFilter !== "ALL") parts.push(tipeFilter);
+    return parts.join(" • ");
+  }, [regionFilter, cabangFilter, tipeFilter]);
+
+  async function handleCopyFullExecutiveText() {
+    if (!data || !summary) return;
+    const report = buildFullExecutiveTextReport({
+      tanggal: data.tanggal,
+      scopeLabel,
+      summary,
+      regions: data.regions,
+      branches: data.branches,
+      picPerformance: data.picPerformance,
+      groupingPareto: data.groupingPareto ?? [],
+      neverOpenedCount: data.acActivity.neverOpenedList.length,
+      unresponsiveWaCount: data.waAudit.unresponsiveAfterWa.length,
+    });
+    try {
+      await navigator.clipboard.writeText(report);
+      setCopiedFullReport(true);
+      window.setTimeout(() => setCopiedFullReport(false), 2400);
+    } catch {
+      // ignore
+    }
+  }
 
   return (
     <main className="w-full space-y-5 px-3 py-4 sm:px-5 lg:px-6">
@@ -552,6 +597,22 @@ export function ExecutiveWorkspace({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={!data}
+            onClick={() => void handleCopyFullExecutiveText()}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border-2 border-zinc-900 bg-white px-3 py-2 text-xs font-black text-zinc-900 shadow-[2px_2px_0px_#18181B] hover:bg-[#FFF8D6] disabled:opacity-50"
+          >
+            {copiedFullReport ? (
+              <Check className="h-3.5 w-3.5 text-emerald-700" />
+            ) : (
+              <FileText className="h-3.5 w-3.5 text-[#00529B]" />
+            )}
+            <span>
+              {copiedFullReport ? "Laporan Teks Disalin!" : "Salin Laporan WA"}
+            </span>
+          </button>
+
           <a
             href={tempadNasionalUrl}
             target="_blank"
@@ -1001,7 +1062,26 @@ export function ExecutiveWorkspace({
 
       {/* TAB 1: NASIONAL & DS/REG */}
       {data && activeTab === "nasional" && (
-        <div className="grid gap-4 lg:grid-cols-12">
+        <div className="space-y-5">
+          <ExecutiveNationalCharts
+            tanggal={data.tanggal}
+            scopeLabel={scopeLabel}
+            summary={data.summary}
+            regions={data.regions}
+            branches={data.branches}
+            slaBreakdown={data.slaBreakdown ?? []}
+            groupingPareto={data.groupingPareto ?? []}
+            hourlyTrend={data.hourlyTrend ?? []}
+            onSelectRegion={(reg) => {
+              setRegionFilter(reg);
+              setCabangFilter("ALL");
+            }}
+            onSelectBranch={(cab) => {
+              setCabangFilter(cab);
+            }}
+          />
+
+          <div className="grid gap-4 lg:grid-cols-12">
           <Card className="lg:col-span-5">
             <CardHeader className="py-3">
               <CardTitle className="text-xs uppercase">
@@ -1129,12 +1209,18 @@ export function ExecutiveWorkspace({
               </div>
             </CardContent>
           </Card>
+          </div>
         </div>
       )}
 
       {/* TAB 2: KINERJA PIC / MAGANG */}
       {data && activeTab === "pic" && (
-        <Card>
+        <div className="space-y-4">
+          <ExecutivePicCharts
+            tanggal={data.tanggal}
+            picPerformance={data.picPerformance}
+          />
+          <Card>
           <CardHeader className="py-3">
             <CardTitle className="text-xs uppercase">
               Pantauan Kinerja Tim PIC / Anak Magang ({data.picPerformance.length} Personil)
@@ -1204,12 +1290,18 @@ export function ExecutiveWorkspace({
               </table>
             </div>
           </CardContent>
-        </Card>
+          </Card>
+        </div>
       )}
 
       {/* TAB 3: AKTIVITAS & DURASI AC/AM */}
       {data && activeTab === "aktivitas_ac" && (
         <div className="space-y-4">
+          <ExecutiveAcActivityCharts
+            tanggal={data.tanggal}
+            activeList={data.acActivity.activeList}
+            neverOpenedCount={data.acActivity.neverOpenedList.length}
+          />
           {/* Daftar Merah: AC Belum Buka TemPad Hari Ini */}
           <Card className="border-red-600">
             <CardHeader className="bg-red-50/70 py-3">
