@@ -36,6 +36,9 @@ const EXCEL_SAFE_MAX_ROWS_PER_SHEET: usize = 900_000;
 /// tidak pernah OOM (<150 MB) dan file Excel tetap ringan dibuka (<35 MB), sementara ringkasan KPI/Grouping
 /// tetap dihitung 100% akurat dari jutaan baris & seluruh baris asli tersimpan utuh di Harian/.jsonl.gz!
 const MAX_ROLLUP_EXCEL_DETAIL_ROWS: usize = 250_000;
+/// Saat menyimpan, `rust_xlsxwriter` memuat XML satu tab penuh ke RAM,
+/// jadi detail rollup dipecah per tab supaya puncak memori tetap kecil.
+const ROLLUP_ROWS_PER_SHEET: usize = 50_000;
 /// Batas maksimum cache lokal disk Railway Volume (`{cache_dir}/drive_archive/`) agar disk tidak pernah penuh
 /// walau sistem berjalan bertahun-tahun (~192 MB mampu menyimpan ~800-1.000 hari file .jsonl.gz).
 const MAX_LOCAL_ARCHIVE_CACHE_BYTES: u64 = 192 * 1024 * 1024;
@@ -1119,19 +1122,19 @@ pub fn build_period_rollup_xlsx_with_summary(
         }
 
         if by_month.is_empty() {
-            let ws_empty = wb.add_worksheet();
+            let ws_empty = wb.add_worksheet_with_constant_memory();
             let nm = sanitize_sheet_name("Data_Detail", &mut used_names);
             let _ = ws_empty.set_name(&nm);
             write_ticket_rows_sheet(ws_empty, &hdr, &[])?;
         } else {
             for (ym, m_rows) in by_month {
-                for (chunk_idx, chunk) in m_rows.chunks(EXCEL_SAFE_MAX_ROWS_PER_SHEET).enumerate() {
+                for (chunk_idx, chunk) in m_rows.chunks(ROLLUP_ROWS_PER_SHEET).enumerate() {
                     let raw_name = if chunk_idx == 0 {
                         format!("Data_{}", ym.replace('-', "_"))
                     } else {
                         format!("Data_{}_P{}", ym.replace('-', "_"), chunk_idx + 1)
                     };
-                    let ws = wb.add_worksheet();
+                    let ws = wb.add_worksheet_with_constant_memory();
                     let nm = sanitize_sheet_name(&raw_name, &mut used_names);
                     let _ = ws.set_name(&nm);
                     write_ticket_rows_sheet(ws, &hdr, chunk)?;
@@ -1139,18 +1142,18 @@ pub fn build_period_rollup_xlsx_with_summary(
             }
         }
     } else if records.is_empty() {
-        let ws = wb.add_worksheet();
+        let ws = wb.add_worksheet_with_constant_memory();
         let nm = sanitize_sheet_name("Data_Detail", &mut used_names);
         let _ = ws.set_name(&nm);
         write_ticket_rows_sheet(ws, &hdr, &[])?;
     } else {
-        for (chunk_idx, chunk) in records.chunks(EXCEL_SAFE_MAX_ROWS_PER_SHEET).enumerate() {
+        for (chunk_idx, chunk) in records.chunks(ROLLUP_ROWS_PER_SHEET).enumerate() {
             let raw_name = if chunk_idx == 0 {
                 "Data_Full_Periode".to_string()
             } else {
                 format!("Data_Full_Bagian_{}", chunk_idx + 1)
             };
-            let ws = wb.add_worksheet();
+            let ws = wb.add_worksheet_with_constant_memory();
             let nm = sanitize_sheet_name(&raw_name, &mut used_names);
             let _ = ws.set_name(&nm);
             write_ticket_rows_sheet(ws, &hdr, chunk)?;
@@ -1749,9 +1752,44 @@ async fn archive_single_day_inner(
 struct StreamingRollupResult {
     days_included: usize,
     national_summary: DailyArchiveAnalyticsSummary,
-    national_detail: Vec<ArchivedTicketRecord>,
     region_summaries: BTreeMap<String, DailyArchiveAnalyticsSummary>,
-    region_details: BTreeMap<String, Vec<ArchivedTicketRecord>>,
+    detail: RollupDetail,
+}
+
+/// Baris detail Excel rollup. Tiap tiket disimpan **satu kali** di `rows`;
+/// daftar per region hanya menyimpan indeks, supaya RAM tidak terpakai dua kali.
+/// `push` dipanggil dari tanggal terbaru ke terlama.
+#[derive(Default)]
+struct RollupDetail {
+    rows: Vec<ArchivedTicketRecord>,
+    region_rows: BTreeMap<String, Vec<usize>>,
+}
+
+impl RollupDetail {
+    fn push(&mut self, region: String, r: ArchivedTicketRecord, max_rows: usize) {
+        let idx = self.rows.len();
+        let region_rows = self.region_rows.entry(region).or_default();
+        let region_has_room = region_rows.len() < max_rows;
+        if region_has_room {
+            region_rows.push(idx);
+        }
+        if region_has_room || idx < max_rows {
+            self.rows.push(r);
+        }
+    }
+
+    /// Detail nasional (maks `max_rows` terbaru), urut kronologis.
+    fn national(&self, max_rows: usize) -> Vec<&ArchivedTicketRecord> {
+        self.rows.iter().take(max_rows).rev().collect()
+    }
+
+    /// Detail satu region, urut kronologis.
+    fn region(&self, region: &str) -> Vec<&ArchivedTicketRecord> {
+        self.region_rows
+            .get(region)
+            .map(|idx| idx.iter().rev().map(|&i| &self.rows[i]).collect())
+            .unwrap_or_default()
+    }
 }
 
 /// Mengumpulkan agregat Bulanan / Tahunan secara **streaming hari demi hari** dari tanggal terbaru ke terlama!
@@ -1782,9 +1820,8 @@ async fn collect_streaming_rollup(
         period_key: period_prefix.to_string(),
         ..Default::default()
     };
-    let mut national_detail: Vec<ArchivedTicketRecord> = Vec::new();
+    let mut detail = RollupDetail::default();
     let mut region_summaries: BTreeMap<String, DailyArchiveAnalyticsSummary> = BTreeMap::new();
-    let mut region_details: BTreeMap<String, Vec<ArchivedTicketRecord>> = BTreeMap::new();
     let mut days_included = 0usize;
 
     for row in daily_rows {
@@ -1808,13 +1845,7 @@ async fn collect_streaming_rollup(
                         })
                         .ingest_record(&r);
 
-                    let reg_vec = region_details.entry(reg).or_default();
-                    if reg_vec.len() < MAX_ROLLUP_EXCEL_DETAIL_ROWS {
-                        reg_vec.push(r.clone());
-                    }
-                    if national_detail.len() < MAX_ROLLUP_EXCEL_DETAIL_ROWS {
-                        national_detail.push(r);
-                    }
+                    detail.push(reg, r, MAX_ROLLUP_EXCEL_DETAIL_ROWS);
                 }
             }
             Err(err) => {
@@ -1823,18 +1854,11 @@ async fn collect_streaming_rollup(
         }
     }
 
-    // Balik urutan detail agar tetap kronologis (tanggal awal -> akhir) di dalam Excel
-    national_detail.reverse();
-    for vec in region_details.values_mut() {
-        vec.reverse();
-    }
-
     Ok(StreamingRollupResult {
         days_included,
         national_summary,
-        national_detail,
         region_summaries,
-        region_details,
+        detail,
     })
 }
 
@@ -1872,7 +1896,8 @@ async fn rebuild_monthly_and_yearly_rollups_inner(
         &format!("Memperbarui Kumpulan Bulanan {ym_key} (membaca arsip harian)..."),
     )
     .await;
-    let mut m_rollup = collect_streaming_rollup(state, &ym_key).await?;
+    let m_rollup = collect_streaming_rollup(state, &ym_key).await?;
+    let m_detail = Arc::new(m_rollup.detail);
 
     // 1. Update Kumpulan Bulanan per Region (`Pusat_Data_Monitoring/Pusat_Data_Region/REG_X/Kumpulan_REG_X_YYYY-MM.xlsx`)
     let total_m_regions = m_rollup.region_summaries.len();
@@ -1887,10 +1912,6 @@ async fn rebuild_monthly_and_yearly_rollups_inner(
             ),
         )
         .await;
-        let reg_recs = m_rollup
-            .region_details
-            .remove(&region_name)
-            .unwrap_or_default();
         let slug = region_file_slug(&region_name);
         let (reg_folder_id, _) = gdrive
             .ensure_archive_path(&[
@@ -1905,8 +1926,10 @@ async fn rebuild_monthly_and_yearly_rollups_inner(
         let count = reg_sum.total_tickets as i32;
         let title = format!("Kumpulan Bulanan {region_name}");
         let ym_c = ym_key.clone();
+        let detail = Arc::clone(&m_detail);
+        let reg_key = region_name.clone();
         let xlsx_bytes = tokio::task::spawn_blocking(move || {
-            let refs: Vec<&ArchivedTicketRecord> = reg_recs.iter().collect();
+            let refs = detail.region(&reg_key);
             build_period_rollup_xlsx_with_summary(&title, &ym_c, &reg_sum, &refs, false)
         })
         .await
@@ -1965,11 +1988,11 @@ async fn rebuild_monthly_and_yearly_rollups_inner(
 
     let existing_nat_m = existing_archive_row(state, "NATIONAL_MONTHLY", &ym_key, "ALL").await;
     let month_total_tickets = m_rollup.national_summary.total_tickets;
-    let m_recs_c = m_rollup.national_detail;
     let m_sum_c = m_rollup.national_summary;
     let ym_c2 = ym_key.clone();
     let (nat_m_xlsx, nat_m_sum_gz) = tokio::task::spawn_blocking(move || {
-        let refs: Vec<&ArchivedTicketRecord> = m_recs_c.iter().collect();
+        // `m_detail` dipindahkan ke sini, jadi dibebaskan sebelum rollup tahunan.
+        let refs = m_detail.national(MAX_ROLLUP_EXCEL_DETAIL_ROWS);
         let x = build_period_rollup_xlsx_with_summary(
             "Pusat Data Utama Bulanan",
             &ym_c2,
@@ -2046,13 +2069,10 @@ async fn rebuild_monthly_and_yearly_rollups_inner(
     let mut yearly_updated = false;
     if include_yearly {
         let y_key = format!("{year:04}");
-        let mut y_rollup = collect_streaming_rollup(state, &y_key).await?;
+        let y_rollup = collect_streaming_rollup(state, &y_key).await?;
+        let y_detail = Arc::new(y_rollup.detail);
 
         for (region_name, reg_sum) in y_rollup.region_summaries {
-            let reg_recs = y_rollup
-                .region_details
-                .remove(&region_name)
-                .unwrap_or_default();
             let slug = region_file_slug(&region_name);
             let (reg_folder_id, _) = gdrive
                 .ensure_archive_path(&[
@@ -2066,8 +2086,10 @@ async fn rebuild_monthly_and_yearly_rollups_inner(
             let count = reg_sum.total_tickets as i32;
             let title = format!("Kumpulan Tahunan {region_name}");
             let y_c = y_key.clone();
+            let detail = Arc::clone(&y_detail);
+            let reg_key = region_name.clone();
             let xlsx_bytes = tokio::task::spawn_blocking(move || {
-                let refs: Vec<&ArchivedTicketRecord> = reg_recs.iter().collect();
+                let refs = detail.region(&reg_key);
                 build_period_rollup_xlsx_with_summary(&title, &y_c, &reg_sum, &refs, true)
             })
             .await
@@ -2123,11 +2145,10 @@ async fn rebuild_monthly_and_yearly_rollups_inner(
 
         let existing_ny = existing_archive_row(state, "NATIONAL_YEARLY", &y_key, "ALL").await;
         let year_total_tickets = y_rollup.national_summary.total_tickets;
-        let y_recs_c = y_rollup.national_detail;
         let y_sum_c = y_rollup.national_summary;
         let y_c2 = y_key.clone();
         let (nat_y_xlsx, nat_y_sum_gz) = tokio::task::spawn_blocking(move || {
-            let refs: Vec<&ArchivedTicketRecord> = y_recs_c.iter().collect();
+            let refs = y_detail.national(MAX_ROLLUP_EXCEL_DETAIL_ROWS);
             let x = build_period_rollup_xlsx_with_summary(
                 "Pusat Data Utama Tahunan",
                 &y_c2,
@@ -2885,5 +2906,24 @@ mod tests {
         )
         .expect("build multi-million summary rollup xlsx");
         assert!(xlsx.starts_with(b"PK"));
+    }
+
+    #[test]
+    fn rollup_detail_stores_each_ticket_once_and_keeps_chronological_order() {
+        let mut detail = RollupDetail::default();
+        // Urutan masuk: terbaru -> terlama, batas 2 baris
+        for (region, shipment) in [("REG 4", "C"), ("REG 4", "B"), ("REG 4", "x"), ("REG 5", "A")] {
+            let r = sample_archived(region, "DC", "1. < 30 Menit", None);
+            let r = ArchivedTicketRecord { shipment: shipment.to_string(), ..r };
+            detail.push(region.to_string(), r, 2);
+        }
+        let names = |v: Vec<&ArchivedTicketRecord>| {
+            v.iter().map(|r| r.shipment.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(names(detail.national(2)), ["B", "C"]);
+        assert_eq!(names(detail.region("REG 4")), ["B", "C"]);
+        // Region kecil tetap dapat detail walau kuota nasional sudah penuh
+        assert_eq!(names(detail.region("REG 5")), ["A"]);
+        assert_eq!(detail.rows.len(), 3);
     }
 }
