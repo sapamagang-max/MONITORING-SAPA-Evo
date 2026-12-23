@@ -31,6 +31,11 @@ import {
 import type { MonitoringTicket, StoreGroupDetail } from "@/types/database";
 import type { DashboardFilters } from "@/components/dashboard/filter-bar";
 import { AlertBanner } from "@/components/ui/alert-banner";
+import { WaConfirmBanner } from "@/components/wa/wa-confirm-banner";
+import {
+  logWaContactOpened,
+  type PendingWaConfirmation,
+} from "@/lib/wa/contact-audit";
 import type { FriendlyError } from "@/lib/error-messages";
 import {
   checkExtensionWaStatus,
@@ -243,11 +248,13 @@ function WaChatModalInner({
 
   const [sending, setSending] = useState(false);
   const [sendFeedback, setSendFeedback] = useState<{
-    variant: "success" | "warning" | "error";
+    variant: "success" | "warning" | "error" | "info";
     title: string;
     detail?: string;
     showDirectFallback?: boolean;
   } | null>(null);
+  const [pendingWaConfirm, setPendingWaConfirm] =
+    useState<PendingWaConfirmation | null>(null);
   const [copiedMsg, setCopiedMsg] = useState(false);
   const [copiedLinkKey, setCopiedLinkKey] = useState<string | null>(null);
   const [copiedRawTpl, setCopiedRawTpl] = useState(false);
@@ -731,6 +738,41 @@ function WaChatModalInner({
     }
   }
 
+  function triggerWaAuditOpen() {
+    const resolvedRole: "AC" | "AM" | "TOKO" =
+      target.mode === "store" ? "TOKO" : "AC";
+    const resolvedName =
+      target.mode === "store"
+        ? target.namaToko || target.kodeToko || target.namaAc
+        : target.namaAc;
+    const shipmentList = target.ticket?.shipment
+      ? [target.ticket.shipment]
+      : (target.preloadedStores ?? []).flatMap((s) =>
+          (s.tickets ?? []).map((t) => t.shipment)
+        );
+    void logWaContactOpened({
+      tanggal: filters.tanggal,
+      targetRole: resolvedRole,
+      targetName: resolvedName,
+      cabang: target.cabang,
+      kodeToko: target.kodeToko ?? null,
+      phone: normalizedPhone || null,
+      shipments: shipmentList,
+      shipmentCount: target.totalPending ?? target.totalShipment ?? shipmentList.length,
+      sourceMenu: "monitoring",
+      initialStatus: "OPENED",
+    }).then((logged) => {
+      setPendingWaConfirm({
+        logId: logged.id,
+        targetRole: resolvedRole,
+        targetName: resolvedName,
+        cabang: target.cabang,
+        shipmentCount: target.totalPending ?? target.totalShipment ?? shipmentList.length,
+        openedAt: new Date().toISOString(),
+      });
+    });
+  }
+
   function openWhatsAppWebDirect() {
     if (!isPhoneValid) {
       setSendFeedback({
@@ -745,11 +787,11 @@ function WaChatModalInner({
       ? `https://wa.me/${encodeURIComponent(normalizedPhone)}?text=${encodeURIComponent(finalMessage)}`
       : `https://web.whatsapp.com/send?phone=${encodeURIComponent(normalizedPhone)}&text=${encodeURIComponent(finalMessage)}`;
     window.open(url, "_blank", "noopener,noreferrer");
-    onContacted?.(target);
+    triggerWaAuditOpen();
     setSendFeedback({
-      variant: "success",
-      title: "WhatsApp dibuka di tab baru!",
-      detail: "Tunggu chat terbuka, lalu periksa pesan dan tekan Kirim (Enter).",
+      variant: "info",
+      title: "WhatsApp dibuka di tab baru",
+      detail: "Setelah menekan Kirim di WhatsApp, klik 'Ya, Sudah Terkirim' di bawah agar tercatat valid.",
     });
   }
 
@@ -765,11 +807,11 @@ function WaChatModalInner({
     rememberLastUsedTemplate(activeTemplate.id);
     const url = `https://wa.me/${encodeURIComponent(normalizedPhone)}?text=${encodeURIComponent(finalMessage)}`;
     window.open(url, "_blank", "noopener,noreferrer");
-    onContacted?.(target);
+    triggerWaAuditOpen();
     setSendFeedback({
-      variant: "success",
+      variant: "info",
       title: "Membuka Aplikasi WhatsApp...",
-      detail: "Pilih 'Buka WhatsApp' jika muncul konfirmasi di browser Anda.",
+      detail: "Setelah pesan benar-benar terkirim di WhatsApp, klik konfirmasi di bawah.",
     });
   }
 
@@ -803,11 +845,11 @@ function WaChatModalInner({
     setSending(false);
 
     if (result.ok) {
-      onContacted?.(target);
+      triggerWaAuditOpen();
       setSendFeedback({
-        variant: "success",
-        title: `Pesan siap dikirim di tab WhatsApp Web Anda!`,
-        detail: "Silakan cek isi pesan di tab WhatsApp Web lalu tekan Enter.",
+        variant: "info",
+        title: `Pesan siap di tab WhatsApp Web Anda`,
+        detail: "Tekan Enter di WhatsApp Web lalu klik 'Ya, Sudah Terkirim' di bawah.",
       });
       return;
     }
@@ -1362,6 +1404,27 @@ function WaChatModalInner({
 
           {activeTab === "compose" ? (
             <div className="space-y-4">
+              <WaConfirmBanner
+                pending={pendingWaConfirm}
+                onConfirmed={() => {
+                  setPendingWaConfirm(null);
+                  onContacted?.(target);
+                  setSendFeedback({
+                    variant: "success",
+                    title: "Terkonfirmasi Terkirim!",
+                    detail:
+                      "Riwayat kontak WhatsApp telah diverifikasi dan dicatat ke sistem monitoring.",
+                  });
+                }}
+                onCancelled={() => {
+                  setPendingWaConfirm(null);
+                  setSendFeedback({
+                    variant: "warning",
+                    title: "Kontak Dibatalkan",
+                    detail: "Status tidak dihitung sebagai 'Sudah Dihubungi'.",
+                  });
+                }}
+              />
               {sendFeedback && (
                 <div className="space-y-2">
                   <AlertBanner

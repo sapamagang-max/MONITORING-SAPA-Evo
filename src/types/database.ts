@@ -1,4 +1,4 @@
-export type UserRole = "pic" | "super_admin";
+export type UserRole = "pic" | "super_admin" | "executive";
 
 export interface PicCustomSetting {
   key: string;

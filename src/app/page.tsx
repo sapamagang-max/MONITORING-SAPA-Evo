@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { PicBentoGrid } from "@/components/home/pic-bento-grid";
 import { useHoAuth } from "@/components/layout/ho-app-shell";
 import { AlertBanner } from "@/components/ui/alert-banner";
@@ -19,8 +19,15 @@ const BENTO_CACHE_TTL_MS = 3 * 60 * 1000;
 
 function HomeContent() {
   const { user, refreshAuth } = useHoAuth();
+  const router = useRouter();
   const searchParams = useSearchParams();
   const forbiddenNotice = searchParams.get("error") === "forbidden";
+
+  useEffect(() => {
+    if (user?.role === "executive") {
+      router.replace("/eksekutif/");
+    }
+  }, [user, router]);
 
   const [summary, setSummary] = useState<PicBentoSummary | null>(null);
   const [myProfile, setMyProfile] = useState<PicProfileDetail | null>(null);

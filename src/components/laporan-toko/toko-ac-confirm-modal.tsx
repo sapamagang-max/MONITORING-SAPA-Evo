@@ -27,6 +27,11 @@ import {
   normalizeWaPhone,
 } from "@/lib/wa/template-engine";
 import { getEffectiveSlaDisplay } from "@/lib/day-sla";
+import { WaConfirmBanner } from "@/components/wa/wa-confirm-banner";
+import {
+  logWaContactOpened,
+  type PendingWaConfirmation,
+} from "@/lib/wa/contact-audit";
 import { formatJamColon } from "@/lib/utils";
 import type { QuickPicProfile, TokoPendingReportItem } from "@/types/database";
 
@@ -185,6 +190,8 @@ export function TokoAcConfirmModal({
   const [sendingWa, setSendingWa] = useState(false);
   const [copied, setCopied] = useState(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [pendingWaConfirm, setPendingWaConfirm] =
+    useState<PendingWaConfirmation | null>(null);
   const [picMeta, setPicMeta] = useState<{ nama: string; signature: string }>({
     nama: picName,
     signature: "",
@@ -395,11 +402,27 @@ export function TokoAcConfirmModal({
         const url = `https://wa.me/${encodeURIComponent(normalized)}?text=${encodeURIComponent(messageText)}`;
         window.open(url, "_blank", "noopener,noreferrer");
       }
-      recordSent();
+      const logged = await logWaContactOpened({
+        tanggal,
+        targetRole: recipientRole,
+        targetName: recipientName,
+        cabang: activeGroup?.cabang !== "-" ? activeGroup?.cabang : null,
+        phone: normalized,
+        shipments: selectedItems.map((i) => i.shipment),
+        shipmentCount: selectedItems.length,
+        sourceMenu: "laporan_toko",
+        initialStatus: "OPENED",
+      });
+      setPendingWaConfirm({
+        logId: logged.id,
+        targetRole: recipientRole,
+        targetName: recipientName,
+        cabang: activeGroup?.cabang ?? null,
+        shipmentCount: selectedItems.length,
+        openedAt: new Date().toISOString(),
+      });
       setActionNotice(
-        openedViaExt
-          ? `Pesan konfirmasi ke ${recipientName} dibuka di tab WhatsApp Web.`
-          : `Tab WhatsApp untuk ${recipientName} dibuka — tinggal klik Kirim.`
+        `Tab WhatsApp untuk ${recipientName} dibuka. Klik 'Ya, Sudah Terkirim' di bawah setelah benar-benar terkirim.`
       );
     } finally {
       setSendingWa(false);
@@ -697,6 +720,23 @@ export function TokoAcConfirmModal({
                 className="w-full rounded-xl border-2 border-zinc-900 bg-white p-3 font-sans text-xs leading-relaxed text-zinc-900 focus:outline-none focus:ring-2 focus:ring-[#00529B]/25"
               />
             </div>
+
+            <WaConfirmBanner
+              pending={pendingWaConfirm}
+              onConfirmed={() => {
+                setPendingWaConfirm(null);
+                recordSent();
+                setActionNotice(
+                  `Kontak konfirmasi ke ${recipientName} terverifikasi terkirim & dicatat ke audit.`
+                );
+              }}
+              onCancelled={() => {
+                setPendingWaConfirm(null);
+                setActionNotice(
+                  "Kontak dibatalkan (tidak dihitung sudah dihubungi)."
+                );
+              }}
+            />
 
             {actionNotice && (
               <p className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-900">

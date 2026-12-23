@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import {
   Activity,
+  BarChart3,
+  Crown,
   Inbox,
   LayoutGrid,
   LogOut,
@@ -21,6 +23,7 @@ import { cn } from "@/lib/utils";
 
 export type AppActivePath =
   | "/"
+  | "/eksekutif"
   | "/monitoring"
   | "/pengajuan"
   | "/laporan-toko"
@@ -60,19 +63,32 @@ export function AppHeader({
     }
   }
 
+  const isExecutive = user.role === "executive";
+
   const navItems: Array<{
     key: string;
     href: string;
     label: string;
     icon: typeof LayoutGrid;
     adminOnly?: boolean;
+    execOnly?: boolean;
+    hideForExec?: boolean;
     isActive: boolean;
   }> = [
+    {
+      key: "eksekutif",
+      href: "/eksekutif/",
+      label: "Panel Eksekutif",
+      icon: Crown,
+      execOnly: true,
+      isActive: activePath === "/eksekutif",
+    },
     {
       key: "home",
       href: "/",
       label: "Menu Utama",
       icon: LayoutGrid,
+      hideForExec: true,
       isActive: activePath === "/",
     },
     {
@@ -87,6 +103,7 @@ export function AppHeader({
       href: "/pengajuan/",
       label: "Pengajuan AC/AM",
       icon: Inbox,
+      hideForExec: true,
       isActive: activePath === "/pengajuan",
     },
     {
@@ -94,19 +111,29 @@ export function AppHeader({
       href: "/laporan-toko/",
       label: "Laporan Toko",
       icon: Store,
+      hideForExec: true,
       isActive: activePath === "/laporan-toko",
+    },
+    {
+      key: "analytics",
+      href: "/analytics/",
+      label: "Analytics BI",
+      icon: BarChart3,
+      execOnly: true,
+      isActive: activePath === "/analytics",
     },
     {
       key: "upload",
       href: "/upload/",
       label: "Upload Data",
       icon: Upload,
+      hideForExec: true,
       isActive: activePath === "/upload",
     },
     {
       key: "profil",
       href: "/profil/",
-      label: "Profil PIC",
+      label: isExecutive ? "Profil & PIN" : "Profil PIC",
       icon: UserCheck,
       isActive: activePath === "/profil",
     },
@@ -124,7 +151,11 @@ export function AppHeader({
     <header className="sticky top-0 z-30 border-b-2 border-zinc-900 bg-white">
       <div className="flex w-full flex-wrap items-center justify-between gap-3 px-3 py-3 sm:px-5 lg:px-6">
         <div className="flex flex-wrap items-center gap-4 sm:gap-6">
-          <Link href="/" prefetch={false} className="flex items-center gap-2.5">
+          <Link
+            href={isExecutive ? "/eksekutif/" : "/"}
+            prefetch={false}
+            className="flex items-center gap-2.5"
+          >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/logos/alfamart-logo.png"
@@ -145,7 +176,12 @@ export function AppHeader({
 
           <nav className="flex flex-wrap items-center gap-1.5">
             {navItems
-              .filter((item) => !item.adminOnly || user.role === "super_admin")
+              .filter((item) => {
+                if (item.adminOnly) return user.role === "super_admin";
+                if (item.execOnly) return isExecutive;
+                if (item.hideForExec && isExecutive) return false;
+                return true;
+              })
               .map((item) => {
                 const Icon = item.icon;
                 return (
@@ -180,10 +216,20 @@ export function AppHeader({
               {displayName ? `${displayName} (${user.nama})` : user.nama}
             </span>
             <Badge
-              variant={user.role === "super_admin" ? "warning" : "info"}
+              variant={
+                user.role === "executive"
+                  ? "danger"
+                  : user.role === "super_admin"
+                    ? "warning"
+                    : "info"
+              }
               className="text-[11px]"
             >
-              {user.role === "super_admin" ? "Super Admin" : "PIC"}
+              {user.role === "executive"
+                ? "Petinggi"
+                : user.role === "super_admin"
+                  ? "Super Admin"
+                  : "PIC"}
             </Badge>
           </Link>
 

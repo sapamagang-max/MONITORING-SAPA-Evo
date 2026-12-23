@@ -62,7 +62,9 @@ function AdminPageContent() {
   useEffect(() => {
     if (!user) return;
     if (user.role !== "super_admin") {
-      router.replace("/?error=forbidden");
+      router.replace(
+        user.role === "executive" ? "/eksekutif/?notice=admin_locked" : "/?error=forbidden"
+      );
       return;
     }
 

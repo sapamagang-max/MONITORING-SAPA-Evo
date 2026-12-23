@@ -38,6 +38,11 @@ import {
   type WaTemplateRecord,
 } from "@/lib/wa/template-engine";
 import { getStatusMonitoringPillClasses } from "@/lib/workflow-status";
+import { WaConfirmBanner } from "@/components/wa/wa-confirm-banner";
+import {
+  logWaContactOpened,
+  type PendingWaConfirmation,
+} from "@/lib/wa/contact-audit";
 import type { SpecialRequestItem, WorkflowNode } from "@/types/database";
 
 type RecipientRole = "AC" | "AM";
@@ -351,6 +356,8 @@ export function AcFeedbackBatchModal({
   const [sendingWa, setSendingWa] = useState(false);
   const [copiedMsg, setCopiedMsg] = useState(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [pendingWaConfirm, setPendingWaConfirm] =
+    useState<PendingWaConfirmation | null>(null);
 
   // State Template Dinamis + Profil PIC (sama seperti WaChatModal)
   const [templates, setTemplates] = useState<WaTemplateRecord[]>(
@@ -950,11 +957,27 @@ export function AcFeedbackBatchModal({
         )}?text=${encodeURIComponent(messageText)}`;
         window.open(waUrl, "_blank", "noopener,noreferrer");
       }
-      markGroupAsSent(selectedGroup, selectedItemsForCurrentAc.length);
+      const logged = await logWaContactOpened({
+        tanggal,
+        targetRole: selectedGroup.role,
+        targetName: selectedGroup.namaAc,
+        cabang: selectedGroup.cabang,
+        phone: normalized,
+        shipments: selectedItemsForCurrentAc.map((i) => i.shipment),
+        shipmentCount: selectedItemsForCurrentAc.length,
+        sourceMenu: "pengajuan",
+        initialStatus: "OPENED",
+      });
+      setPendingWaConfirm({
+        logId: logged.id,
+        targetRole: selectedGroup.role,
+        targetName: selectedGroup.namaAc,
+        cabang: selectedGroup.cabang,
+        shipmentCount: selectedItemsForCurrentAc.length,
+        openedAt: new Date().toISOString(),
+      });
       setActionNotice(
-        openedViaExt
-          ? `Pesan feedback ke ${selectedGroup.namaAc} dibuka di tab WhatsApp Web.`
-          : `Tab WhatsApp untuk ${selectedGroup.namaAc} dibuka. Tinggal klik Kirim di WhatsApp.`
+        `Tab WhatsApp untuk ${selectedGroup.namaAc} dibuka. Setelah menekan Kirim di WhatsApp, klik 'Ya, Sudah Terkirim' di bawah.`
       );
     } finally {
       setSendingWa(false);
@@ -1597,6 +1620,28 @@ export function AcFeedbackBatchModal({
                       className="w-full rounded-xl border-2 border-zinc-300 bg-white p-3 font-sans text-xs font-medium leading-relaxed text-zinc-900 focus:border-[#00529B] focus:outline-none"
                     />
                   </div>
+
+                  <WaConfirmBanner
+                    pending={pendingWaConfirm}
+                    onConfirmed={() => {
+                      setPendingWaConfirm(null);
+                      if (selectedGroup) {
+                        markGroupAsSent(
+                          selectedGroup,
+                          selectedItemsForCurrentAc.length
+                        );
+                      }
+                      setActionNotice(
+                        `Kontak WA ke ${selectedGroup?.namaAc ?? "AC"} terkonfirmasi terkirim & tercatat di audit.`
+                      );
+                    }}
+                    onCancelled={() => {
+                      setPendingWaConfirm(null);
+                      setActionNotice(
+                        "Kontak WA dibatalkan (belum dihitung terkirim)."
+                      );
+                    }}
+                  />
 
                   {actionNotice && (
                     <div className="flex items-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-900">

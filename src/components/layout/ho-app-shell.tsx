@@ -57,6 +57,7 @@ function normalizePath(rawPath: string | null): string {
 }
 
 function toActivePath(path: string): AppActivePath {
+  if (path.startsWith("/eksekutif")) return "/eksekutif";
   if (path.startsWith("/monitoring") || path.startsWith("/fokus")) return "/monitoring";
   if (path.startsWith("/pengajuan")) return "/pengajuan";
   if (path.startsWith("/laporan-toko")) return "/laporan-toko";

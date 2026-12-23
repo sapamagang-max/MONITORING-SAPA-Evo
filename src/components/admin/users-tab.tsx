@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { KeyRound, Loader2, Shield, UserCheck, UserPlus, UserX } from "lucide-react";
+import { KeyRound, Loader2, Lock, Shield, UserCheck, UserPlus, UserX } from "lucide-react";
 import { AlertBanner } from "@/components/ui/alert-banner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -223,10 +223,11 @@ export function UsersTab({
               <tbody className="divide-y divide-zinc-200 bg-white">
                 {users.map((u) => {
                   const isSelf = u.id === currentUserId;
+                  const isExecutive = u.role === "executive";
                   const isBusy = savingUserId === u.id;
 
                   return (
-                    <tr key={u.id}>
+                    <tr key={u.id} className={isExecutive ? "bg-amber-50/40" : undefined}>
                       <td className="px-4 py-3 font-extrabold text-zinc-900">
                         {u.nama}{" "}
                         {isSelf ? (
@@ -238,9 +239,19 @@ export function UsersTab({
 
                       <td className="px-4 py-3">
                         <Badge
-                          variant={u.role === "super_admin" ? "info" : "neutral"}
+                          variant={
+                            isExecutive
+                              ? "danger"
+                              : u.role === "super_admin"
+                                ? "info"
+                                : "neutral"
+                          }
                         >
-                          {u.role === "super_admin" ? "Super Admin" : "PIC"}
+                          {isExecutive
+                            ? "Petinggi (Executive)"
+                            : u.role === "super_admin"
+                              ? "Super Admin"
+                              : "PIC"}
                         </Badge>
                       </td>
 
@@ -251,6 +262,14 @@ export function UsersTab({
                       </td>
 
                       <td className="px-4 py-3">
+                        {isExecutive ? (
+                          <div className="flex items-center justify-end">
+                            <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-extrabold text-amber-900">
+                              <Lock className="h-3.5 w-3.5" />
+                              Dilindungi • Khusus Petinggi
+                            </span>
+                          </div>
+                        ) : (
                         <div className="flex flex-wrap items-center justify-end gap-2">
                           {resetTargetId === u.id ? (
                             <div className="flex items-center gap-1.5">
@@ -364,6 +383,7 @@ export function UsersTab({
                             </>
                           ) : null}
                         </div>
+                        )}
                       </td>
                     </tr>
                   );

@@ -150,7 +150,11 @@ export function LoginPinForm({ users, redirectTo = "/" }: LoginPinFormProps) {
                 >
                   <span className="text-sm font-extrabold">{u.nama}</span>
                   <span className="text-[11px] font-bold text-zinc-600">
-                    {u.role === "super_admin" ? "Super Admin" : "PIC Monitoring"}
+                    {u.role === "executive"
+                      ? "Petinggi (Executive)"
+                      : u.role === "super_admin"
+                        ? "Super Admin"
+                        : "PIC Monitoring"}
                   </span>
                 </button>
               );
@@ -166,7 +170,12 @@ export function LoginPinForm({ users, redirectTo = "/" }: LoginPinFormProps) {
             <option value="">-- Klik untuk memilih nama PIC --</option>
             {users.map((u) => (
               <option key={u.id} value={u.id}>
-                {u.nama} {u.role === "super_admin" ? "(Super Admin)" : ""}
+                {u.nama}{" "}
+                {u.role === "executive"
+                  ? "(Petinggi / Executive)"
+                  : u.role === "super_admin"
+                    ? "(Super Admin)"
+                    : ""}
               </option>
             ))}
           </select>
