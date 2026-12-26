@@ -223,6 +223,56 @@ pub fn is_ticket_done(status: &str) -> bool {
     )
 }
 
+/// Cek apakah tiket yang belum pernah dikonfirmasi manual (`status` masih "Belum"/kosong
+/// DAN `updated_by` masih kosong) sudah hilang di tarikan jam terbaru untuk tipenya.
+/// Di sisi HO/PIC, pesanan seperti ini otomatis dianggap "Sudah Dikirim" agar status selesai lebih fleksibel.
+/// Begitu AC/Toko atau PIC/Anak Magang mengubah statusnya (`updated_by` terisi atau status != "Belum"),
+/// status manual tersebut selalu menang.
+pub fn is_auto_resolved_missing_in_latest_pull(
+    status: &str,
+    updated_by: Option<&str>,
+    last_jam: &str,
+    latest_pull_jam: Option<&str>,
+) -> bool {
+    let Some(lp) = latest_pull_jam.map(str::trim).filter(|s| !s.is_empty()) else {
+        return false;
+    };
+    let st = status.trim().to_lowercase();
+    let is_untouched = st.is_empty() || st == "belum";
+    let has_manual_update = updated_by.map(|u| !u.trim().is_empty()).unwrap_or(false);
+    if !is_untouched || has_manual_update {
+        return false;
+    }
+    normalize_jam_sort_key(last_jam) < normalize_jam_sort_key(lp)
+}
+
+pub fn effective_ho_status<'a>(
+    status: &'a str,
+    updated_by: Option<&str>,
+    last_jam: &str,
+    latest_pull_jam: Option<&str>,
+) -> &'a str {
+    if is_auto_resolved_missing_in_latest_pull(status, updated_by, last_jam, latest_pull_jam) {
+        "Sudah Dikirim"
+    } else {
+        status
+    }
+}
+
+pub fn is_ticket_done_for_ho(
+    status: &str,
+    updated_by: Option<&str>,
+    last_jam: &str,
+    latest_pull_jam: Option<&str>,
+) -> bool {
+    is_ticket_done(effective_ho_status(
+        status,
+        updated_by,
+        last_jam,
+        latest_pull_jam,
+    ))
+}
+
 pub fn is_sampai_tujuan(status_pusat: Option<&str>) -> bool {
     status_pusat
         .map(|s| s.trim().eq_ignore_ascii_case("sampai tujuan"))
@@ -505,6 +555,8 @@ pub struct MonitoringTicketDto {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub is_in_latest_pull: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_resolved_missing_pull: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub no_toko: Option<String>,
 }
 
@@ -527,6 +579,17 @@ impl MonitoringTicketDto {
         let is_in_latest = latest_pull_jam
             .map(|lp| normalize_jam_sort_key(&last_jam) == normalize_jam_sort_key(lp))
             .unwrap_or(true);
+        let auto_resolved = is_auto_resolved_missing_in_latest_pull(
+            &row.status,
+            row.updated_by.as_deref(),
+            &last_jam,
+            latest_pull_jam,
+        );
+        let effective_status = if auto_resolved {
+            "Sudah Dikirim".to_string()
+        } else {
+            row.status
+        };
 
         let order_date_val = resolve_order_date(&row.shipment, row.ship_date.as_deref());
         let day_sla_val = order_date_val.and_then(|od| {
@@ -560,7 +623,7 @@ impl MonitoringTicketDto {
             pod_ac: row.pod_ac,
             apv_am: row.apv_am,
             pic: row.pic,
-            status: row.status,
+            status: effective_status,
             kondisi_motor: row.kondisi_motor,
             jumlah_personil: row.jumlah_personil,
             nama_pejabat: row.nama_pejabat,
@@ -579,6 +642,7 @@ impl MonitoringTicketDto {
             jam_history: Some(history),
             latest_pull_jam: latest_pull_jam.map(|s| s.to_string()),
             is_in_latest_pull: Some(is_in_latest),
+            auto_resolved_missing_pull: if auto_resolved { Some(true) } else { None },
             no_toko: None,
         }
     }

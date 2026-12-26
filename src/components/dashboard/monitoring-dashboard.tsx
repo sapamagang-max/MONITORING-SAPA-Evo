@@ -283,39 +283,119 @@ export function MonitoringDashboard({
   const [acPhoneDraft, setAcPhoneDraft] = useState("");
   const [savingAcPhone, setSavingAcPhone] = useState(false);
   const [contactedAcs, setContactedAcs] = useState<
-    Record<string, { at: string; by: string }>
+    Record<string, { at: string; by: string; count: number; fromDb?: boolean }>
   >({});
 
   const abortRef = useRef<AbortController | null>(null);
 
-  // Muat status AC yang sudah dihubungi per tanggal dari localStorage
-  useEffect(() => {
-    const key = `ho:wa_contacted_ac_v1:${filters.tanggal}`;
-    const id = window.setTimeout(() => {
-      try {
-        const raw = window.localStorage.getItem(key);
-        if (raw) {
-          const parsed = JSON.parse(raw) as Record<
-            string,
-            { at: string; by: string }
-          >;
-          if (parsed && typeof parsed === "object") {
-            setContactedAcs(parsed);
-            return;
+  const fetchWaContactSummary = useCallback(async (targetDate: string) => {
+    const localKey = `ho:wa_contacted_ac_v2:${targetDate}`;
+    const localMap: Record<
+      string,
+      { at: string; by: string; count: number; fromDb?: boolean }
+    > = {};
+    try {
+      const raw = window.localStorage.getItem(localKey);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Record<
+          string,
+          { at: string; by: string; count?: number }
+        >;
+        if (parsed && typeof parsed === "object") {
+          for (const [k, v] of Object.entries(parsed)) {
+            if (v && typeof v.at === "string") {
+              localMap[k] = {
+                at: v.at,
+                by: v.by || "",
+                count: typeof v.count === "number" && v.count > 0 ? v.count : 1,
+                fromDb: false,
+              };
+            }
           }
         }
-      } catch {
-        // ignore storage error
       }
-      setContactedAcs({});
-    }, 0);
-    return () => window.clearTimeout(id);
-  }, [filters.tanggal]);
+    } catch {
+      // ignore storage error
+    }
+
+    try {
+      const res = await fetch(
+        `/api/wa/contact-summary?tanggal=${encodeURIComponent(targetDate)}`,
+        { cache: "no-store" }
+      );
+      if (res.ok) {
+        const data = (await res.json()) as {
+          ok?: boolean;
+          byTarget?: Record<
+            string,
+            { count?: number; lastConfirmedAt?: string | null; pics?: string[] }
+          >;
+        };
+        if (data.ok && data.byTarget) {
+          const merged = { ...localMap };
+          for (const [rawKey, info] of Object.entries(data.byTarget)) {
+            if (!rawKey.startsWith("AC|")) continue;
+            const parts = rawKey.split("|");
+            const normKey =
+              parts.length >= 3
+                ? `${parts[1].trim().toUpperCase()}|${parts.slice(2).join("|").trim().toUpperCase()}`
+                : `|${parts.slice(1).join("|").trim().toUpperCase()}`;
+            const count = Number(info.count ?? 0);
+            if (count <= 0) continue;
+            const atWib = info.lastConfirmedAt
+              ? new Intl.DateTimeFormat("id-ID", {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  timeZone: "Asia/Jakarta",
+                }).format(new Date(info.lastConfirmedAt))
+              : "";
+            const byPic =
+              Array.isArray(info.pics) && info.pics.length > 0
+                ? info.pics.join(", ")
+                : "";
+            merged[normKey] = {
+              at: atWib || merged[normKey]?.at || "",
+              by: byPic || merged[normKey]?.by || "",
+              count,
+              fromDb: true,
+            };
+          }
+          setContactedAcs(merged);
+          return;
+        }
+      }
+    } catch {
+      // fallback ke localMap jika offline sebentar
+    }
+
+    setContactedAcs(localMap);
+  }, []);
+
+  // Muat status AC yang sudah dihubungi per tanggal dari DB + localStorage
+  useEffect(() => {
+    void fetchWaContactSummary(filters.tanggal);
+  }, [filters.tanggal, fetchWaContactSummary]);
+
+  const getAcContactedInfo = useCallback(
+    (cabang: string, namaAc: string) => {
+      const cleanCab = cabang.trim().toUpperCase();
+      const cleanAc = namaAc.trim().replace(/\s+/g, " ").toUpperCase();
+      if (!cleanAc) return null;
+      return (
+        contactedAcs[`${cleanCab}|${cleanAc}`] ??
+        contactedAcs[`|${cleanAc}`] ??
+        null
+      );
+    },
+    [contactedAcs]
+  );
 
   const markAcContacted = useCallback(
     (cabang: string, namaAc: string, toggleOffIfExists = false) => {
-      const acKey = `${cabang.trim().toUpperCase()}|${namaAc.trim().toUpperCase()}`;
-      if (!namaAc.trim()) return;
+      const cleanCab = cabang.trim().toUpperCase();
+      const cleanAc = namaAc.trim().replace(/\s+/g, " ").toUpperCase();
+      if (!cleanAc) return;
+      const acKey = `${cleanCab}|${cleanAc}`;
       const nowWib = new Intl.DateTimeFormat("id-ID", {
         hour: "2-digit",
         minute: "2-digit",
@@ -327,11 +407,17 @@ export function MonitoringDashboard({
         if (toggleOffIfExists && next[acKey]) {
           delete next[acKey];
         } else {
-          next[acKey] = { at: nowWib, by: picDisplayName || userName };
+          const prevCount = next[acKey]?.count ?? 0;
+          next[acKey] = {
+            at: nowWib,
+            by: picDisplayName || userName,
+            count: prevCount + 1,
+            fromDb: next[acKey]?.fromDb,
+          };
         }
         try {
           window.localStorage.setItem(
-            `ho:wa_contacted_ac_v1:${filters.tanggal}`,
+            `ho:wa_contacted_ac_v2:${filters.tanggal}`,
             JSON.stringify(next)
           );
         } catch {
@@ -1278,8 +1364,8 @@ export function MonitoringDashboard({
               </thead>
               <tbody className="divide-y divide-zinc-200">
                 {acRows.map((row) => {
-                  const acKey = `${row.cabang.trim().toUpperCase()}|${row.nama_ac.trim().toUpperCase()}`;
-                  const contactedInfo = contactedAcs[acKey] ?? null;
+                  const acKey = `${row.cabang.trim().toUpperCase()}|${row.nama_ac.trim().replace(/\s+/g, " ").toUpperCase()}`;
+                  const contactedInfo = getAcContactedInfo(row.cabang, row.nama_ac);
                   return (
                     <tr
                       key={`${row.cabang}-${row.nama_ac}`}
@@ -1311,10 +1397,24 @@ export function MonitoringDashboard({
                       >
                         <div className="flex flex-wrap items-center gap-2">
                           <span>{row.nama_ac}</span>
-                          {contactedInfo && (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-600 bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold text-emerald-900">
+                          {contactedInfo ? (
+                            <span
+                              title={
+                                contactedInfo.by
+                                  ? `Sudah dikirim WA ${contactedInfo.count}x (terakhir jam ${contactedInfo.at} oleh ${contactedInfo.by})`
+                                  : `Sudah dikirim WA ${contactedInfo.count}x (terakhir jam ${contactedInfo.at})`
+                              }
+                              className="inline-flex items-center gap-1 rounded-full border border-emerald-600 bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold text-emerald-900"
+                            >
                               <Check className="h-2.5 w-2.5" aria-hidden="true" />
-                              <span>Sudah Dihubungi ({contactedInfo.at})</span>
+                              <span>
+                                Sudah WA ({contactedInfo.count}x
+                                {contactedInfo.at ? ` • ${contactedInfo.at}` : ""})
+                              </span>
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                              Belum WA
                             </span>
                           )}
                         </div>
@@ -1419,30 +1519,6 @@ export function MonitoringDashboard({
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              markAcContacted(row.cabang, row.nama_ac, true);
-                            }}
-                            title={
-                              contactedInfo
-                                ? "Batalkan penanda sudah dihubungi"
-                                : "Tandai manual sudah dihubungi"
-                            }
-                            aria-label={
-                              contactedInfo
-                                ? `Batalkan sudah dihubungi ${row.nama_ac}`
-                                : `Tandai sudah dihubungi ${row.nama_ac}`
-                            }
-                            className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border text-xs font-black transition cursor-pointer ${
-                              contactedInfo
-                                ? "border-emerald-700 bg-emerald-600 text-white hover:bg-emerald-700"
-                                : "border-zinc-300 bg-white text-zinc-500 hover:border-emerald-600 hover:text-emerald-700"
-                            }`}
-                          >
-                            <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
                               setWaChatTarget({
                                 mode: "ac",
                                 cabang: row.cabang,
@@ -1457,6 +1533,11 @@ export function MonitoringDashboard({
                                 slaTerberat: row.max_sla,
                               });
                             }}
+                            title={
+                              contactedInfo
+                                ? `Sudah di-WA ${contactedInfo.count}x (terakhir ${contactedInfo.at}${contactedInfo.by ? ` oleh ${contactedInfo.by}` : ""}). Klik jika ingin kirim WA lagi.`
+                                : `Kirim pesan WhatsApp ke AC ${row.nama_ac}`
+                            }
                             className={`inline-flex h-8 items-center gap-1 rounded-lg border-2 px-2.5 text-xs font-black transition cursor-pointer ${
                               contactedInfo
                                 ? "border-emerald-700 bg-emerald-100 text-emerald-950 hover:bg-emerald-200"
@@ -1582,7 +1663,7 @@ export function MonitoringDashboard({
             {viewMode === "shipment"
               ? "Urutan default A–Z: PIC → Nama AC → Kode Toko → Shipment"
               : viewMode === "ac"
-                ? `Rekapitulasi per AC • ${acRows.filter((r) => Boolean(contactedAcs[`${r.cabang.trim().toUpperCase()}|${r.nama_ac.trim().toUpperCase()}`])).length} / ${acRows.length} Sudah Dihubungi`
+                ? `Rekapitulasi per AC • ${acRows.filter((r) => Boolean(getAcContactedInfo(r.cabang, r.nama_ac))).length} / ${acRows.length} Sudah WA`
                 : "Rekapitulasi per Toko"}
           </div>
 
@@ -1704,7 +1785,15 @@ export function MonitoringDashboard({
         picDisplayName={picDisplayName}
         picOfficePhone={picOfficePhone}
         picSignature={picSignature}
-        onContacted={(t) => markAcContacted(t.cabang, t.namaAc, false)}
+        contactedInfo={
+          waChatTarget
+            ? getAcContactedInfo(waChatTarget.cabang, waChatTarget.namaAc)
+            : null
+        }
+        onContacted={(t) => {
+          markAcContacted(t.cabang, t.namaAc, false);
+          void fetchWaContactSummary(filters.tanggal);
+        }}
         onContactUpdated={(payload) => {
           applyContactPhoneLocally(payload);
           showToast(

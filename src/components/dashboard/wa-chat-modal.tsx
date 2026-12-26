@@ -106,6 +106,7 @@ interface WaChatModalProps {
   picDisplayName?: string;
   picOfficePhone?: string | null;
   picSignature?: string | null;
+  contactedInfo?: { at: string; by: string; count: number } | null;
   onContacted?: (target: WaChatTarget) => void;
   onContactUpdated?: (payload: ContactPhoneUpdatedPayload) => void;
   onClose: () => void;
@@ -129,6 +130,7 @@ export function WaChatModal({
   picDisplayName,
   picOfficePhone = null,
   picSignature = null,
+  contactedInfo = null,
   onContacted,
   onContactUpdated,
   onClose,
@@ -155,6 +157,7 @@ export function WaChatModal({
       picDisplayName={picDisplayName}
       picOfficePhone={picOfficePhone}
       picSignature={picSignature}
+      contactedInfo={contactedInfo}
       onContacted={onContacted}
       onContactUpdated={onContactUpdated}
       onClose={onClose}
@@ -171,6 +174,7 @@ function WaChatModalInner({
   picDisplayName,
   picOfficePhone = null,
   picSignature = null,
+  contactedInfo = null,
   onContacted,
   onContactUpdated,
   onClose,
@@ -183,6 +187,7 @@ function WaChatModalInner({
   picDisplayName?: string;
   picOfficePhone?: string | null;
   picSignature?: string | null;
+  contactedInfo?: { at: string; by: string; count: number } | null;
   onContacted?: (target: WaChatTarget) => void;
   onContactUpdated?: (payload: ContactPhoneUpdatedPayload) => void;
   onClose: () => void;
@@ -1404,6 +1409,35 @@ function WaChatModalInner({
 
           {activeTab === "compose" ? (
             <div className="space-y-4">
+              {/* Info Status Kirim WA Sebelum/Sesudah Kirim agar tidak dobel kirim */}
+              {contactedInfo ? (
+                <div className="flex items-start gap-2.5 rounded-xl border-2 border-emerald-600 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-950">
+                  <CheckCircle2
+                    className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700"
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0">
+                    <p className="font-black">
+                      Sudah Pernah Di-WA Hari Ini ({contactedInfo.count}x
+                      {contactedInfo.at ? ` • terakhir jam ${contactedInfo.at} WIB` : ""})
+                    </p>
+                    <p className="mt-0.5 text-[11px] font-semibold text-emerald-900/90">
+                      {contactedInfo.by
+                        ? `Terakhir dikirim oleh PIC ${contactedInfo.by}. `
+                        : ""}
+                      Periksa kembali agar tidak mengirim pesan yang sama 2 kali ke WA ini.
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700">
+                  <span className="inline-flex h-2 w-2 rounded-full bg-amber-500" />
+                  <span>
+                    Status WA Hari Ini: <strong className="text-amber-800">Belum pernah dikirim WA</strong> — aman untuk mengirim pesan.
+                  </span>
+                </div>
+              )}
+
               <WaConfirmBanner
                 pending={pendingWaConfirm}
                 onConfirmed={() => {

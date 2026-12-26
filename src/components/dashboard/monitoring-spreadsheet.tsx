@@ -694,6 +694,16 @@ export function MonitoringSpreadsheet({
                 </option>
               ))}
             </select>
+            {t.auto_resolved_missing_pull &&
+              !t.updated_by &&
+              draft.status === "Sudah Dikirim" && (
+                <p
+                  title={`Pesanan tidak muncul lagi di tarikan ${t.latest_pull_jam ?? "terbaru"} sehingga otomatis ditandai Sudah Dikirim. Tetap bisa diubah manual kapan saja.`}
+                  className="mt-0.5 truncate px-1 text-[9.5px] font-bold text-emerald-700"
+                >
+                  Auto • Hilang di {t.latest_pull_jam?.replace(/\./g, ":") ?? "tarikan baru"}
+                </p>
+              )}
           </div>
         );
 

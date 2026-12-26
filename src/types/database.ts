@@ -164,6 +164,7 @@ export interface MonitoringTicket {
   jam_history?: string[];
   latest_pull_jam?: string | null;
   is_in_latest_pull?: boolean;
+  auto_resolved_missing_pull?: boolean;
 }
 
 export interface PicRecapItem {
