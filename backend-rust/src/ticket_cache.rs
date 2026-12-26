@@ -1556,10 +1556,10 @@ impl TicketDayCache {
                 return Ok(day);
             }
             // Sudah ada di RAM -> jalankan Smart Header Check (~40 byte) + Delta Sync
-            // dengan batas waktu ketat 8 detik agar tidak pernah menggantung seluruh request.
+            // dengan batas waktu ketat 6 detik agar tidak pernah menggantung seluruh request.
             if matches!(
                 tokio::time::timeout(
-                    Duration::from_secs(8),
+                    Duration::from_secs(6),
                     self.sync_single_day_delta_locked(pool, tanggal, false),
                 )
                 .await,
@@ -1613,7 +1613,7 @@ impl TicketDayCache {
 
         for attempt in 1..=2 {
             let attempt_res = match tokio::time::timeout(
-                Duration::from_secs(12),
+                Duration::from_secs(8),
                 fetch_day_rows(pool, tanggal),
             )
             .await
